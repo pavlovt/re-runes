@@ -63,9 +63,9 @@ Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeSc
 | `$state.raw(v)` | v1 | Not deep: only reassignment triggers updates. For large data you replace instead of mutate. |
 | `$state.snapshot(v)` | v1 | Plain, serializable copy. For APIs, Server Actions and `console.log`. |
 | `$derived(expr)` / `$derived.by(fn)` | v1 | Dependencies tracked automatically, no deps array. Lazy and cached. |
-| `$effect(fn)` | v1 | Runs after commit (via `useEffect`). Re-runs only when state it read changes. Returning a function gives cleanup. |
+| `$effect(fn)` | v1 | Runs after commit (via `useEffect`). Re-runs when state it read changes, or a prop or other value it uses. Returning a function gives cleanup. |
 | `$effect.pre(fn)` | v1 | Same, before paint (via `useLayoutEffect`). |
-| `$effect.root(fn)` | v1 | Effect outside a component (e.g. in a module). Returns a dispose function. |
+| `$effect.root(fn)` | v1 | Effects outside a component (e.g. in a module). Returns a dispose function. |
 | `$effect.tracking()` | later | |
 | `$inspect` | later | Dev-only logging |
 | `$state` in class fields | v1 | Svelte supports `class Todo { done = $state(false) }` |
@@ -91,7 +91,7 @@ Two parts: a compile-time transform and a small runtime.
 
 ### Transform
 
-It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path, also through plain files (see "Decisions from M4"); a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above (`$effect` arrives in M5):
+It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path, also through plain files (see "Decisions from M4"); a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above:
 
 ```tsx
 import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
@@ -103,7 +103,7 @@ function Counter$() {
 
   useEffectRune(() => {
     document.title = `Count: ${count.get()}`;
-  });
+  }, []);
 
   return <button onClick={() => count.set(count.get() + 1)}>{count.get()} / {double.get()}</button>;
 }
@@ -123,7 +123,8 @@ Rules:
 - Reads of a signal become `.get()`. Assignments and update operators (`=`, `+=`, `??=`, `++`) become `.set()`.
 - Object and array state is a proxy, so `cart.items.push(x)` needs no rewriting.
 - In components and hooks, an object literal with `get`/`set` becomes `$$accessors(plain, definitions)`, because React Compiler gives up on accessors. `this` in them is a compile error.
-- Components with runes must be at the top level, one per statement. `$effect` is a compile error until M5, runes in class fields until M6.
+- `$effect` and `$effect.pre` in the body of a component or hook become a hook; inside another effect, an `$effect.root` or a factory they become a plain call that belongs to whatever is running (see "Decisions from M5").
+- Components with runes must be at the top level, one per statement. Runes in class fields are a compile error until M6.
 
 ### Sharing derived values
 
@@ -215,6 +216,30 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - Turbopack 16.5.1 drops a loader's source map for browser code, so production stack traces show the rewritten code. Line numbers stay right because the loader keeps each line in place ([upstream fix](https://github.com/vercel/next.js/pull/101159)).
 - With `"type": "commonjs"` in the app's `package.json`, Turbopack fails to build with a message about the module format.
 - `.mdx` files are not rewritten, so a rune there throws.
+
+### Decisions from M5
+
+**Who re-runs an effect.** The signal graph notices that state an effect read has changed; React runs it, after the next commit of its component, so it sees the screen as it now is. A re-run therefore costs one render of the component. What is not state (props, hook results, values computed from them) cannot be noticed that way, so the transform collects the ones the effect uses and passes them to `useEffectRune` as deps: `[title, user?.name]`. Nobody writes them. A `$derived` or a local function stands for what it uses. State is not among them, so an effect depends only on the state its last run read.
+
+**A re-run uses the code of the latest render.** Fast Refresh keeps effects started, and in the Next.js version tested does not run them again on an edit, with or without runes. Without this, the next state change would run the code from before the edit.
+
+**Where effects may be.** In a component or hook: a statement at the top level, as for other hooks. Inside an effect or `$effect.root`: anywhere, and it stops with its parent. In a factory (a `*.rune` file): it needs an owner, which `useFactory` or `$effect.root` provides, and calling the factory without one throws. At module level: only inside `$effect.root`. An effect whose deps are declared below it is a compile error.
+
+**Loops.** An effect that writes state it reads settles if the writes do. After 25 runs that set each other off, it throws and says so.
+
+**On the server** effects in components do not run. `$effect.root` runs wherever its code is evaluated, server rendering included, so a module that touches the browser has to check for it; in the `react-server` build it does nothing.
+
+**`untrack`** is exported from `re-runes`, as from `svelte`.
+
+**Known limits:**
+
+- `$effect.pre` runs after React has changed the DOM, before the browser paints. Svelte's runs before the DOM changes, so it cannot be used here to measure what is about to be replaced.
+- Only what an effect reads before its first `await` is tracked, as in Svelte.
+- `ref.current`, `window` and other mutable data that is not state is neither tracked nor a dep: a change to it never re-runs the effect.
+- A function prop that is new on every render re-runs the effect on every render.
+- The loop limit does not see a loop that goes through a parent's state and comes back as a prop.
+- Editing a `*.rune` file that has `$effect.root` leaves the old root running until the page is reloaded. Effects made by a factory keep the code they were created with.
+- `$effect.tracking` is not supported.
 
 ## Build integration
 

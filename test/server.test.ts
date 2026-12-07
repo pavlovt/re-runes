@@ -35,3 +35,14 @@ test('components are not wrapped and factories may run', () => {
   expect(server.withRunes(component)).toBe(component);
   expect(() => server.assertNotRendering('create')).not.toThrow();
 });
+
+test('effects do nothing', () => {
+  const never = () => {
+    throw new Error('ran on the server');
+  };
+  server.useEffectRune(never, []);
+  server.usePreEffectRune(never, []);
+  server.effect(never);
+  expect(server.effectRoot(never)).toBeTypeOf('function');
+  expect(server.effectRoot(never)()).toBeUndefined();
+});

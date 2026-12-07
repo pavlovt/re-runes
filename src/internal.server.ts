@@ -2,7 +2,7 @@
 // renders once and React has no state hooks there, so state is a plain value.
 // Nothing here may import react or ./react/runes.
 
-import { Signal, Source } from './core/graph';
+import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
 
 export type { DerivedRune, RuneScope, StateRune };
@@ -42,3 +42,11 @@ export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (..
 }
 
 export function assertNotRendering(_name: string): void {}
+
+// Effects belong to the browser: nothing here runs them.
+export function useEffectRune(_fn: EffectFn, _inputs: unknown[]): void {}
+export const usePreEffectRune = useEffectRune;
+export function effect(_fn: EffectFn): void {}
+export function effectRoot(_fn: EffectFn): Cleanup {
+  return () => {};
+}

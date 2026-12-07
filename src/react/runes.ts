@@ -3,6 +3,7 @@
 // lost when React Compiler or useMemo skips a read.
 
 import {
+  useEffect,
   useInsertionEffect,
   useLayoutEffect,
   useMemo,
@@ -21,6 +22,8 @@ import {
   state,
   withSnapshots,
 } from '../core/proxy';
+import { deferred } from '../core/owner';
+import { useStarted } from './effects';
 
 export interface RuneScope {
   /** What this render depends on, with the versions it saw. */
@@ -340,10 +343,12 @@ function outsideRender<T>(fn: () => T): T {
   }
 }
 
-/** One instance per component of what a factory creates. */
+/** One instance per component of what a factory creates, and of its effects. */
 export function useFactory<T>(create: () => T): T {
   const scope = useRuneScope();
-  const [live] = useState(() => outsideRender(create));
+  const [made] = useState(() => deferred(() => outsideRender(create)));
+  useStarted(useEffect, made.start, [made]);
+  const live = made.value;
   // State itself only needs a new identity when it changes; reading and writing
   // go through to it.
   const deep = proxyVersion(live);

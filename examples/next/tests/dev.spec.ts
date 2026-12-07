@@ -26,6 +26,22 @@ test('Fast Refresh keeps state', async ({ page }) => {
   });
 });
 
+test('Fast Refresh keeps state, and an edited effect is what runs next', async ({ page }) => {
+  await page.goto('/effects');
+  await expect(page).toHaveTitle('count 0');
+  await page.getByRole('button', { name: 'count 0' }).click();
+  await expect(page).toHaveTitle('count 1');
+  // The button's text changes too, to tell when the edits have arrived. As in
+  // plain React here, an edit by itself does not run the effect again.
+  const file = 'components/Effects.tsx';
+  await whileEdited(file, '`count ${count}`', '`total ${count}`', () =>
+    whileEdited(file, '>count {count}<', '>tally {count}<', async () => {
+      await page.getByRole('button', { name: 'tally 1' }).click();
+      await expect(page).toHaveTitle('total 2');
+    }),
+  );
+});
+
 const additions = [
   {
     to: 'a component',

@@ -101,6 +101,8 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Done when:** tests cover all bullets, with and without React Compiler, and the example app has an effect page with Playwright tests passing.
 
+**Result (2026-12-08):** done. One change from the first bullet: values that are not state do reach React as deps, written by the transform. Limits are in DESIGN.md under "Decisions from M5".
+
 ### M6 — `$state` in class fields
 
 As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label = $derived(...) }`.

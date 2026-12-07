@@ -30,8 +30,22 @@ const cases: Case[] = [
   ['without a call', inComponent('const make = $state;'), 'can only be called', '$state;'],
   ['by an unknown name', inComponent('const a = $state.frozen(0);'), 'unknown rune $state.frozen', '$state.frozen'],
   ['$derived without an expression', inComponent('const a = $derived();'), '$derived needs an expression', '$derived()'],
-  ['$effect', inComponent('$effect(() => on());'), '$effect is not supported yet', '$effect(()'],
   ['a namespace import', `import * as R from 're-runes';\n`, 'import the runes by name', '* as R'],
+
+  // Effects
+  ['$effect in a condition', inComponent('if (on) $effect(() => on());'), 'top level of the component', '$effect(()'],
+  ['$effect after a return', inComponent('if (!on) return null;\n$effect(() => on());'), 'cannot come after a return', '$effect(()'],
+  ['$effect in a handler', inComponent('const go = () => { $effect(() => on()); };'), 'not in a function inside it', '$effect(()'],
+  ['$effect at module level', inModule('$effect(() => {});'), '$effect.root(', '$effect(()', 'a.rune.ts'],
+  ['$effect used as a value', inComponent('const stop = $effect(() => {});'), 'statement of its own', '$effect(()'],
+  ['$effect without a function', inComponent('$effect();'), '$effect needs a function', '$effect()'],
+  ['$effect.tracking', inComponent('const a = $effect.tracking();'), '$effect.tracking is not supported yet', '$effect.tracking'],
+  ['an unknown effect rune', inComponent('$effect.later(on);'), 'unknown rune $effect.later', '$effect.later'],
+  ['$effect.root while rendering', inComponent('const stop = $effect.root(() => {});'), 'use $effect', '$effect.root('],
+  ['an effect input declared later', inComponent('$effect(() => on(late));\nconst late = on.x;'), 'move the $effect below late', '$effect(()'],
+  ['$effect in a helper elsewhere', inModule('export function watch() { $effect(() => {}); }'), 'rename store.ts to store.rune.ts', '$effect(()', 'store.ts'],
+  ['$effect.root elsewhere', inModule('$effect.root(() => {});'), 'rename store.ts to store.rune.ts', '$effect.root(', 'store.ts'],
+  ['$effect in a class component', inModule('class A extends Component { go() { $effect(() => {}); } }'), 'class components cannot use runes', '$effect(()', 'a.rune.tsx'],
 
   // Shared state belongs in rune files
   ['module state elsewhere', inModule('const a = $state(0);'), 'rename a.tsx to a.rune.tsx', '$state(0)'],

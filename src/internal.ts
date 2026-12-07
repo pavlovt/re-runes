@@ -2,6 +2,8 @@
 export { computed } from './core/graph';
 export { proxy, raw, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
+export { effect, effectRoot } from './core/owner';
+export { useEffectRune, usePreEffectRune } from './react/effects';
 export {
   assertNotRendering,
   useDerivedRune,

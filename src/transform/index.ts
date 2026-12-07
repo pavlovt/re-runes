@@ -43,6 +43,15 @@ export interface TransformOptions {
 
 type Rune = '$state' | '$state.raw' | '$derived' | '$derived.by';
 
+interface Effect {
+  rune: '$effect' | '$effect.pre' | '$effect.root';
+  call: NodePath<t.CallExpression>;
+  /** Set when it is a hook of this component or hook, rather than a plain call. */
+  unit: Unit | null;
+  /** For such a hook: the values that restart it. */
+  inputs: t.Expression[];
+}
+
 /** A component or custom hook declared at the top level of the file. */
 interface Unit {
   name: string;
@@ -181,6 +190,7 @@ class Transform {
   /** All bindings declared by a rune. */
   private readonly runes = new Map<Binding, Declaration>();
   private readonly snapshots: NodePath<t.CallExpression>[] = [];
+  private readonly effects: Effect[] = [];
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
   /** The names handed out by freeName. */
@@ -215,6 +225,9 @@ class Transform {
     this.findWrites(writes);
     this.findFactoryHookCalls();
     const accessorObjects = this.findAccessorObjects();
+    for (const effect of this.effects) {
+      if (effect.unit) effect.inputs = this.effectInputs(effect.call);
+    }
 
     // Changes start here. Inner expressions come before the ones around them.
     for (const { path, name } of reads) this.rewriteRead(path, name);
@@ -226,6 +239,7 @@ class Transform {
     }
     for (const object of accessorObjects) this.rewriteAccessors(object);
     for (const declaration of this.declarations) this.rewriteDeclaration(declaration);
+    for (const effect of this.effects) this.rewriteEffect(effect);
     this.addAssertions();
     this.rewriteUnits();
     this.rewriteImports();
@@ -370,10 +384,12 @@ class Transform {
     }
     // In source order, whichever import they came from.
     this.declarations.sort((a, b) => a.call.node.start! - b.call.node.start!);
+    // Where an effect may be depends on the other effects around it.
+    const calls = new Set<t.Node>(this.effects.map((effect) => effect.call.node));
+    for (const effect of this.effects) this.placeEffect(effect, calls);
   }
 
   private findRune(base: '$state' | '$derived' | '$effect', reference: NodePath): void {
-    if (base === '$effect') this.fail('$effect is not supported yet', reference.node);
     let callee = reference;
     let property: string | null = null;
     const parent = reference.parentPath!;
@@ -385,8 +401,20 @@ class Transform {
     }
     const written = property ? `${base}.${property}` : base;
     const call = callee.parentPath!;
+    if (written === '$effect.tracking') {
+      this.fail(`${written} is not supported yet`, reference.node);
+    }
     if (!call.isCallExpression() || callee.key !== 'callee') {
-      this.fail(`${written} can only be called, as in \`let x = ${written}(…)\``, reference.node);
+      const example = base === '$effect' ? `${written}(() => …)` : `let x = ${written}(…)`;
+      this.fail(`${written} can only be called, as in \`${example}\``, reference.node);
+    }
+    if (base === '$effect') {
+      if (!['$effect', '$effect.pre', '$effect.root'].includes(written)) {
+        this.fail(`unknown rune ${written}`, reference.node);
+      }
+      if (call.node.arguments.length !== 1) this.fail(`${written} needs a function`, call.node);
+      this.effects.push({ rune: written as Effect['rune'], call, unit: null, inputs: [] });
+      return;
     }
     if (written === '$state.snapshot') {
       this.snapshots.push(call);
@@ -466,15 +494,152 @@ class Transform {
     return found;
   }
 
-  private requireRuneFile(node: t.Node): void {
+  private requireRuneFile(
+    node: t.Node,
+    what = 'state declared outside a component or custom hook can be shared between files, so it',
+  ): void {
     if (RUNE_FILE.test(this.filename)) return;
     const file = this.filename.split(/[\\/]/).pop()!;
     const renamed = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
-    this.fail(
-      'state declared outside a component or custom hook can be shared between files, so it must ' +
-        `be in a *.rune file: rename ${file} to ${renamed}`,
-      node,
+    this.fail(`${what} must be in a *.rune file: rename ${file} to ${renamed}`, node);
+  }
+
+  // Effects
+
+  /**
+   * In the body of a component or hook an effect is a React hook. Anywhere else it
+   * belongs to the effect, root or factory that is running when it is created.
+   */
+  private placeEffect(effect: Effect, effectCalls: Set<t.Node>): void {
+    const { rune, call } = effect;
+    const { node } = call;
+    if (call.findParent((p) => p.isClass() && isReactClass(p.node))) {
+      this.fail('class components cannot use runes: write a function component', node);
+    }
+    const fn = call.getFunctionParent() as NodePath<t.Function> | null;
+    const unit = (fn && this.unitOf.get(fn.node)) ?? null;
+    const nested = call.findParent((p) => effectCalls.has(p.node)) !== null;
+    const outside = 'an effect outside a component or custom hook';
+
+    if (rune === '$effect.root') {
+      if (unit) {
+        this.fail(
+          '$effect.root here would make a new root on every render: use $effect in a component or hook',
+          node,
+        );
+      }
+      if (!nested && !this.unitAround(call)) this.requireRuneFile(node, outside);
+      return;
+    }
+    const statement = call.parentPath;
+    if (!statement.isExpressionStatement()) {
+      this.fail(`${rune} returns nothing: write it as a statement of its own`, node);
+    }
+    if (nested) return;
+    if (unit) {
+      this.checkHookRules(statement, fn!, node);
+      unit.used = true;
+      effect.unit = unit;
+      return;
+    }
+    if (this.unitAround(call)) {
+      this.fail(
+        `${rune} must be at the top level of a component or hook, not in a function inside it`,
+        node,
+      );
+    }
+    if (!fn) {
+      this.fail(
+        `${rune} has no component to belong to here: wrap it in $effect.root(() => { … })`,
+        node,
+      );
+    }
+    const name = functionName(fn);
+    if (name && (COMPONENT_NAME.test(name) || HOOK_NAME.test(name))) {
+      this.fail(
+        fn.node.async
+          ? 'an async component cannot use runes'
+          : 'components and hooks that use runes must be declared at the top level of the file',
+        node,
+      );
+    }
+    this.requireRuneFile(node, outside);
+  }
+
+  /**
+   * The values, other than state, that a component's effect uses: its deps. State
+   * is left out because the effect follows what it reads of it while running. A
+   * `$derived` or a local function stands for what it uses in turn.
+   */
+  private effectInputs(call: NodePath<t.CallExpression>): t.Expression[] {
+    const found: { binding: Binding; names: string[]; at: number }[] = [];
+    const seen = new Set<t.Node>();
+    const collect = (code: NodePath) => {
+      if (seen.has(code.node)) return;
+      seen.add(code.node);
+      // Only what is declared around `code`, not inside it.
+      let scope: Scope | undefined = code.scope;
+      if (scope.path.node === code.node) scope = scope.parent;
+      for (; scope && scope !== this.program.scope; scope = scope.parent) {
+        for (const binding of Object.values(scope.bindings)) {
+          for (const reference of binding.referencePaths) {
+            if (reference.node !== code.node && !reference.isDescendant(code)) continue;
+            if (!inTypePosition(reference)) use(binding, reference);
+          }
+        }
+      }
+    };
+    const use = (binding: Binding, reference: NodePath) => {
+      const rune = this.runes.get(binding);
+      if (rune) {
+        if (rune.rune.startsWith('$derived')) collect(rune.call.get('arguments')[0] as NodePath);
+        return;
+      }
+      const fn = localFunction(binding);
+      if (fn) return collect(fn);
+      found.push({ binding, names: pathRead(binding, reference), at: reference.node.start! });
+    };
+    collect(call.get('arguments')[0] as NodePath);
+
+    // `a` covers `a.b`; of two equal paths the first one stays.
+    found.sort((a, b) => a.at - b.at);
+    const covers = (a: (typeof found)[number], b: (typeof found)[number]) =>
+      a.binding === b.binding && a.names.every((name, i) => name === b.names[i]);
+    const kept = found.filter(
+      (input, i) =>
+        !found.some(
+          (other, j) =>
+            j !== i && covers(other, input) && (other.names.length < input.names.length || j < i),
+        ),
     );
+
+    return kept.map(({ binding, names }) => {
+      const { path, kind } = binding;
+      if (kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!) {
+        const name = binding.identifier.name;
+        this.fail(
+          `move the $effect below ${name}: it starts again when ${name} changes, so ${name} has ` +
+            'to be declared first',
+          call.node,
+        );
+      }
+      return names
+        .slice(1)
+        .reduce<t.Expression>(
+          (object, name) => t.optionalMemberExpression(object, t.identifier(name), false, true),
+          t.identifier(names[0]!),
+        );
+    });
+  }
+
+  private rewriteEffect({ rune, call, unit, inputs }: Effect): void {
+    if (unit) {
+      call.node.callee = this.hook(rune === '$effect.pre' ? 'usePreEffectRune' : 'useEffectRune');
+      call.node.arguments.push(t.arrayExpression(inputs));
+    } else {
+      call.node.callee = this.helper(rune === '$effect.root' ? 'effectRoot' : 'effect');
+    }
+    this.changed = true;
   }
 
   private checkHookRules(
@@ -1129,6 +1294,47 @@ function isPlainlyConstant(binding: Binding): boolean {
   if (!path.isVariableDeclarator() || !path.node.init) return false;
   const init = unwrapTypes(path.node.init);
   return t.isFunction(init) || t.isClass(init) || (t.isLiteral(init) && !t.isTemplateLiteral(init));
+}
+
+/** The function that a never-reassigned local name stands for, if it does. */
+function localFunction(binding: Binding): NodePath | null {
+  const { path } = binding;
+  if (binding.constantViolations.length > 0) return null;
+  if (path.isFunctionDeclaration()) return path;
+  if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return null;
+  const init = path.get('init') as NodePath;
+  return init.isArrowFunctionExpression() || init.isFunctionExpression() ? init : null;
+}
+
+/**
+ * The names in `a.b.c` as far as it makes a dependency, starting at the
+ * reference to `a`. It stops before `.current`, which is not for deps.
+ */
+function pathRead(binding: Binding, reference: NodePath): string[] {
+  const names = [binding.identifier.name];
+  let path = reference;
+  for (;;) {
+    const parent = path.parentPath!;
+    if (!parent.isMemberExpression() && !parent.isOptionalMemberExpression()) break;
+    const { property, computed } = parent.node;
+    if (path.key !== 'object' || computed || !t.isIdentifier(property)) break;
+    if (property.name === 'current') break;
+    names.push(property.name);
+    path = parent;
+  }
+  // A method can be the same for every value, as `items.map` is, and what is
+  // written to need not be read: both depend on the object.
+  const parent = path.parentPath!;
+  const called =
+    path.key === 'callee' &&
+    (parent.isCallExpression() || parent.isOptionalCallExpression() || parent.isNewExpression());
+  const written =
+    (path.key === 'left' && parent.isAssignmentExpression()) ||
+    parent.isUpdateExpression() ||
+    parent.isUnaryExpression({ operator: 'delete' });
+  const tag = path.key === 'tag' && parent.isTaggedTemplateExpression();
+  if (names.length > 1 && (called || written || tag)) names.pop();
+  return names;
 }
 
 function containsJsx(path: NodePath): boolean {

@@ -2,6 +2,7 @@
 // exist to explain what went wrong when a file was not transformed.
 import { snapshot } from './core/proxy';
 
+export { untrack } from './core/graph';
 export { useFactory } from './react/runes';
 
 function uncompiled(name: string): never {

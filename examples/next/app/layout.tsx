@@ -1,9 +1,15 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <nav>
+          <Link href="/">Home</Link> <Link href="/effects">Effects</Link>
+        </nav>
+        {children}
+      </body>
     </html>
   );
 }

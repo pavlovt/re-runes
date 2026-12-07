@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { $derived, $state } from '../src/index';
+import { $derived, $state, untrack } from '../src/index';
 
 test('every public entry can be imported', async () => {
   for (const entry of ['index', 'internal', 'next', 'vite']) {
@@ -18,4 +18,8 @@ test('$state.snapshot works as it is', () => {
   const copy = $state.snapshot(value);
   expect(copy).toEqual(value);
   expect(copy.a).not.toBe(value.a);
+});
+
+test('untrack reads without being tracked', () => {
+  expect(untrack(() => 1)).toBe(1);
 });

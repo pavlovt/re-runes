@@ -1,6 +1,7 @@
 import { describe, expect, inject, test } from 'vitest';
 import * as counter from './fixtures/counter';
 import * as derived from './fixtures/derived';
+import * as effects from './fixtures/effects';
 import * as factories from './fixtures/factories';
 import * as inputs from './fixtures/inputs';
 import * as renderMode from './fixtures/render-mode';
@@ -10,6 +11,7 @@ import * as smoke from './fixtures/smoke';
 const fixtures: Record<string, Record<string, unknown>> = {
   counter,
   derived,
+  effects,
   factories,
   inputs,
   renderMode,
