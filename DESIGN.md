@@ -178,10 +178,8 @@ declare function $derived<T>(value: T): T;
 - `re-runes/internal`: runtime used by generated code
 - `re-runes/next`: `withReRunes`
 - `re-runes/vite` (and other bundlers): unplugin entries
-- Peer dependency: `react >= 18` (`useSyncExternalStore`)
+- Peer dependency: `react ^19`
 
 ## Plan
 
-1. **Prototype (go/no-go):** runtime with `$state` and `$derived`, the transform for components and modules, a Next.js example app with React Compiler on, under webpack and Turbopack. Settle the render-scope problem and loader order.
-2. **v1:** all v1 runes, `react-server` build, request-leak guard, Vite plugin, tests, docs.
-3. **Later:** `$inspect`, `$effect.tracking`, class fields, per-request stores, more bundlers.
+See [ROADMAP.md](ROADMAP.md).
