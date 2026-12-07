@@ -86,7 +86,7 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Go/no-go decision:** if M2 and M4 pass, continue. If not, record what failed in DESIGN.md and decide with the user before going on.
 
-## Phase 2 — v1 (M5–M9)
+## Phase 2 — v1 (M5–M10)
 
 ### M5 — Effects
 
@@ -117,12 +117,30 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 - Review every error and warning message: says what happened, where, and how to fix it.
 - Type tests (`expectTypeOf`) for all public types.
-- Docs in `docs/`: getting started (Next.js, Vite), each rune, shared modules, Server Components, React Compiler, "coming from Svelte" (differences), "coming from Valtio/MobX", FAQ, known limits.
+- Full documentation in `docs/` (Markdown), as thorough as the [Svelte docs on runes](https://svelte.dev/docs/svelte/what-are-runes), in our own words with React examples.
+- One reference page per rune, covering every form of it, with runnable examples, when to use it and when not, pitfalls, and differences from Svelte:
+  - What are runes?
+  - `$state`: basics, deep state, `$state.raw`, `$state.snapshot`, passing state into functions, sharing state across modules, classes.
+  - `$derived`: basics, `$derived.by`, how dependencies are tracked, destructuring, when updates propagate, overriding a derived value.
+  - `$effect`: lifecycle and cleanup, how dependencies are tracked, `$effect.pre`, `$effect.root`, `$effect.tracking`, when not to use an effect.
+  - `$inspect`.
+  - `$props`, `$bindable`, `$host`: not provided, and what to write in React instead.
+- Anything still in Phase 3 is marked "not supported yet" on its page, and the page is updated when it ships.
+- Guides: getting started (Next.js, Vite), shared modules, Server Components, React Compiler, "coming from Svelte" (differences), "coming from Valtio/MobX", FAQ, known limits.
 - README rewritten as the package front page.
 
-**Done when:** a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
+**Done when:** every item in the list above has its page or section; a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
 
-### M9 — Release 0.1
+### M9 — Website
+
+- A re-runes section on <https://pavlovt.github.io/>, at `/projects/re-runes/`, following the layout of the other projects there (repo `pavlovt/pavlovt.github.io`, branch `master`), and linked from the home page and navigation.
+- Landing page: what re-runes is, a short example, install steps, links to the docs, GitHub and npm.
+- The full documentation from M8, with a sidebar, syntax highlighting, links between pages, light and dark theme, and a layout that works on phones.
+- The pages are generated from `docs/` in this repo by a script, so the docs are written in one place only.
+
+**Done when:** the generated site, previewed locally, has every page from `docs/` with no broken links and is readable on a phone-sized screen; the user has approved it and it is live. npm and GitHub links work only after M10, so until then the site says "not released yet".
+
+### M10 — Release 0.1
 
 - `package.json` metadata, `files`, `sideEffects`, provenance.
 - Versioning with Changesets, publish workflow in GitHub Actions (npm token as a repo secret, set up by the user).
@@ -153,4 +171,4 @@ Decided (2026-12-07):
 
 Still open:
 
-- **When to go public:** at M9, or earlier to get feedback.
+- **When to go public:** at M10, or earlier to get feedback.

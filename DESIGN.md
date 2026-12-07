@@ -180,6 +180,26 @@ declare function $derived<T>(value: T): T;
 - `re-runes/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
 
+## Prior art
+
+What to take from other libraries, and when. We take ideas and tests, not dependencies: the signal graph and the proxy are built to work together.
+
+| Source | What to take | When |
+|---|---|---|
+| Svelte 5 runtime | Port its runes tests as conformance tests; each one we can't pass is a bug or a documented difference. Ownership of deriveds and nested effects. | M1 hardening, M5 |
+| Preact Signals (`@preact/signals-react`) | `useSignals()` with `try/finally` (our candidate 1), and its fallback that closes a scope at the next call or in a microtask (candidate 2). Its early version hooked into React internals and broke with React updates; avoid that. Port the `signals-core` tests. | Before M2; M1 hardening |
+| MobX (`mobx-react-lite`) | How `observer` ends tracking, and how it behaves with React Compiler (reportedly misses updates when the compiler memoizes reads of mutable state; check the issue tracker). Edge cases: writes inside reactions, `keepAlive`, actions. Decorators as prior art for `$state` in class fields. | Before M2; Phase 3 |
+| Valtio | Snapshots during render (already adopted). `proxy-compare` read tracking (our candidate 3). Its async-batching bug with controlled inputs: test a controlled `<input>`. Pitfall docs for the "coming from Valtio" guide. `ref()` only if users ask. | M2, M5, M8 |
+| Vue (`@vue/reactivity`) | `effectScope` for `$effect.root` and the component scope. `markRaw` / `toRaw` / `shallowReactive` as reference for `$state.raw` and opting out. | M5 |
+| alien-signals | Faster push-pull algorithm (used by Vue 3.6). Its tests as another conformance set. Only if `graph.ts` becomes a bottleneck. | When profiling says so |
+| TC39 Signals proposal (`signal-polyfill`) | Keep `graph.ts` semantics close to `State`, `Computed`, watchers and `untrack`, so native signals can replace it later. | Ongoing |
+| Zustand, Jotai | Their Next.js per-request store pattern (store created in a provider, never at module level) for when we add per-request state. | When users ask |
+| Immer | Auto-freeze, `current()` / `original()`, and its error messages, as reference for frozen snapshots and their dev errors. | M5, M8 |
+| Legend-State | Proxies plus fine-grained React plus an optional Babel plugin: read its notes on React Compiler and `use$`. | Before M2 |
+| Solid stores | `reconcile`: merge new data into existing state, keeping unchanged references. A possible later `$state` helper. | Phase 3 |
+
+Not useful: Redux/RTK (different model; only Immer applies), Recoil (abandoned), Nanostores and TanStack Store (nothing we lack; `watched`/`unwatched` already covers `onMount`).
+
 ## Plan
 
 See [ROADMAP.md](ROADMAP.md).
