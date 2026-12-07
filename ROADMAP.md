@@ -86,7 +86,7 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Go/no-go decision:** if M2 and M4 pass, continue. If not, record what failed in DESIGN.md and decide with the user before going on.
 
-## Phase 2 — v1 (M5–M10)
+## Phase 2 — v1 (M5–M11)
 
 ### M5 — Effects
 
@@ -97,7 +97,21 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Done when:** tests cover all bullets, with and without React Compiler, and the example app has an effect page with Playwright tests passing.
 
-### M6 — Server rendering and Server Components
+### M6 — `$state` in class fields
+
+As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label = $derived(...) }`.
+
+- The transform rewrites rune class fields (`$state`, `$state.raw`, `$derived`, `$derived.by`) into a private signal plus a `get`/`set` accessor pair, so `todo.done = true` and `todo.done` keep working from outside the class.
+- Also rune assignments in the constructor (`this.done = $state(done)`), as Svelte allows.
+- Public and `#private` fields; TypeScript field syntax (types, modifiers, `declare`).
+- Instances work as module state and inside `$state` objects/arrays (the proxy leaves the instance alone; its own fields are reactive).
+- In components, `new Todo()` in the body follows the decision M3 made for factory calls.
+- Render snapshots and `$state.snapshot` of class instances: decide what they contain (e.g. call `toJSON` if present, like Svelte) and record it in DESIGN.md.
+- Compile errors: a rune in a class field of a class component, a rune in a method body, reassigning a `$derived` field.
+
+**Done when:** fixture tests cover every bullet; behaviour tests (local instance, shared module instance, `memo` child reading one field) pass with and without React Compiler; the example app has a class-based todo page with Playwright tests passing.
+
+### M7 — Server rendering and Server Components
 
 - `getServerSnapshot` for every subscription; hydration tests show no mismatch warnings.
 - `react-server` export condition: a build where `$state` returns the plain value, `$derived` computes once, effects do nothing. The transform produces code that works with either build.
@@ -106,14 +120,14 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Done when:** example app pages for each bullet pass Playwright in dev and production, webpack and Turbopack; a test shows two concurrent requests don't see each other's data in the guarded cases.
 
-### M7 — Other bundlers
+### M8 — Other bundlers
 
 - Move the transform hookup to `unplugin`; `re-runes/vite`, plus `/rollup`, `/esbuild`, `/rspack`, `/webpack` entries.
 - `examples/vite/` (React + React Compiler).
 
 **Done when:** the Vite example builds and its Playwright tests pass (same behaviour tests as Next.js where they apply); each other bundler has a smoke test that builds a tiny fixture.
 
-### M8 — Developer experience and docs
+### M9 — Developer experience and docs
 
 - Review every error and warning message: says what happened, where, and how to fix it.
 - Type tests (`expectTypeOf`) for all public types.
@@ -131,16 +145,16 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Done when:** every item in the list above has its page or section; a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
 
-### M9 — Website
+### M10 — Website
 
 - A re-runes section on <https://pavlovt.github.io/>, at `/projects/re-runes/`, following the layout of the other projects there (repo `pavlovt/pavlovt.github.io`, branch `master`), and linked from the home page and navigation.
 - Landing page: what re-runes is, a short example, install steps, links to the docs, GitHub and npm.
-- The full documentation from M8, with a sidebar, syntax highlighting, links between pages, light and dark theme, and a layout that works on phones.
+- The full documentation from M9, with a sidebar, syntax highlighting, links between pages, light and dark theme, and a layout that works on phones.
 - The pages are generated from `docs/` in this repo by a script, so the docs are written in one place only.
 
-**Done when:** the generated site, previewed locally, has every page from `docs/` with no broken links and is readable on a phone-sized screen; the user has approved it and it is live. npm and GitHub links work only after M10, so until then the site says "not released yet".
+**Done when:** the generated site, previewed locally, has every page from `docs/` with no broken links and is readable on a phone-sized screen; the user has approved it and it is live. npm and GitHub links work only after M11, so until then the site says "not released yet".
 
-### M10 — Release 0.1
+### M11 — Release 0.1
 
 - `package.json` metadata, `files`, `sideEffects`, provenance.
 - Versioning with Changesets, publish workflow in GitHub Actions (npm token as a repo secret, set up by the user).
@@ -154,12 +168,11 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 In rough priority order:
 
 1. `$inspect` (dev-only).
-2. `$state` in class fields.
-3. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`).
-4. `$effect.tracking`.
-5. Per-request stores for Next.js (provider or React `cache()`).
-6. Writable `$derived` (Svelte 5.25+ allows overriding a derived value).
-7. ESLint plugin (e.g. flag snapshot mutation, factory calls in render).
+2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`).
+3. `$effect.tracking`.
+4. Per-request stores for Next.js (provider or React `cache()`).
+5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value).
+6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render).
 
 ## Decisions
 
@@ -171,4 +184,4 @@ Decided (2026-12-07):
 
 Still open:
 
-- **When to go public:** at M10, or earlier to get feedback.
+- **When to go public:** at M11, or earlier to get feedback.
