@@ -186,7 +186,7 @@ class EffectNode implements Observer, Subscriber {
   private running = false;
 
   constructor(
-    private readonly fn: EffectFn,
+    private fn: EffectFn,
     private readonly scheduler?: Scheduler,
   ) {}
 
@@ -224,6 +224,7 @@ class EffectNode implements Observer, Subscriber {
         activeObserver = previousObserver;
         if (this.disposed) {
           for (const dep of before.keys()) dep.unsubscribe(this);
+          this.deps.clear();
           this.runCleanup();
         } else {
           resubscribe(this, before, this.deps);
@@ -238,6 +239,9 @@ class EffectNode implements Observer, Subscriber {
     if (this.disposed) return;
     this.disposed = true;
     for (const dep of this.deps.keys()) dep.unsubscribe(this);
+    // Whoever keeps the dispose function must not keep what the effect used.
+    this.deps.clear();
+    this.fn = () => {};
     if (!this.running) batch(() => this.runCleanup());
   };
 
