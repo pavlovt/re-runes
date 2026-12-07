@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { batch, computed, effect, signal, untrack } from '../src/core/graph';
+import { batch, computed, effect, enqueue, signal, untrack } from '../src/core/graph';
 
 describe('computed', () => {
   test('a diamond computes once per change', () => {
@@ -212,4 +212,62 @@ describe('batch and untrack', () => {
     a.set(2);
     expect(run).toHaveBeenCalledTimes(1);
   });
+});
+
+test('an enqueued job runs once, after the outermost batch', () => {
+  const a = signal(1);
+  const b = signal(1);
+  const seen: number[] = [];
+  const job = {
+    queued: false,
+    flush() {
+      this.queued = false;
+      seen.push(a.peek() + b.peek());
+    },
+    dispose() {},
+    notify() {
+      enqueue(this);
+    },
+  };
+  a.subscribe(job);
+  b.subscribe(job);
+  batch(() => {
+    a.set(2);
+    b.set(2);
+    expect(seen).toEqual([]);
+  });
+  expect(seen).toEqual([4]);
+});
+
+test('the cycle limit is for effects: other jobs keep running', () => {
+  // A long but finite chain of effects, each of which changes what a job watches.
+  const steps = Array.from({ length: 301 }, () => signal(false));
+  const total = signal(0);
+  let runs = 0;
+  let stopped = false;
+  const job = {
+    queued: false,
+    flush() {
+      this.queued = false;
+      runs++;
+    },
+    dispose() {
+      stopped = true;
+    },
+    notify() {
+      if (!stopped) enqueue(this);
+    },
+  };
+  total.subscribe(job);
+  for (let i = 0; i < 300; i++) {
+    effect(() => {
+      if (!steps[i]!.get()) return;
+      steps[i + 1]!.set(true);
+      total.set(untrack(() => total.get()) + 1);
+    });
+  }
+  steps[0]!.set(true);
+  expect(total.peek()).toBe(300);
+  expect(runs).toBeGreaterThan(100);
+  expect(stopped).toBe(false);
 });

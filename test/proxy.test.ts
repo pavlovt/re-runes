@@ -1,6 +1,17 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { computed, effect } from '../src/core/graph';
-import { frozenSnapshot, isProxy, proxy, raw, snapshot, state } from '../src/core/proxy';
+import {
+  frozenSnapshot,
+  frozenView,
+  isProxy,
+  proxy,
+  proxyVersion,
+  raw,
+  setRenderCheck,
+  snapshot,
+  state,
+  withSnapshots,
+} from '../src/core/proxy';
 
 /** Runs `read` in an effect and counts how often it re-runs. */
 function watch(read: () => unknown) {
@@ -254,5 +265,90 @@ describe('frozenSnapshot', () => {
     const first = c.get();
     p.a.n = 2;
     expect(c.get()).not.toBe(first);
+  });
+});
+
+describe('snapshot mode', () => {
+  afterEach(() => setRenderCheck(() => false));
+  const make = () => proxy({ a: { n: 1 }, list: [1] });
+
+  test('mutating a snapshot names the fix', () => {
+    const snap = frozenSnapshot(make());
+    expect(() => snap.list.push(2)).toThrow(/read-only snapshot/);
+    expect(() => (snap.a.n = 2)).toThrow(/read-only snapshot/);
+    expect(() => delete (snap as { a?: unknown }).a).toThrow(/read-only snapshot/);
+  });
+
+  test('during render, reads return snapshots and primitives stay as they are', () => {
+    const p = make();
+    setRenderCheck(() => true);
+    const a = p.a;
+    expect(Object.isFrozen(a)).toBe(true);
+    expect(a).toBe(frozenSnapshot(p.a));
+    expect(a.n).toBe(1);
+    setRenderCheck(() => false);
+    expect(Object.isFrozen(p.a)).toBe(false);
+  });
+
+  test('a computed first run during render still keeps live state', () => {
+    const p = make();
+    const a = computed(() => p.a);
+    setRenderCheck(() => true);
+    a.get();
+    setRenderCheck(() => false);
+    a.get().n = 2;
+    expect(p.a.n).toBe(2);
+  });
+
+  test('withSnapshots affects its computed only, and follows changes', () => {
+    const p = make();
+    const live = computed(() => p.a);
+    const frozen = computed(() => withSnapshots(() => [p.a, live.get()] as const));
+    const [first, inner] = frozen.get();
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(inner)).toBe(false);
+    p.a.n = 2;
+    expect(frozen.get()[0].n).toBe(2);
+  });
+
+  test('a snapshot written back into state becomes a live copy', () => {
+    const p = make();
+    const snap = frozenSnapshot(p);
+    const copy = proxy(snap);
+    copy.a.n = 5;
+    expect([copy.a.n, snap.a.n, p.a.n]).toEqual([5, 1, 1]);
+  });
+
+  test('proxyVersion changes with anything below', () => {
+    const p = make();
+    frozenSnapshot(p);
+    const version = proxyVersion(p)!.peek();
+    p.a.n = 2;
+    expect(proxyVersion(p)!.peek()).toBeGreaterThan(version);
+    expect(proxyVersion(1)).toBeUndefined();
+  });
+});
+
+describe('frozenView', () => {
+  test('freezes state held in plain arrays and objects', () => {
+    const p = proxy({ n: 1 });
+    const list = [p, 2];
+    const view = frozenView({ list });
+    expect(view.list[0]).toBe(frozenSnapshot(p));
+    expect(() => (view.list as unknown[]).push(1)).toThrow(/read-only snapshot/);
+    expect(Object.isFrozen(list)).toBe(false);
+  });
+
+  test('returns a value holding no state unchanged', () => {
+    const value = { a: [1, { b: 2 }], date: new Date() };
+    expect(frozenView(value)).toBe(value);
+    expect(Object.isFrozen(value.a)).toBe(false);
+  });
+
+  test('handles cycles', () => {
+    const value: { self?: unknown; p: object } = { p: proxy({}) };
+    value.self = value;
+    const view = frozenView(value);
+    expect(view.self).toBe(view);
   });
 });

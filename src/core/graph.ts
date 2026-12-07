@@ -1,7 +1,7 @@
 // A small push-pull reactive graph. Writes push "might be stale" marks down to
 // effects; values are pulled, and compared by version, only when someone reads.
 
-interface Subscriber {
+export interface Subscriber {
   notify(): void;
 }
 
@@ -15,7 +15,13 @@ let flushing = false;
 let epoch = 0; // bumped on every signal write
 // How often one effect may run in a single flush before we call it a cycle.
 const CYCLE_LIMIT = 100;
-const queue: EffectNode[] = [];
+const queue: Job[] = [];
+
+/** Work that waits for the outermost batch to end. */
+interface Job {
+  queued: boolean;
+  flush(): void;
+}
 
 export abstract class Source<T> {
   version = 0;
@@ -177,7 +183,7 @@ export type EffectFn = () => void | Cleanup;
 /** Decides when an effect re-runs. Must call `run` (late calls are harmless). */
 export type Scheduler = (run: () => void) => void;
 
-class EffectNode implements Observer, Subscriber {
+class EffectNode implements Observer, Subscriber, Job {
   deps = new Map<Source<unknown>, number>();
   private cleanup: Cleanup | null = null;
   queued = false;
@@ -191,9 +197,7 @@ class EffectNode implements Observer, Subscriber {
   ) {}
 
   notify(): void {
-    if (this.queued || this.disposed) return;
-    this.queued = true;
-    queue.push(this);
+    if (!this.disposed) enqueue(this);
   }
 
   flush(): void {
@@ -262,7 +266,7 @@ function flush(): void {
   if (flushing) return;
   flushing = true;
   let failure: { error: unknown } | null = null;
-  const runs = new Map<EffectNode, number>();
+  const runs = new Map<Job, number>();
   try {
     // The queue can grow while we walk it.
     for (let i = 0; i < queue.length; i++) {
@@ -270,7 +274,8 @@ function flush(): void {
       const count = (runs.get(node) ?? 0) + 1;
       runs.set(node, count);
       try {
-        if (count > CYCLE_LIMIT) {
+        // Only effects can form a cycle; other jobs just hear about changes.
+        if (count > CYCLE_LIMIT && node instanceof EffectNode) {
           node.queued = false;
           node.dispose();
           throw new Error(
@@ -314,6 +319,14 @@ export function effect(fn: EffectFn, scheduler?: Scheduler): Cleanup {
   return node.dispose;
 }
 
+/** Calls `job.flush()` when the outermost batch ends, or now if none is running. */
+export function enqueue(job: Job): void {
+  if (job.queued) return;
+  job.queued = true;
+  queue.push(job);
+  if (batchDepth === 0) flush();
+}
+
 /** Holds back effects until `fn` returns. */
 export function batch<T>(fn: () => T): T {
   batchDepth++;
@@ -336,4 +349,9 @@ export function untrack<T>(fn: () => T): T {
 
 export function isTracking(): boolean {
   return activeObserver !== null;
+}
+
+/** The computed or effect that is running, if any. */
+export function currentObserver(): object | null {
+  return activeObserver;
 }

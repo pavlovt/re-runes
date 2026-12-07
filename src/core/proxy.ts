@@ -1,9 +1,56 @@
 // Deep reactive proxies for plain objects and arrays, plus the two kinds of
 // copies made from them: `snapshot` (for users) and `frozenSnapshot` (for render).
 
-import { Signal, batch, isTracking, signal, untrack } from './graph';
+import { Signal, batch, currentObserver, isTracking, signal, untrack } from './graph';
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
 
 const META = Symbol('re-runes.meta');
+
+export const SNAPSHOT_ERROR =
+  're-runes: this value is a read-only snapshot. State read during render is frozen so that React ' +
+  'can see what changed. Change the state itself, outside render: write `cart.items.push(x)` in the ' +
+  'event handler instead of keeping `const items = cart.items` from render and calling `items.push(x)`.';
+
+function refuse(): never {
+  throw new Error(SNAPSHOT_ERROR);
+}
+
+// In development, a frozen object fails with our message instead of a bare TypeError.
+const readOnly: ProxyHandler<object> = {
+  set: refuse,
+  defineProperty: refuse,
+  deleteProperty: refuse,
+};
+
+let renderCheck: () => boolean = () => false;
+let forcedFor: object | null = null;
+
+/** Lets the React layer say whether a component is rendering. */
+export function setRenderCheck(check: () => boolean): void {
+  renderCheck = check;
+}
+
+/** Whether reads should return frozen snapshots instead of live state. */
+export function snapshotMode(): boolean {
+  // A derived or an effect reads live state even if it first runs during a
+  // render: what it keeps is used outside that render too.
+  const observer = currentObserver();
+  return observer ? observer === forcedFor : renderCheck();
+}
+
+/** Makes the running computed, and only it, read snapshots. */
+export function withSnapshots<T>(fn: () => T): T {
+  const previous = forcedFor;
+  forcedFor = currentObserver();
+  try {
+    return fn();
+  } finally {
+    forcedFor = previous;
+  }
+}
 
 interface Meta {
   /** Our own copy of the object. Children are proxied in place on first read. */
@@ -129,7 +176,8 @@ function handlers(meta: Meta): ProxyHandler<object> {
       }
       trackKey(meta, key);
       if (!('value' in descriptor)) return Reflect.get(target, key, receiver);
-      return child(meta, key);
+      const value = child(meta, key);
+      return snapshotMode() ? frozenSnapshot(value) : value;
     },
 
     has(target, key) {
@@ -275,7 +323,8 @@ function freeze(meta: Meta, building: Map<Meta, object>): object {
 
   const { target } = meta;
   const out = emptyLike(target);
-  building.set(meta, out);
+  const view = DEV ? new Proxy(out, readOnly) : out;
+  building.set(meta, view);
   for (const key of Reflect.ownKeys(target)) {
     const descriptor = Reflect.getOwnPropertyDescriptor(target, key)!;
     if (!descriptor.enumerable) continue;
@@ -287,8 +336,49 @@ function freeze(meta: Meta, building: Map<Meta, object>): object {
     Reflect.defineProperty(out, key, descriptor);
   }
   Object.freeze(out);
-  meta.frozen = { version, value: out };
-  return out;
+  meta.frozen = { version, value: view };
+  return view;
+}
+
+/**
+ * Like frozenSnapshot, but also reaches proxies held in plain arrays and objects,
+ * such as the list a `$derived` builds with `filter`. A value holding no state is
+ * returned unchanged; proxies inside a Map or a class instance are not reached.
+ */
+export function frozenView<T>(value: T): T {
+  const done = new Map<object, unknown>();
+  const visit = (current: unknown): unknown => {
+    if (metaOf(current)) return frozenSnapshot(current);
+    // Frozen already: snapshots are.
+    if (!isPlain(current) || Object.isFrozen(current)) return current;
+    if (done.has(current)) return done.get(current);
+
+    const out = emptyLike(current);
+    const view = DEV ? new Proxy(out, readOnly) : out;
+    done.set(current, view);
+    let replaced = false;
+    for (const key of Reflect.ownKeys(current)) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(current, key)!;
+      if ('value' in descriptor) {
+        const next = visit(descriptor.value);
+        replaced ||= !Object.is(next, descriptor.value);
+        descriptor.value = next;
+      }
+      Reflect.defineProperty(out, key, descriptor);
+    }
+    if (!replaced) {
+      done.set(current, current);
+      return current;
+    }
+    Object.freeze(out);
+    return view;
+  };
+  return visit(value) as T;
+}
+
+/** Changes whenever anything in or below this proxy changes. */
+export function proxyVersion(value: unknown): Signal<number> | undefined {
+  return metaOf(value)?.version;
 }
 
 /**

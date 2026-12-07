@@ -2,7 +2,7 @@
 
 Svelte 5 runes for React. Write `let count = $state(0); count++` and get a React component that re-renders.
 
-Status: design, nothing built yet (2026-12-07).
+Status: signal core and React runtime built (M0–M2); the transform is next (2026-12-07).
 
 ## Goals
 
@@ -89,9 +89,9 @@ Two parts: a compile-time transform and a small runtime.
 Runs only on files that import from `re-runes` (a fast text check skips all others). Sketch of the output for `Counter` above:
 
 ```tsx
-import { useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
+import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
 
-export function Counter() {
+function Counter$() {
   const $$scope = useRuneScope();
   const count = useStateRune($$scope, 0);
   const double = useDerivedRune($$scope, () => count.get() * 2);
@@ -102,10 +102,13 @@ export function Counter() {
 
   return <button onClick={() => count.set(count.get() + 1)}>{count.get()} / {double.get()}</button>;
 }
+export const Counter = withRunes(Counter$);
 ```
 
 Rules:
 
+- A component or custom hook that uses runes is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call.
+- State declared outside the component reaches it through a hook, `useModuleRune($$scope, cart)`, and is read with `.get()`.
 - In a component (a capitalized function, or a function that calls hooks): each rune becomes one hook, called unconditionally at the top level. A rune inside a condition or loop is a compile error, matching React's hook rules.
 - In a module (outside any function): `$state` becomes a module-level signal or proxy, `$derived` a module-level computed, `$effect` must be `$effect.root`.
 - Reads of a `$state`/`$derived` variable become `.get()`. Assignments and update operators (`=`, `+=`, `++`) become `.set()`.
@@ -114,16 +117,55 @@ Rules:
 ### Runtime
 
 - **Signals:** a small push-pull signal graph (signals, computeds, effects), like Svelte's or Preact's. Proxies create one signal per property on demand.
-- **Re-rendering:** `useRuneScope()` tracks which signals the component reads while rendering and subscribes to them through `useSyncExternalStore`. Any change bumps a version number and React re-renders the component.
-- **Snapshots during render:** while a component renders, reading proxy state returns immutable, structurally shared snapshots (Valtio's pattern). A changed object gets a new reference, an unchanged one keeps its reference. Outside render (event handlers, effects), reads return the live proxy, so mutation works. This is what keeps React Compiler and `React.memo` correct.
-
-Open problem, to be settled by the prototype: **how the scope knows rendering has ended.** Reads of module state imported from another file can't be found at compile time, so tracking has to be at runtime, through an "active scope" that proxies report reads to. Candidates:
-
-1. The transform wraps the component body in `try { ... } finally { $$scope.end() }`. Simple, but React Compiler may not compile functions containing `try/finally`.
-2. The scope ends lazily: the next `useRuneScope()` call, or a microtask, closes the previous scope. Concurrent rendering and Suspense make this tricky.
-3. Read-tracking proxies per component, as in Valtio's `useSnapshot`: no global active scope, but the transform must route module reads through the component's tracker.
+- **Re-rendering:** each rune hook records its source, and the version it saw, in the component's scope. One `useSyncExternalStore` per scope subscribes to what the last committed render recorded. Nothing subscribes during render, so a render that suspends, throws or is discarded leaks nothing.
+- **Snapshots during render:** while a component renders, reading state returns immutable, structurally shared snapshots (Valtio's pattern). A changed object gets a new reference, an unchanged one keeps its reference. Outside render (event handlers, effects), reads return the live proxy, so mutation works (exceptions under "Known limits"). This is what keeps React Compiler and `React.memo` correct.
+- **`$derived` and effects always read live state,** even when first run during a render, because what they keep is used later. A `$derived` in a component keeps two computeds: a frozen one for render and a live one for handlers.
 
 A known difference from Svelte that comes from the snapshot rule: `const items = cart.items` in render, then `items.push(x)` in a handler, mutates a frozen snapshot. The runtime throws a dev error naming the fix (write through `cart.items`).
+
+### Decisions from the M2 prototype
+
+Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
+
+**What React Compiler forces:**
+
+- It caches `x.get()` on the identity of `x`. So hooks return a handle that is replaced exactly when its value changes.
+- It treats module-level bindings as constants: `{cart.items.length}` is computed once and never again. So module state goes through `useModuleRune`.
+- Tracking cannot rely on reads happening, since cached blocks skip them. So the hooks themselves record dependencies, and there is no global "active scope" for tracking.
+
+**Knowing when rendering has ended.** A flag is still needed to decide whether a read returns a snapshot. `useRuneScope` sets it. It is cleared by the first of: the commit (`useInsertionEffect`), a throw or suspension (`withRunes`), or the next microtask.
+
+- `try/finally` around the component body was rejected: React Compiler fails with `Handle TryStatement without a catch clause`, and `try/catch` fails on any ternary, `&&` or `?.`.
+- So the `catch` lives in a runtime wrapper, `withRunes`, outside the compiled function. Without it, when a component with runes itself throws or suspends, a fallback that changes state in a layout effect gets the snapshot error (tested). The wrapper cannot help when something below that component throws or suspends (see "Known limits").
+- Ending render mode as soon as the component function returns was rejected: a render prop run later by a child would get live objects, and a `memo` grandchild would go stale silently.
+- Reading React's private dispatcher would be exact, but it is the kind of internal hook that broke Preact Signals (see "Prior art").
+- Cost of the wrapper: `function Counter` becomes a `const`, so it can't be used above its declaration, for example across a circular import.
+
+**Known limits:**
+
+- A render prop run by a component without runes, when that component re-renders on its own (or after React has yielded between time slices), gets live state instead of a snapshot. The screen stays correct, but a mutation during that render is not caught.
+- Render mode stays on until the next microtask when a component with runes renders but neither commits nor throws itself: a child without runes inside it suspends or throws (`React.lazy`, a library component), or React bails out of a render. A mutation in that window, such as in a Suspense fallback's layout effect, gets the snapshot error (a `TypeError` in production). Not reading render mode in the proxy would fix this for code without runes, but then a helper that reads module state during render would hand live objects to `memo` children, which would go stale silently; a loud error is better.
+- A component re-renders for state it declares but reads only in handlers.
+- State held inside a `Map`, a class instance or a `$state.raw` array is not frozen or tracked.
+- Subscription is per state root: any change inside `cart` re-renders every component that uses `cart`. `memo` children still skip unchanged parts.
+- Without React Compiler, a `$derived` in a component is recomputed on every render.
+- `cart.items.indexOf(item)` returns -1 when `item` is a snapshot from render.
+- Writes during render are not blocked.
+- In development, `structuredClone` of a value read during render throws; use `$state.snapshot`.
+
+**What others do** (from their docs and issues, not tested here):
+
+- Preact's [`useSignals`](https://github.com/preactjs/signals/blob/main/packages/react/runtime/src/index.ts) uses `try/finally` when transformed, and otherwise closes the scope lazily, as we do. [Its transform with React Compiler](https://github.com/preactjs/signals/issues/652) is reported not to update.
+- [MobX `observer`](https://mobx.js.org/react-compiler.html) does not work with React Compiler.
+- [Legend-State](https://legendapp.com/open-source/state/v3/react/react-api/) tells compiler users to read state through a hook, which is our approach.
+- React before 19.3 can resubscribe a store without reading it ([mobx#4608](https://github.com/mobxjs/mobx/issues/4608)), so the store checks for missed writes when it subscribes.
+
+**Open for M3:**
+
+- `CartButton.tsx` above imports nothing from `re-runes`, so the text check would skip it and it would never update.
+- The transform can't tell which imports are reactive. Under React Compiler an imported getter such as `getCount()` is likely cached like any module read, so "export a getter function" under "Known limits" needs another answer.
+- An importer of `export const total = $derived...` cannot know to call `.get()` (Svelte forbids exporting a derived).
+- A custom hook that returns an object with `get` accessors makes React Compiler give up.
 
 ## Build integration
 
