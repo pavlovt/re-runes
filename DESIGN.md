@@ -2,7 +2,7 @@
 
 Svelte 5 runes for React. Write `let count = $state(0); count++` and get a React component that re-renders.
 
-Status: signal core and React runtime built (M0–M2); the transform is next (2026-12-07).
+Status: signal core, React runtime and transform built (M0–M3); Next.js integration is next (2026-12-07).
 
 ## Goals
 
@@ -33,23 +33,27 @@ export function Counter() {
 ```
 
 ```ts
-// cart.ts — shared state, no component needed
-import { $state, $derived } from 're-runes';
+// cart.rune.ts — shared state, no component needed
+import { $state } from 're-runes';
 
-export const cart = $state({ items: [] as Item[] });
-export const total = $derived.by(() => cart.items.reduce((s, i) => s + i.price, 0));
+export const cart = $state({
+  items: [] as Item[],
+  get total(): number {
+    return this.items.reduce((s, i) => s + i.price, 0);
+  },
+});
 ```
 
 ```tsx
 // CartButton.tsx
-import { cart } from './cart';
+import { cart } from './cart.rune';
 
 export function CartButton({ item }: { item: Item }) {
-  return <button onClick={() => cart.items.push(item)}>Add ({cart.items.length})</button>;
+  return <button onClick={() => cart.items.push(item)}>Add {cart.total} ({cart.items.length})</button>;
 }
 ```
 
-Runes are imported from `re-runes`, not globals as in Svelte. The import tells the compiler which files to transform and gives TypeScript real types.
+Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeScript real types. Shared state lives in `*.rune.ts` / `*.rune.js` files (also `.tsx` / `.jsx`), as Svelte's lives in `.svelte.ts`. Components keep their ordinary names.
 
 ## Runes
 
@@ -77,7 +81,8 @@ The docs should repeat Svelte's warning: use `$derived` for values computed from
 
 ### Known limits (same as Svelte)
 
-- A reassigned primitive can't be exported from a module (`export let count = $state(0)` is a compile error): importers would get a copy. Export an object, or a getter function.
+- State that is assigned to can't be exported (`export let count = $state(0)` followed by `count++` is a compile error): importers would get a copy. Export a `$state` object, or an object with getters.
+- A `$derived` can't be exported either: an importer could not tell that it has to read it. Use a getter, as under "Sharing derived values".
 - Destructuring copies the value: `let { x } = obj` is not reactive.
 
 ## How it works
@@ -86,7 +91,7 @@ Two parts: a compile-time transform and a small runtime.
 
 ### Transform
 
-Runs only on files that import from `re-runes` (a fast text check skips all others). Sketch of the output for `Counter` above:
+It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path; a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above (`$effect` arrives in M5):
 
 ```tsx
 import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
@@ -107,12 +112,27 @@ export const Counter = withRunes(Counter$);
 
 Rules:
 
-- A component or custom hook that uses runes is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call.
-- State declared outside the component reaches it through a hook, `useModuleRune($$scope, cart)`, and is read with `.get()`.
-- In a component (a capitalized function, or a function that calls hooks): each rune becomes one hook, called unconditionally at the top level. A rune inside a condition or loop is a compile error, matching React's hook rules.
-- In a module (outside any function): `$state` becomes a module-level signal or proxy, `$derived` a module-level computed, `$effect` must be `$effect.root`.
-- Reads of a `$state`/`$derived` variable become `.get()`. Assignments and update operators (`=`, `+=`, `++`) become `.set()`.
+- Components are top-level functions with a capitalized name, and hooks top-level `use*` functions, also as arrows or inside `memo`, `forwardRef` and other wrappers. Async functions are left alone.
+- A component or hook that uses runes, module state or `useFactory` is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call.
+- In a component or hook each rune becomes one hook, called unconditionally. A rune in a condition, loop, nested function or after a `return` is a compile error, matching React's hook rules.
+- A component reads anything declared outside it, its imports included, through a hook, `const _cart = useModuleRune($$scope, cart)`, then `_cart.get()`. Left alone: JSX tag names, plain calls `f()` and `new F()`, parameter defaults, the initial value of a `$state`, imports from React, anything named like a hook, and same-file functions, classes and literal constants.
+- Outside components and hooks runes are allowed only in `*.rune` files. `$state` that is never assigned to becomes a proxy and is read as written; assigned `$state` becomes a signal; `$derived` a computed. Other functions that declare runes (factories) get a dev check that they are not called while rendering.
+- Reads of a signal become `.get()`. Assignments and update operators (`=`, `+=`, `??=`, `++`) become `.set()`.
 - Object and array state is a proxy, so `cart.items.push(x)` needs no rewriting.
+- In components and hooks, an object literal with `get`/`set` becomes `$$accessors(plain, definitions)`, because React Compiler gives up on accessors. `this` in them is a compile error.
+- Components with runes must be at the top level, one per statement. `$effect` is a compile error until M5, runes in class fields until M6.
+
+### Sharing derived values
+
+- A getter inside an exported `$state` object.
+- An exported plain object with getters, or an instance made by a factory at module level. A component gets a stand-in with the same properties, replaced when what the getters read changes, so `===` with the original is false inside components.
+- `const total = $derived(getTotal())` in the component.
+
+A plain call never updates: `{getTotal()}` in JSX shows the first value for good, because React Compiler caches it and no hook records what it read. So an object or factory instance has to expose values as getters (`get count()`): with a method (`count: () => count`, then `{shared.count()}`), the component stays stale, also after `useFactory`. Nothing detects this.
+
+### Factories
+
+Called in a component body, a factory would create new state on every render. In development it throws, also from `useMemo` or a `useState` initializer, naming `useFactory`: `const counter = useFactory(createCounter)` keeps one instance per component. Chosen over wrapping such calls in a hook automatically, which the transform can't do for imported factories.
 
 ### Runtime
 
@@ -160,12 +180,19 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - [Legend-State](https://legendapp.com/open-source/state/v3/react/react-api/) tells compiler users to read state through a hook, which is our approach.
 - React before 19.3 can resubscribe a store without reading it ([mobx#4608](https://github.com/mobxjs/mobx/issues/4608)), so the store checks for missed writes when it subscribes.
 
-**Open for M3:**
+### Decisions from M3
 
-- `CartButton.tsx` above imports nothing from `re-runes`, so the text check would skip it and it would never update.
-- The transform can't tell which imports are reactive. Under React Compiler an imported getter such as `getCount()` is likely cached like any module read, so "export a getter function" under "Known limits" needs another answer.
-- An importer of `export const total = $derived...` cannot know to call `.get()` (Svelte forbids exporting a derived).
-- A custom hook that returns an object with `get` accessors makes React Compiler give up.
+**Which files are rewritten.** `CartButton.tsx` above imports nothing from `re-runes`, yet without the rewrite it would never update, and the transform sees one file at a time. So shared state lives in `*.rune` files, and an import path ending in `.rune` marks the importer. Rejected: a manual `import 're-runes';` in each importer (forgetting it fails silently), rewriting every component (touches the whole app, and Server Components can't take hooks).
+
+**Still open, for M4:** an import that reaches a rune file only through plain files, such as a barrel `stores/index.ts` that re-exports from `./cart.rune`, is not recognized yet, and the component goes stale. The plan is for the bundler plugin to follow plain `.ts`/`.js` imports (stopping at `.tsx`, `.jsx` and `node_modules`). If Turbopack can't support that, decide again.
+
+**Limits of the rewrite:**
+
+- A component re-renders for module state through hooks only, so a value reached by a plain call, an array that holds state (`export const lists = [a, b]`), a getter nested more than one object deep or a component that is not top-level is not followed.
+- Writing to a property of a hook's or factory's result in the component (`counter.count++`) makes React Compiler skip that component. It still works; calling a method avoids it.
+- In a component, `$state(cart)` shares the object, while `$state(cart.items)` starts from a copy of what render saw.
+- Writing to an item taken during render, such as `todo.done = true` inside `todos.map(...)`, throws the snapshot error. This is the difference from Svelte described under "Runtime", in its most common form.
+- Component names like `GET` count as capitalized; M4 has to exclude Next.js route handlers.
 
 ## Build integration
 
@@ -174,7 +201,7 @@ Neither a Babel plugin nor an SWC plugin:
 - A Babel config makes setup harder and has historically switched Next.js from SWC to Babel for the whole project.
 - SWC Wasm plugins are tied to specific `swc_core` versions, so Next.js upgrades break them.
 
-Instead the transform is plain JavaScript inside the package (parser to be chosen: oxc for speed, or Babel's parser used internally), plugged in through the bundler:
+Instead the transform is plain JavaScript inside the package (Babel's parser, traverse and generator used internally; oxc only if speed becomes a problem), plugged in through the bundler:
 
 ```js
 // next.config.mjs
@@ -216,7 +243,7 @@ declare function $derived<T>(value: T): T;
 
 ## Package layout
 
-- `re-runes`: rune declarations (and the `react-server` build)
+- `re-runes`: rune declarations and `useFactory` (and the `react-server` build)
 - `re-runes/internal`: runtime used by generated code
 - `re-runes/next`: `withReRunes`
 - `re-runes/vite` (and other bundlers): unplugin entries

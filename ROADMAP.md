@@ -64,14 +64,14 @@ Test setup: React 19, `@testing-library/react`, and the React Compiler Babel plu
 
 Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/generator` internally (mature, gives source maps; the user never configures Babel). Revisit oxc only if speed is a problem.
 
-- Skip files without an import from `re-runes` (text check before parsing).
+- Rewrite files that import from `re-runes` or from a `*.rune` path; skip all others (text check before parsing). Runes outside components and hooks only in `*.rune` files.
 - Find runes by their import binding, not by name, so aliasing and shadowing work.
 - In components (capitalized functions, incl. arrow functions and those wrapped in `memo`/`forwardRef`) and custom hooks (`use*`): runes → the hooks from M2, `useRuneScope` inserted first.
 - At module top level: runes → plain signals/proxies/computeds.
 - In other functions (factories such as `function createCounter() { let n = $state(0); … }`, which Svelte users write a lot): runes → plain signals. **Design question for this milestone:** calling a factory in a component body creates new state every render. Decide between a compile error, a dev warning, or a helper (e.g. auto-wrapping the call in a hook), and record it in DESIGN.md.
 - Rewrite reads to `.get()` and `=`, `+=`, `++` (prefix/postfix, as expressions too) to `.set()`, across nested closures, JSX, template literals, optional chaining.
 - `$derived(expr)` → `computed(() => expr)`.
-- Compile errors with code frames: a rune in a condition/loop of a component, `export let x = $state()`, reassigning a `$derived`, a rune outside a variable declaration, a rune in a class component.
+- Compile errors with code frames: a rune in a condition/loop of a component, exporting `$state` that is assigned to or any `$derived`, reassigning a `$derived`, a rune outside a variable declaration, a rune in a class component.
 - Source maps.
 
 **Done when:** fixture tests (`input.tsx` → expected `output.tsx`) cover every bullet above plus shadowed names, destructuring (stays non-reactive, as in Svelte), and TypeScript syntax (types, `as`, `satisfies`, generics); every compile error has a test; running the M2 behaviour tests on transformed source instead of hand-written code passes.
@@ -81,8 +81,10 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 - `re-runes/next`: `withReRunes(config)` adds a webpack loader (`enforce: 'pre'`) and a `turbopack.rules` entry, and merges with existing config instead of replacing it.
 - `examples/next/`: an App Router app using the local package, React Compiler on. Pages: local counter, shared cart module, a `memo` list, a Server Component page importing a shared module.
 - Playwright tests against `next dev` and `next build && next start`, both with webpack and Turbopack.
+- Follow imports through plain `.ts`/`.js` files: a component that reaches a `*.rune` file through a barrel or helper is rewritten too, and rebuilt when those files change. Stop at `.tsx`, `.jsx` and `node_modules`. If Turbopack can't do it, decide with the user.
+- From M3: the Server Component page must not get hooks (`react-server` build or skipping); route handlers (`GET`, `POST`) are not components; Fast Refresh still works with `withRunes`.
 
-**Done when:** all Playwright tests pass in all four modes; a check confirms React Compiler ran on our output (e.g. its memo cache appears in the built code); errors in transformed files point to the original line.
+**Done when:** all Playwright tests pass in all four modes; a component that imports shared state through a barrel updates in all four; a check confirms React Compiler ran on our output (e.g. its memo cache appears in the built code); errors in transformed files point to the original line.
 
 **Go/no-go decision:** if M2 and M4 pass, continue. If not, record what failed in DESIGN.md and decide with the user before going on.
 

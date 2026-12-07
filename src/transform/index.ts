@@ -1,0 +1,1102 @@
+// Rewrites runes into the runtime in `re-runes/internal`. One file at a time:
+// everything is decided from the file itself and its name. All checks run before
+// the first change to the syntax tree.
+
+import * as _generator from '@babel/generator';
+import { parse, type ParserPlugin } from '@babel/parser';
+import * as _traverse from '@babel/traverse';
+import type { Binding, NodePath, Scope } from '@babel/traverse';
+import * as t from '@babel/types';
+import { RuneError } from './errors.ts';
+import { defaultFunction } from './interop.ts';
+
+export { RuneError };
+
+const generate = defaultFunction<typeof _generator.default>(_generator);
+const traverse = defaultFunction<typeof _traverse.default>(_traverse);
+
+type SourceMap = NonNullable<ReturnType<typeof generate>['map']>;
+
+export interface TransformResult {
+  code: string;
+  map: SourceMap;
+}
+
+const PACKAGE = 're-runes';
+const INTERNAL = 're-runes/internal';
+/** An import of a file that holds shared state. */
+const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
+/** The name such a file has. */
+const RUNE_FILE = /\.rune\.[cm]?[jt]sx?$/;
+const HOOK_NAME = /^use[A-Z0-9]/;
+const COMPONENT_NAME = /^[A-Z]/;
+const REACT_PACKAGE = /^react(-dom)?($|\/)/;
+
+type Rune = '$state' | '$state.raw' | '$derived' | '$derived.by';
+
+/** A component or custom hook declared at the top level of the file. */
+interface Unit {
+  name: string;
+  fn: NodePath<t.Function>;
+  /** The statement of the program that holds it. */
+  statement: NodePath<t.Statement>;
+  scopeName: string;
+  /** Module bindings it reads, by the name of the local handle. */
+  routed: Map<Binding, string>;
+  used: boolean;
+}
+
+interface Declaration {
+  rune: Rune;
+  call: NodePath<t.CallExpression>;
+  declarator: NodePath<t.VariableDeclarator>;
+  binding: Binding;
+  /** Set when declared in a component or hook. */
+  unit: Unit | null;
+  /** The function that creates the state, when it is not a component or hook. */
+  factory: NodePath<t.Function> | null;
+}
+
+export function transform(code: string, filename: string): TransformResult | null {
+  if (!code.includes(PACKAGE) && !code.includes('.rune')) return null;
+
+  const plugins: ParserPlugin[] = ['decorators-legacy'];
+  // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
+  if (/\.[cm]?tsx?$/.test(filename)) plugins.push('typescript');
+  if (!/\.[cm]?ts$/.test(filename)) plugins.push('jsx');
+  const ast = parse(code, { sourceType: 'module', sourceFilename: filename, plugins });
+  const { body } = ast.program;
+  // A file that imports the runtime has been transformed already.
+  const transformed = body.some((s) => t.isImportDeclaration(s) && s.source.value === INTERNAL);
+  if (transformed || !body.some(marksTheFile)) return null;
+  unwrapTargets(ast);
+
+  const run = new Transform(ast, code, filename);
+  if (!run.apply()) return null;
+  const out = generate(
+    ast,
+    { sourceMaps: true, sourceFileName: filename, jsescOption: { minimal: true } },
+    code,
+  );
+  return { code: out.code, map: out.map! };
+}
+
+/** An import that exists at run time, of re-runes or of a file with shared state. */
+function marksTheFile(statement: t.Statement): boolean {
+  if (!t.isImportDeclaration(statement) || statement.importKind === 'type') return false;
+  const source = statement.source.value;
+  if (source !== PACKAGE && !RUNE_IMPORT.test(source)) return false;
+  return (
+    statement.specifiers.length === 0 ||
+    statement.specifiers.some((s) => !t.isImportSpecifier(s) || s.importKind !== 'type')
+  );
+}
+
+/**
+ * `(n as number) = 2` assigns to n, but Babel's scope records it as a read. Types
+ * mean nothing at run time, so they are taken off whatever is assigned to.
+ */
+function unwrapTargets(ast: t.File): void {
+  const bare = <T extends t.Node>(node: T) => unwrapTypes(node) as T;
+  t.traverseFast(ast, (node) => {
+    if (t.isAssignmentExpression(node) || t.isAssignmentPattern(node)) {
+      node.left = bare(node.left);
+    } else if (t.isForOfStatement(node) || t.isForInStatement(node)) {
+      node.left = bare(node.left);
+    } else if (t.isUpdateExpression(node) || t.isRestElement(node)) {
+      node.argument = bare(node.argument);
+    } else if (t.isArrayPattern(node)) {
+      node.elements = node.elements.map((element) => element && bare(element));
+    } else if (t.isObjectPattern(node)) {
+      for (const property of node.properties) {
+        if (t.isObjectProperty(property)) property.value = bare(property.value);
+      }
+    }
+  });
+}
+
+class Transform {
+  private program!: NodePath<t.Program>;
+  private readonly units: Unit[] = [];
+  private readonly unitOf = new Map<t.Node, Unit>();
+  private readonly declarations: Declaration[] = [];
+  /** Module and factory bindings that hold a signal or computed. */
+  private readonly handles = new Set<Binding>();
+  /** All bindings declared by a rune. */
+  private readonly runes = new Map<Binding, Declaration>();
+  private readonly snapshots: NodePath<t.CallExpression>[] = [];
+  private factoryHook: Binding | null = null;
+  private readonly helpers = new Map<string, t.Identifier>();
+  private changed = false;
+
+  constructor(
+    ast: t.File,
+    private readonly code: string,
+    private readonly filename: string,
+  ) {
+    traverse(ast, {
+      Program: (path) => {
+        this.program = path;
+        path.stop();
+      },
+    });
+  }
+
+  private fail(message: string, node: t.Node): never {
+    throw new RuneError(message, node, this.code, this.filename);
+  }
+
+  /** Returns false if there was nothing to rewrite. */
+  apply(): boolean {
+    this.findUnits();
+    this.findRunes();
+    this.checkExports();
+    const reads: { path: NodePath<t.Identifier>; name: string }[] = [];
+    const writes: { path: NodePath; binding: Binding; unit: Unit | null }[] = [];
+    this.findReads(reads);
+    this.findWrites(writes);
+    this.findFactoryHookCalls();
+    const accessorObjects = this.findAccessorObjects();
+
+    // Changes start here. Inner expressions come before the ones around them.
+    for (const { path, name } of reads) this.rewriteRead(path, name);
+    writes.sort((a, b) => b.path.node.start! - a.path.node.start!);
+    for (const write of writes) this.rewriteWrite(write.path, write.binding, write.unit);
+    for (const call of this.snapshots) {
+      call.node.callee = this.helper('snapshot');
+      this.changed = true;
+    }
+    for (const object of accessorObjects) this.rewriteAccessors(object);
+    for (const declaration of this.declarations) this.rewriteDeclaration(declaration);
+    this.addAssertions();
+    this.rewriteUnits();
+    this.rewriteImports();
+    return this.changed;
+  }
+
+  // Components and hooks
+
+  private findUnits(): void {
+    for (const statement of this.program.get('body')) {
+      let declaration: NodePath = statement;
+      const isDefault = statement.isExportDefaultDeclaration();
+      if (statement.isExportNamedDeclaration() || statement.isExportDefaultDeclaration()) {
+        const inner = statement.get('declaration') as NodePath;
+        if (!inner.node) continue;
+        declaration = inner;
+      }
+
+      if (declaration.isFunctionDeclaration()) {
+        this.addUnit(declaration, declaration.node.id?.name, statement);
+      } else if (declaration.isVariableDeclaration()) {
+        for (const declarator of declaration.get('declarations')) {
+          const id = declarator.node.id;
+          const init = declarator.get('init');
+          if (!t.isIdentifier(id) || !init.node) continue;
+          const found = this.functionIn(init as NodePath<t.Expression>);
+          if (found) this.addUnit(found, id.name, statement);
+        }
+      } else if (isDefault) {
+        const found = this.functionIn(declaration as NodePath<t.Expression>);
+        if (!found) continue;
+        const own = found.isFunctionExpression() ? found.node.id?.name : undefined;
+        this.addUnit(found, own, statement);
+      }
+    }
+  }
+
+  /** The function in `x`, `memo(forwardRef(x))` or `withSomething(x)`. */
+  private functionIn(expression: NodePath<t.Expression>): NodePath<t.Function> | null {
+    let current: NodePath = expression;
+    let wrappedByOther = false;
+    for (;;) {
+      if (current.isArrowFunctionExpression() || current.isFunctionExpression()) {
+        // Another wrapper may take any function, so require something to render.
+        return wrappedByOther && !containsJsx(current) ? null : current;
+      }
+      if (isTypeWrapper(current.node)) {
+        current = current.get('expression') as NodePath;
+        continue;
+      }
+      if (!current.isCallExpression()) return null;
+      const callee = current.get('callee');
+      if (!this.isReactWrapper(callee as NodePath)) {
+        if (!callee.isIdentifier()) return null;
+        wrappedByOther = true;
+      }
+      const first = current.get('arguments')[0];
+      if (!first) return null;
+      current = first as NodePath;
+    }
+  }
+
+  /** `memo` or `forwardRef`, imported from React. */
+  private isReactWrapper(callee: NodePath): boolean {
+    const isImport = (name: string, imported: (specifier: t.Node) => boolean) => {
+      const binding = this.program.scope.getBinding(name);
+      if (binding?.kind !== 'module') return false;
+      const source = (binding.path.parent as t.ImportDeclaration).source.value;
+      return source === 'react' && imported(binding.path.node);
+    };
+    const wraps = (name: string) => name === 'memo' || name === 'forwardRef';
+    if (callee.isIdentifier()) {
+      return isImport(
+        callee.node.name,
+        (s) => t.isImportSpecifier(s) && t.isIdentifier(s.imported) && wraps(s.imported.name),
+      );
+    }
+    if (!callee.isMemberExpression()) return false;
+    const { object, property } = callee.node;
+    return (
+      t.isIdentifier(object) &&
+      t.isIdentifier(property) &&
+      wraps(property.name) &&
+      isImport(object.name, (s) => !t.isImportSpecifier(s))
+    );
+  }
+
+  private addUnit(
+    fn: NodePath<t.Function>,
+    given: string | undefined,
+    statement: NodePath<t.Statement>,
+  ): void {
+    let name = given;
+    if (!name) {
+      // An anonymous default export is named after its file.
+      const fromFile = nameFromFile(this.filename);
+      if (!HOOK_NAME.test(fromFile) && !containsJsx(fn)) return;
+      name = this.freeName(fromFile);
+    }
+    if (!COMPONENT_NAME.test(name) && !HOOK_NAME.test(name)) return;
+    // Async functions are Server Components; hooks can't run there.
+    if (fn.node.async || fn.node.generator) return;
+    const unit: Unit = {
+      name,
+      fn,
+      statement,
+      scopeName: '$$scope',
+      routed: new Map(),
+      used: false,
+    };
+    this.units.push(unit);
+    this.unitOf.set(fn.node, unit);
+  }
+
+  private unitAround(path: NodePath): Unit | null {
+    for (let p: NodePath | null = path; p; p = p.parentPath) {
+      const unit = this.unitOf.get(p.node);
+      if (unit) return unit;
+    }
+    return null;
+  }
+
+  // Runes
+
+  private findRunes(): void {
+    for (const statement of this.program.get('body')) {
+      if (!statement.isImportDeclaration() || statement.node.source.value !== PACKAGE) continue;
+      for (const specifier of statement.get('specifiers')) {
+        if (!specifier.isImportSpecifier()) {
+          this.fail(`import the runes by name: import { $state } from '${PACKAGE}'`, specifier.node);
+        }
+        const { imported, local } = specifier.node;
+        const name = t.isIdentifier(imported) ? imported.name : imported.value;
+        const binding = this.program.scope.getBinding(local.name)!;
+        if (name === 'useFactory') this.factoryHook = binding;
+        if (name !== '$state' && name !== '$derived' && name !== '$effect') continue;
+        for (const reference of binding.referencePaths) {
+          if (!inTypePosition(reference)) this.findRune(name, reference);
+        }
+      }
+    }
+    // In source order, whichever import they came from.
+    this.declarations.sort((a, b) => a.call.node.start! - b.call.node.start!);
+  }
+
+  private findRune(base: '$state' | '$derived' | '$effect', reference: NodePath): void {
+    if (base === '$effect') this.fail('$effect is not supported yet', reference.node);
+    let callee = reference;
+    let property: string | null = null;
+    const parent = reference.parentPath!;
+    if (parent.isMemberExpression() && reference.key === 'object') {
+      const { property: key, computed } = parent.node;
+      if (computed || !t.isIdentifier(key)) this.fail(`unknown use of ${base}`, parent.node);
+      property = key.name;
+      callee = parent;
+    }
+    const written = property ? `${base}.${property}` : base;
+    const call = callee.parentPath!;
+    if (!call.isCallExpression() || callee.key !== 'callee') {
+      this.fail(`${written} can only be called, as in \`let x = ${written}(…)\``, reference.node);
+    }
+    if (written === '$state.snapshot') {
+      this.snapshots.push(call);
+      return;
+    }
+    if (!['$state', '$state.raw', '$derived', '$derived.by'].includes(written)) {
+      this.fail(`unknown rune ${written}`, reference.node);
+    }
+    const rune = written as Rune;
+    if (rune.startsWith('$derived') && call.node.arguments.length === 0) {
+      this.fail(`${rune} needs ${rune === '$derived' ? 'an expression' : 'a function'}`, call.node);
+    }
+    this.declarations.push(this.declare(rune, call));
+  }
+
+  /** Checks where a rune is, and works out what kind of code declares it. */
+  private declare(rune: Rune, call: NodePath<t.CallExpression>): Declaration {
+    let value: NodePath = call;
+    while (isTypeWrapper(value.parentPath!.node)) value = value.parentPath!;
+    const declarator = value.parentPath!;
+    if (declarator.isClassProperty() || declarator.isClassPrivateProperty()) {
+      this.fail(`${rune} in class fields is not supported yet`, call.node);
+    }
+    const statement = declarator.parentPath;
+    if (
+      !declarator.isVariableDeclarator() ||
+      value.key !== 'init' ||
+      !t.isIdentifier(declarator.node.id) ||
+      !statement?.isVariableDeclaration() ||
+      (statement.node.kind !== 'const' && statement.node.kind !== 'let') ||
+      statement.parentPath.isFor()
+    ) {
+      this.fail(
+        `${rune} can only initialize a variable of its own: \`let x = ${rune}(…)\``,
+        call.node,
+      );
+    }
+    if (declarator.findParent((p) => p.isClass() && isReactClass(p.node))) {
+      this.fail('class components cannot use runes: write a function component', call.node);
+    }
+    const binding = declarator.scope.getBinding((declarator.node.id as t.Identifier).name)!;
+    const found: Declaration = { rune, call, declarator, binding, unit: null, factory: null };
+
+    const fn = declarator.getFunctionParent() as NodePath<t.Function> | null;
+    if (!fn) {
+      const holder = statement.parentPath!;
+      if (!holder.isProgram() && !holder.isExportNamedDeclaration()) {
+        this.fail(`${rune} must be at the top level of the module`, call.node);
+      }
+      this.requireRuneFile(call.node);
+    } else {
+      found.unit = this.unitOf.get(fn.node) ?? null;
+      if (found.unit) {
+        this.checkHookRules(statement, fn, call.node);
+        found.unit.used = true;
+      } else {
+        if (this.unitAround(fn)) {
+          this.fail(
+            `${rune} must be at the top level of a component or hook, not in a function inside it`,
+            call.node,
+          );
+        }
+        const name = functionName(fn);
+        if (name && (COMPONENT_NAME.test(name) || HOOK_NAME.test(name))) {
+          this.fail(
+            fn.node.async
+              ? 'an async component cannot use runes'
+              : `components and hooks that use runes must be declared at the top level of the file`,
+            call.node,
+          );
+        }
+        found.factory = fn;
+        this.requireRuneFile(call.node);
+      }
+    }
+    this.runes.set(binding, found);
+    return found;
+  }
+
+  private requireRuneFile(node: t.Node): void {
+    if (RUNE_FILE.test(this.filename)) return;
+    const file = this.filename.split(/[\\/]/).pop()!;
+    const renamed = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
+    this.fail(
+      'state declared outside a component or custom hook can be shared between files, so it must ' +
+        `be in a *.rune file: rename ${file} to ${renamed}`,
+      node,
+    );
+  }
+
+  private checkHookRules(
+    statement: NodePath,
+    fn: NodePath<t.Function>,
+    node: t.Node,
+  ): void {
+    const body = fn.get('body') as NodePath;
+    if (statement.parentPath !== body) {
+      this.fail(
+        'a rune must be at the top level of the component or hook, not in a condition, loop or block',
+        node,
+      );
+    }
+    for (const before of (body.node as t.BlockStatement).body) {
+      if (before === statement.node) return;
+      if (returns(before)) {
+        this.fail('a rune cannot come after a return: it would not run on every render', node);
+      }
+    }
+  }
+
+  /** Whether the binding is a signal or computed, read with `.get()`. */
+  private isHandle(binding: Binding): boolean {
+    return this.handles.has(binding);
+  }
+
+  private checkExports(): void {
+    for (const declaration of this.declarations) {
+      const { binding, rune, unit, call } = declaration;
+      const reassigned = binding.constantViolations.length > 0;
+      if (reassigned && binding.kind === 'const') {
+        this.fail(
+          `${binding.identifier.name} is a const: declare it with let to assign to it`,
+          binding.constantViolations[0]!.node,
+        );
+      }
+      if (rune.startsWith('$derived') && reassigned) {
+        this.fail('a $derived value cannot be assigned', binding.constantViolations[0]!.node);
+      }
+      if (unit || rune.startsWith('$derived') || reassigned) this.handles.add(binding);
+      if (unit || !isExported(binding)) continue;
+      const name = binding.identifier.name;
+      if (rune.startsWith('$derived')) {
+        this.fail(
+          `${name} is a $derived value and cannot be exported, because an importer could not tell. ` +
+            `Export a $state object with a getter, or an object such as ` +
+            `{ get ${name}() { return ${name}; } }`,
+          call.node,
+        );
+      }
+      if (reassigned) {
+        this.fail(
+          `${name} is assigned to, so it cannot be exported: an importer would not see the new ` +
+            'value. Put it in an exported $state object and assign to its property',
+          call.node,
+        );
+      }
+    }
+  }
+
+  // Reads and writes
+
+  private findReads(reads: { path: NodePath<t.Identifier>; name: string }[]): void {
+    const add = (binding: Binding) => {
+      const declaration = this.runes.get(binding);
+      const moduleLevel = binding.scope === this.program.scope;
+      for (const path of binding.referencePaths) {
+        if (inTypePosition(path) || isExportReference(path)) continue;
+        const unit = moduleLevel ? this.unitAround(path) : null;
+        // A factory from a rune file, called while rendering (also in a callback
+        // such as useMemo's), must find a render scope to be able to complain.
+        if (unit && isRuneImport(binding) && path.key === 'callee') {
+          unit.used = true;
+        }
+        const route =
+          unit !== null &&
+          !inParameters(path, unit.fn) &&
+          !this.inInitialValue(path) &&
+          this.routes(binding, path);
+        if (!route && !this.isHandle(binding)) continue;
+        if (path.isJSXIdentifier()) {
+          if (!declaration) continue;
+          this.fail(
+            `${binding.identifier.name} cannot be used as a tag: copy it to a plain const first`,
+            path.node,
+          );
+        }
+        const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
+        reads.push({ path: path as NodePath<t.Identifier>, name });
+      }
+    };
+
+    for (const binding of Object.values(this.program.scope.bindings)) add(binding);
+    for (const { binding } of this.declarations) {
+      if (binding.scope !== this.program.scope) add(binding);
+    }
+  }
+
+  /**
+   * Whether this is part of what a component's `$state` starts with. That is read
+   * once, and has to be the state itself rather than the snapshot a hook gives.
+   */
+  private inInitialValue(path: NodePath): boolean {
+    return this.declarations.some(
+      (d) => d.unit && d.rune.startsWith('$state') && path.isDescendant(d.call),
+    );
+  }
+
+  /**
+   * Whether a component reads this module binding through a hook. React Compiler
+   * treats module bindings as constants, and any of them may be reactive.
+   */
+  private routes(binding: Binding, reference: NodePath): boolean {
+    if (this.runes.has(binding)) return true;
+    // A plain variable that is assigned somewhere is left alone.
+    if (binding.constantViolations.length > 0) return false;
+    // React Compiler rejects a hook that is passed around as a value.
+    if (reference.isJSXIdentifier() || HOOK_NAME.test(binding.identifier.name)) return false;
+
+    if (binding.kind === 'module') {
+      const source = (binding.path.parent as t.ImportDeclaration).source.value;
+      if (source === PACKAGE || REACT_PACKAGE.test(source)) return false;
+    } else if (isPlainlyConstant(binding)) {
+      return false;
+    }
+
+    const parent = reference.parentPath!;
+    const called =
+      (parent.isCallExpression() || parent.isOptionalCallExpression() || parent.isNewExpression()) &&
+      reference.key === 'callee';
+    if (called || (parent.isTaggedTemplateExpression() && reference.key === 'tag')) return false;
+    // `Hooks.useThing()` must stay a call that React can recognize.
+    if (
+      parent.isMemberExpression() &&
+      reference.key === 'object' &&
+      t.isIdentifier(parent.node.property) &&
+      HOOK_NAME.test(parent.node.property.name)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private routedName(unit: Unit, binding: Binding): string {
+    let name = unit.routed.get(binding);
+    if (!name) {
+      name = this.program.scope.generateUid(binding.identifier.name);
+      unit.routed.set(binding, name);
+      unit.used = true;
+    }
+    return name;
+  }
+
+  private findWrites(
+    writes: { path: NodePath; binding: Binding; unit: Unit | null }[],
+  ): void {
+    for (const binding of this.handles) {
+      for (const path of binding.constantViolations) {
+        const target = path.isAssignmentExpression()
+          ? path.node.left
+          : path.isUpdateExpression()
+            ? path.node.argument
+            : null;
+        if (!target || !t.isIdentifier(target)) {
+          this.fail(
+            `assign to ${binding.identifier.name} on its own: destructuring assignment and for ` +
+              'loops cannot write state',
+            path.node,
+          );
+        }
+        const moduleLevel = binding.scope === this.program.scope;
+        const unit = moduleLevel ? this.unitAround(path) : null;
+        if (unit) this.routedName(unit, binding);
+        writes.push({ path, binding, unit });
+      }
+    }
+  }
+
+  private rewriteRead(path: NodePath<t.Identifier>, name: string): void {
+    const parent = path.parent;
+    if (t.isObjectProperty(parent) && parent.shorthand) {
+      parent.shorthand = false;
+      if (parent.extra) delete parent.extra.shorthand;
+    }
+    const id = t.cloneNode(path.node);
+    id.name = name;
+    path.replaceWith(located(t.callExpression(t.memberExpression(id, t.identifier('get')), []), id));
+    this.changed = true;
+  }
+
+  private rewriteWrite(path: NodePath, binding: Binding, unit: Unit | null): void {
+    const original = binding.identifier.name;
+    const name = unit ? unit.routed.get(binding)! : original;
+    const node = path.node as t.AssignmentExpression | t.UpdateExpression;
+    const at = t.isAssignmentExpression(node) ? node.left : node.argument;
+    const handle = () => located(t.identifier(name), at);
+    const method = (key: string, args: t.Expression[]) =>
+      located(t.callExpression(t.memberExpression(handle(), t.identifier(key)), args), node);
+    const get = () => method('get', []);
+    const set = (value: t.Expression) => method('set', [value]);
+
+    let next: t.Expression;
+    if (t.isUpdateExpression(node)) {
+      const by = node.operator === '++' ? 1 : -1;
+      if (isDiscarded(path)) {
+        next = set(
+          t.binaryExpression(by === 1 ? '+' : '-', get(), t.numericLiteral(1)),
+        );
+      } else {
+        const helper = this.helper(node.prefix ? 'updatePre' : 'update');
+        const amount = by === 1 ? t.numericLiteral(1) : t.unaryExpression('-', t.numericLiteral(1));
+        next = located(t.callExpression(helper, [handle(), amount]), node);
+      }
+    } else if (node.operator === '=') {
+      next = set(node.right);
+    } else if (['??=', '||=', '&&='].includes(node.operator)) {
+      const operator = node.operator.slice(0, -1) as t.LogicalExpression['operator'];
+      next = t.logicalExpression(operator, get(), set(node.right));
+    } else {
+      const operator = node.operator.slice(0, -1) as t.BinaryExpression['operator'];
+      next = set(t.binaryExpression(operator, get(), node.right));
+    }
+    path.replaceWith(next);
+    this.changed = true;
+  }
+
+  private findFactoryHookCalls(): void {
+    for (const reference of this.factoryHook?.referencePaths ?? []) {
+      if (reference.key !== 'callee') continue;
+      const unit = this.unitAround(reference);
+      if (unit) unit.used = true;
+    }
+  }
+
+  // Object accessors
+
+  /** Object literals with get or set in components and hooks, inner ones first. */
+  private findAccessorObjects(): NodePath<t.ObjectExpression>[] {
+    const found: NodePath<t.ObjectExpression>[] = [];
+    for (const unit of this.units) {
+      if (!unit.used) continue;
+      unit.fn.traverse({
+        ObjectExpression: (path) => {
+          let accessor = false;
+          for (const property of path.get('properties')) {
+            if (isAccessor(property.node)) {
+              accessor = true;
+              this.checkAccessor(property as NodePath<t.ObjectMethod>);
+            } else if (accessor && property.isSpreadElement()) {
+              this.fail('a spread cannot follow a getter or setter in the same object', property.node);
+            }
+          }
+          if (accessor) found.push(path);
+        },
+      });
+    }
+    return found.sort((a, b) => b.node.start! - a.node.start!);
+  }
+
+  private checkAccessor(method: NodePath<t.ObjectMethod>): void {
+    const refuse = (path: NodePath) =>
+      this.fail(
+        'a getter or setter in a component or hook cannot use `this` or `super`: refer to the ' +
+          'variables directly',
+        path.node,
+      );
+    method.traverse({
+      ThisExpression: refuse,
+      Super: refuse,
+      // Their `this` is their own.
+      Function: (path) => {
+        if (!path.isArrowFunctionExpression()) path.skip();
+      },
+      Class: (path) => path.skip(),
+    });
+  }
+
+  private rewriteAccessors(path: NodePath<t.ObjectExpression>): void {
+    const plain: t.ObjectExpression['properties'] = [];
+    const definitions: t.ObjectProperty[] = [];
+    const byKey = new Map<string, t.ObjectExpression>();
+    for (const property of path.node.properties) {
+      if (!isAccessor(property)) {
+        plain.push(property);
+        continue;
+      }
+      const { key, computed, kind } = property;
+      const text = computed ? null : t.isIdentifier(key) ? key.name : String((key as t.StringLiteral).value);
+      let definition = text === null ? undefined : byKey.get(text);
+      if (!definition) {
+        definition = t.objectExpression([]);
+        if (text !== null) byKey.set(text, definition);
+        definitions.push(t.objectProperty(key as t.Expression, definition, computed));
+      }
+      const method = t.objectMethod('method', t.identifier(kind), property.params, property.body);
+      method.returnType = property.returnType;
+      definition.properties.push(located(method, property));
+    }
+    const call = t.callExpression(this.helper('accessors'), [
+      t.objectExpression(plain),
+      t.objectExpression(definitions),
+    ]);
+    path.replaceWith(located(call, path.node));
+    this.changed = true;
+  }
+
+  // Declarations
+
+  private rewriteDeclaration({ rune, call, declarator, binding, unit }: Declaration): void {
+    const node = call.node;
+    const id = declarator.node.id as t.Identifier;
+    const annotation = t.isTSTypeAnnotation(id.typeAnnotation)
+      ? id.typeAnnotation.typeAnnotation
+      : null;
+    let [argument] = node.arguments as [t.Expression | undefined];
+
+    // `$state(x) as T` asserts something about x, not about what replaces the call.
+    let wrapper: NodePath = call;
+    while (wrapper.parentPath !== declarator) wrapper = wrapper.parentPath!;
+    for (let w = wrapper.node; w !== node; w = (w as t.TSAsExpression).expression) {
+      const copy = t.cloneNode(w, false) as t.TSAsExpression;
+      copy.expression = argument ?? t.identifier('undefined');
+      argument = copy;
+    }
+
+    let typeArguments = node.typeParameters ?? null;
+    if (!typeArguments && annotation && this.isHandle(binding)) {
+      const type =
+        node.arguments.length === 0 && rune.startsWith('$state')
+          ? t.tsUnionType([annotation, t.tsUndefinedKeyword()])
+          : annotation;
+      typeArguments = t.tsTypeParameterInstantiation([type]);
+    }
+
+    const derived = () =>
+      rune === '$derived.by' ? argument! : t.arrowFunctionExpression([], argument!);
+    const value = () => argument ?? t.identifier('undefined');
+    const create = (callee: t.Expression, args: t.Expression[]) => {
+      const created = t.callExpression(callee, args);
+      created.typeParameters = typeArguments;
+      return located(created, node);
+    };
+
+    let init: t.Expression;
+    if (unit) {
+      const scope = t.identifier(unit.scopeName);
+      init =
+        rune === '$state'
+          ? create(this.hook('useStateRune'), [scope, value()])
+          : rune === '$state.raw'
+            ? create(this.hook('useRawRune'), [scope, value()])
+            : create(this.hook('useDerivedRune'), [scope, derived()]);
+    } else if (rune.startsWith('$derived')) {
+      init = create(this.helper('computed'), [derived()]);
+    } else if (this.isHandle(binding)) {
+      init = create(this.helper(rune === '$state' ? 'state' : 'raw'), [value()]);
+    } else {
+      init = rune === '$state' ? create(this.helper('proxy'), [value()]) : value();
+    }
+    declarator.get('init').replaceWith(init);
+
+    if (this.isHandle(binding)) {
+      id.typeAnnotation = null;
+      // The handle itself is never assigned.
+      const statement = declarator.parentPath.node as t.VariableDeclaration;
+      if (statement.declarations.length === 1) statement.kind = 'const';
+    }
+    this.changed = true;
+  }
+
+  private addAssertions(): void {
+    const factories = new Set(this.declarations.flatMap((d) => (d.factory ? [d.factory] : [])));
+    for (const factory of factories) {
+      const body = factory.node.body as t.BlockStatement;
+      const name = functionName(factory) ?? 'a factory';
+      body.body.unshift(
+        t.expressionStatement(
+          t.callExpression(this.helper('assertNotRendering'), [t.stringLiteral(name)]),
+        ),
+      );
+    }
+  }
+
+  // The shape of components and hooks
+
+  private rewriteUnits(): void {
+    // Wrappers of function declarations go before the other code, so that code
+    // above a declaration can still use the component.
+    const early: t.Statement[] = [];
+    // Last statement first, so that replacing one leaves the others in place.
+    const rewritten = new Set<NodePath>();
+    for (const unit of [...this.units].reverse()) {
+      if (!unit.used) continue;
+      if (rewritten.has(unit.statement)) {
+        this.fail('declare each component in a statement of its own', unit.fn.node);
+      }
+      rewritten.add(unit.statement);
+      this.changed = true;
+      this.addScope(unit);
+      this.hoist(unit, early);
+    }
+    // Imports are hoisted, so this is before anything that runs.
+    const body = this.program.node.body;
+    const first = body.findIndex((statement) => !t.isImportDeclaration(statement));
+    body.splice(first === -1 ? body.length : first, 0, ...early);
+  }
+
+  private addScope(unit: Unit): void {
+    const node = unit.fn.node;
+    if (!t.isBlockStatement(node.body)) {
+      node.body = t.blockStatement([located(t.returnStatement(node.body), node.body)]);
+    }
+    const scope = t.identifier(unit.scopeName);
+    const statements: t.Statement[] = [
+      t.variableDeclaration('const', [
+        t.variableDeclarator(scope, t.callExpression(this.hook('useRuneScope'), [])),
+      ]),
+    ];
+    for (const [binding, name] of unit.routed) {
+      statements.push(
+        t.variableDeclaration('const', [
+          t.variableDeclarator(
+            t.identifier(name),
+            t.callExpression(this.hook('useModuleRune'), [
+              t.cloneNode(scope),
+              t.identifier(binding.identifier.name),
+            ]),
+          ),
+        ]),
+      );
+    }
+    node.body.body.unshift(...statements);
+  }
+
+  /** Makes `function Name$` a statement of its own, exported through withRunes. */
+  private hoist(unit: Unit, early: t.Statement[]): void {
+    const { name, fn, statement } = unit;
+    const node = fn.node;
+    // The expression's own name disappears, so uses of it take the outer one.
+    if (t.isFunctionExpression(node) && node.id && node.id.name !== name) {
+      fn.scope.rename(node.id.name, name);
+    }
+    const inner = this.freeName(`${name}$`);
+    const declared = t.functionDeclaration(
+      located(t.identifier(inner), (node as t.FunctionDeclaration).id ?? node),
+      node.params as t.FunctionDeclaration['params'],
+      node.body as t.BlockStatement,
+    );
+    declared.typeParameters = node.typeParameters;
+    declared.returnType = node.returnType;
+    declared.loc = node.loc;
+    const wrapped = () => t.callExpression(this.helper('withRunes'), [t.identifier(inner)]);
+    const constant = (value: t.Expression) =>
+      t.variableDeclaration('const', [t.variableDeclarator(t.identifier(name), value)]);
+
+    const exported = statement.node;
+    if (fn.isFunctionDeclaration()) {
+      declared.leadingComments = exported.leadingComments;
+      if (t.isExportNamedDeclaration(exported)) {
+        early.unshift(t.exportNamedDeclaration(constant(wrapped())));
+        statement.replaceWith(declared);
+      } else if (t.isExportDefaultDeclaration(exported)) {
+        early.unshift(constant(wrapped()));
+        statement.replaceWithMultiple([declared, t.exportDefaultDeclaration(t.identifier(name))]);
+      } else {
+        early.unshift(constant(wrapped()));
+        statement.replaceWith(declared);
+      }
+      return;
+    }
+
+    // A function expression: the wrappers around it stay where they are.
+    declared.leadingComments = exported.leadingComments;
+    exported.leadingComments = null;
+    const replaceIn = (expression: t.Expression): t.Expression => {
+      if (expression === (node as t.Node)) return wrapped();
+      if (t.isCallExpression(expression)) {
+        expression.arguments[0] = replaceIn(expression.arguments[0] as t.Expression);
+      } else if (isTypeWrapper(expression)) {
+        const typed = expression as t.TSAsExpression;
+        typed.expression = replaceIn(typed.expression);
+      }
+      return expression;
+    };
+
+    if (t.isExportDefaultDeclaration(exported)) {
+      const value = replaceIn(exported.declaration as t.Expression);
+      statement.replaceWithMultiple([
+        declared,
+        constant(value),
+        t.exportDefaultDeclaration(t.identifier(name)),
+      ]);
+      return;
+    }
+
+    // One statement per declarator, with the function before the one using it.
+    const named = t.isExportNamedDeclaration(exported);
+    const variables = (named ? exported.declaration : exported) as t.VariableDeclaration;
+    const statements: t.Statement[] = [];
+    for (const declarator of variables.declarations) {
+      const mine = t.isIdentifier(declarator.id) && declarator.id.name === name;
+      if (mine) {
+        declarator.init = replaceIn(declarator.init!);
+        (declarator.id as t.Identifier).typeAnnotation = null;
+        statements.push(declared);
+      }
+      const single = t.variableDeclaration(variables.kind, [declarator]);
+      statements.push(named ? t.exportNamedDeclaration(single) : single);
+    }
+    statement.replaceWithMultiple(statements);
+  }
+
+  // Imports and names
+
+  private freeName(wanted: string): string {
+    const scope: Scope = this.program.scope;
+    let name = wanted;
+    while (scope.hasBinding(name) || scope.hasGlobal(name)) name += '$';
+    return name;
+  }
+
+  /** A runtime hook, under a name React tools recognize as a hook. */
+  private hook(name: string): t.Identifier {
+    return this.imported(name, name);
+  }
+
+  /** Any other part of the runtime. */
+  private helper(name: string): t.Identifier {
+    return this.imported(name, `$$${name}`);
+  }
+
+  private imported(name: string, wanted: string): t.Identifier {
+    let local = this.helpers.get(name);
+    if (!local) {
+      let free = wanted;
+      for (let i = 2; this.program.scope.hasBinding(free); i++) free = `${wanted}${i}`;
+      this.helpers.set(name, (local = t.identifier(free)));
+    }
+    return t.cloneNode(local);
+  }
+
+  private rewriteImports(): void {
+    for (const statement of this.program.get('body')) {
+      if (!statement.isImportDeclaration() || statement.node.source.value !== PACKAGE) continue;
+      const node = statement.node;
+      if (node.importKind === 'type') continue;
+      const kept = node.specifiers.filter((specifier) => {
+        const imported = (specifier as t.ImportSpecifier).imported as t.Identifier;
+        return !['$state', '$derived', '$effect'].includes(imported.name);
+      });
+      if (kept.length === node.specifiers.length && kept.length > 0) continue;
+      this.changed = true;
+      node.specifiers = kept;
+      if (kept.length === 0) statement.remove();
+    }
+    if (this.helpers.size === 0) return;
+    const specifiers = [...this.helpers].map(([name, local]) =>
+      t.importSpecifier(t.cloneNode(local), t.identifier(name)),
+    );
+    this.program.node.body.unshift(t.importDeclaration(specifiers, t.stringLiteral(INTERNAL)));
+  }
+}
+
+// Helpers about syntax
+
+/** Gives a new node the position of the one it stands for, for source maps. */
+function located<T extends t.Node>(node: T, from: t.Node): T {
+  node.loc = from.loc;
+  return node;
+}
+
+function isTypeWrapper(node: t.Node): boolean {
+  return (
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSTypeAssertion(node)
+  );
+}
+
+function unwrapTypes(node: t.Node): t.Node {
+  return isTypeWrapper(node) ? unwrapTypes((node as t.TSAsExpression).expression) : node;
+}
+
+function inTypePosition(path: NodePath): boolean {
+  return path.findParent((p) => p.isTSType()) !== null;
+}
+
+function isExportReference(path: NodePath): boolean {
+  return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false);
+}
+
+function isExported(binding: Binding): boolean {
+  return (
+    binding.path.parentPath?.parentPath?.isExportNamedDeclaration() === true ||
+    binding.referencePaths.some(
+      (path) => isExportReference(path) || path.parentPath?.isExportDefaultDeclaration() === true,
+    )
+  );
+}
+
+/** `extends Component` or `PureComponent`, with or without `React.`. */
+function isReactClass(node: t.Class): boolean {
+  let base = node.superClass;
+  if (t.isMemberExpression(base)) base = base.property as t.Expression;
+  return t.isIdentifier(base) && (base.name === 'Component' || base.name === 'PureComponent');
+}
+
+function isRuneImport(binding: Binding): boolean {
+  return (
+    binding.kind === 'module' &&
+    RUNE_IMPORT.test((binding.path.parent as t.ImportDeclaration).source.value)
+  );
+}
+
+/** A module binding that cannot be reactive state. */
+function isPlainlyConstant(binding: Binding): boolean {
+  const { path } = binding;
+  if (path.isFunctionDeclaration() || path.isClassDeclaration() || path.isTSEnumDeclaration()) {
+    return true;
+  }
+  if (!path.isVariableDeclarator() || !path.node.init) return false;
+  const init = unwrapTypes(path.node.init);
+  return t.isFunction(init) || t.isClass(init) || (t.isLiteral(init) && !t.isTemplateLiteral(init));
+}
+
+function containsJsx(path: NodePath): boolean {
+  let found = false;
+  path.traverse({
+    JSX(inner) {
+      found = true;
+      inner.stop();
+    },
+  });
+  return found;
+}
+
+function inParameters(path: NodePath, fn: NodePath<t.Function>): boolean {
+  return path.findParent((p) => p.parentPath === fn && p.listKey === 'params') !== null ||
+    (path.parentPath === fn && path.listKey === 'params');
+}
+
+function returns(node: t.Node): boolean {
+  if (t.isReturnStatement(node)) return true;
+  if (t.isFunction(node) || t.isClass(node)) return false;
+  return (t.VISITOR_KEYS[node.type] ?? []).some((key) => {
+    const child = (node as unknown as Record<string, t.Node | t.Node[] | null>)[key];
+    return Array.isArray(child) ? child.some((c) => c && returns(c)) : !!child && returns(child);
+  });
+}
+
+function functionName(fn: NodePath<t.Function>): string | null {
+  const node = fn.node;
+  if ((t.isFunctionDeclaration(node) || t.isFunctionExpression(node)) && node.id) {
+    return node.id.name;
+  }
+  if (t.isObjectMethod(node) || t.isClassMethod(node)) {
+    return t.isIdentifier(node.key) ? node.key.name : null;
+  }
+  const parent = fn.parentPath.node;
+  if (t.isVariableDeclarator(parent) && t.isIdentifier(parent.id)) return parent.id.name;
+  if (t.isObjectProperty(parent) && t.isIdentifier(parent.key)) return parent.key.name;
+  return null;
+}
+
+/** `my-cart.tsx` is `MyCart`; `use-cart.ts` is `useCart`. */
+function nameFromFile(filename: string): string {
+  const base = filename.split(/[\\/]/).pop()!.split('.')[0]!;
+  const words = base.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const name = words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join('');
+  if (/^Use[A-Z0-9]/.test(name)) return `u${name.slice(1)}`;
+  return COMPONENT_NAME.test(name) ? name : 'Component';
+}
+
+function isAccessor(node: t.Node): node is t.ObjectMethod {
+  return t.isObjectMethod(node) && (node.kind === 'get' || node.kind === 'set');
+}
+
+/** Whether nothing uses the value of this expression. */
+function isDiscarded(path: NodePath): boolean {
+  const parent = path.parentPath!;
+  return parent.isExpressionStatement() || (parent.isForStatement() && path.key === 'update');
+}

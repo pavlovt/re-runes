@@ -66,14 +66,17 @@ export class Signal<T> extends Source<T> {
     return this.value;
   }
 
-  set(next: T): void {
-    if (Object.is(this.value, next)) return;
-    this.value = next;
-    this.version++;
-    epoch++;
-    batch(() => {
-      for (const sub of this.subs) sub.notify();
-    });
+  /** Returns `next`, so that a rewritten assignment keeps its value. */
+  set(next: T): T {
+    if (!Object.is(this.value, next)) {
+      this.value = next;
+      this.version++;
+      epoch++;
+      batch(() => {
+        for (const sub of this.subs) sub.notify();
+      });
+    }
+    return next;
   }
 }
 

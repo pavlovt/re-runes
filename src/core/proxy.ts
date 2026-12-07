@@ -277,8 +277,9 @@ class StateSignal<T> extends Signal<T> {
     super(proxy(value));
   }
 
-  override set(next: T): void {
+  override set(next: T): T {
     super.set(proxy(next));
+    return next;
   }
 }
 

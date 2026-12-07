@@ -13,6 +13,7 @@ import { Computed, Signal, Source, computed, enqueue, type Subscriber } from '..
 import {
   frozenSnapshot,
   frozenView,
+  isProxy,
   proxyVersion,
   raw,
   setRenderCheck,
@@ -55,6 +56,10 @@ function endRender(): void {
 }
 
 setRenderCheck(() => rendering);
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
 
 /**
  * Wraps a component or custom hook that uses runes, so that rendering ends when
@@ -262,9 +267,131 @@ export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unk
     }
     return useDerived(scope, derived);
   }
+  if (!isProxy(value) && readsState(value)) {
+    const standIn = useStandIn(scope, value);
+    if (standIn) return standIn;
+  }
   const deep = proxyVersion(value);
   const below = deep ? register(scope, deep) : -1;
   const create = () => new Handle<unknown>(null, value);
-  if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return create();
+  if ((typeof value !== 'object' || value === null) && typeof value !== 'function') {
+    // One handle per value, so that React Compiler's cache can hit.
+    let handle = primitives.get(value);
+    if (!handle) primitives.set(value, (handle = create()));
+    return handle;
+  }
   return handleFor(value as object, 0, below, create);
+}
+
+const primitives = new Map<unknown, Handle<unknown>>();
+
+type Fields = Record<PropertyKey, unknown>;
+
+/** A plain object, other than a React element or type, with getters or state in it. */
+function readsState(value: unknown): value is Fields {
+  if (typeof value !== 'object' || value === null || '$$typeof' in value) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.values(Object.getOwnPropertyDescriptors(value)).some(
+    (descriptor) => descriptor.get !== undefined || isProxy(descriptor.value),
+  );
+}
+
+const views = new WeakMap<object, Computed<Fields>>();
+
+/** The same properties as `live`: frozen values in render, live ones outside. */
+function standIn(live: Fields, view: Computed<Fields>): Fields {
+  const out: Fields = {};
+  for (const key of Object.keys(live)) {
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      get: () => (snapshotMode() ? view.get()[key] : live[key]),
+      set: (next) => {
+        live[key] = next;
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * React Compiler would cache a getter's first result for good, so the component
+ * gets a stand-in that is replaced whenever what the getters read changes.
+ * Returns null if nothing in `live` reads state.
+ */
+function useStandIn(scope: RuneScope, live: Fields): DerivedRune<Fields> | null {
+  let view = views.get(live);
+  if (!view) views.set(live, (view = renderView(() => ({ ...live }))));
+  view.refresh();
+  if (view.deps.size === 0) return null;
+  const known = view;
+  const version = register(scope, known);
+  return handleFor(known, version, -1, () => new Handle<Fields>(null, standIn(live, known)));
+}
+
+/** Runs `fn` as ordinary code although a component is rendering. */
+function outsideRender<T>(fn: () => T): T {
+  const was = rendering;
+  rendering = false;
+  try {
+    return fn();
+  } finally {
+    rendering = was;
+  }
+}
+
+/** One instance per component of what a factory creates. */
+export function useFactory<T>(create: () => T): T {
+  const scope = useRuneScope();
+  const [live] = useState(() => outsideRender(create));
+  // State itself only needs a new identity when it changes; reading and writing
+  // go through to it.
+  const deep = proxyVersion(live);
+  if (deep) {
+    const version = register(scope, deep);
+    return handleFor(deep, version, -1, () => new Proxy(live as object, {})) as T;
+  }
+  if (readsState(live)) {
+    const handle = useStandIn(scope, live);
+    if (handle) return handle.get() as T;
+  }
+  return live;
+}
+
+/** Generated at the top of a function that creates state outside a component. */
+export function assertNotRendering(name: string): void {
+  if (!DEV || !rendering) return;
+  throw new Error(
+    `re-runes: ${name}() creates state and was called while a component was rendering, which would ` +
+      `create new state on every render. Use useFactory(${name}) in the component, or call it at module level.`,
+  );
+}
+
+/** For object literals with accessors, which React Compiler does not accept. */
+export function accessors<T extends object>(target: T, definitions: PropertyDescriptorMap): T {
+  for (const key of Reflect.ownKeys(definitions)) {
+    const definition = definitions[key as string]!;
+    Object.defineProperty(target, key, { ...definition, enumerable: true, configurable: true });
+  }
+  return target;
+}
+
+type Numeric = number | bigint;
+
+function step(rune: StateRune<Numeric>, by: 1 | -1): [before: Numeric, after: Numeric] {
+  const value = rune.get();
+  const before = typeof value === 'bigint' ? value : Number(value);
+  const after = typeof before === 'bigint' ? before + BigInt(by) : before + by;
+  rune.set(after);
+  return [before, after];
+}
+
+/** `x++` and `x--` where the value is used. */
+export function update(rune: StateRune<Numeric>, by: 1 | -1): Numeric {
+  return step(rune, by)[0];
+}
+
+/** `++x` and `--x` where the value is used. */
+export function updatePre(rune: StateRune<Numeric>, by: 1 | -1): Numeric {
+  return step(rune, by)[1];
 }

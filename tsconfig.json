@@ -10,7 +10,13 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "jsx": "react-jsx",
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "re-runes": ["./src/index.ts"],
+      "re-runes/internal": ["./src/internal.ts"]
+    }
   },
-  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
+  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],
+  "exclude": ["test/transform/fixtures"]
 }

@@ -1,7 +1,26 @@
 import { transformAsync } from '@babel/core';
 import { defineConfig } from 'vitest/config';
+import { transform } from './src/transform/index.ts';
 
-const FIXTURE = /[\\/]test[\\/]react[\\/]fixtures[\\/][^?]*\.tsx$/;
+const FIXTURE = /[\\/]test[\\/]react[\\/](fixtures|sources)[\\/][^?]*\.tsx$/;
+const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$/;
+
+// What generated code, and code with runes, imports. A leading `/` is the project root.
+const packageAliases = [
+  { find: /^re-runes$/, replacement: '/src/index.ts' },
+  { find: /^re-runes\/internal$/, replacement: '/src/internal.ts' },
+];
+
+// Rewrites the runes in test/react/sources, as the bundler plugin will.
+function runesTransform() {
+  return {
+    name: 're-runes:transform',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      return SOURCE.test(id) ? transform(code, id) : null;
+    },
+  };
+}
 
 // Runs React Compiler over the test components. Any bail-out fails the import,
 // and the names it did compile are exported so that a test can check them.
@@ -40,12 +59,28 @@ function reactCompiler() {
   };
 }
 
-const react = (name: string, compiler: boolean) => ({
-  plugins: compiler ? [reactCompiler()] : [],
+// With runes: true, the tests get the components in sources/, written with runes,
+// in place of the hand-written ones in fixtures/.
+const react = (name: string, { compiler = false, runes = false }) => ({
+  plugins: [...(runes ? [runesTransform()] : []), ...(compiler ? [reactCompiler()] : [])],
+  resolve: {
+    alias: [
+      ...packageAliases,
+      ...(runes
+        ? [
+            {
+              find: /^\.\/fixtures\/(?!store$)(.*)$/,
+              replacement: '/test/react/sources/$1',
+            },
+          ]
+        : []),
+    ],
+  },
   oxc: { jsx: { runtime: 'automatic' as const } },
   test: {
     name,
-    include: ['test/react/**/*.test.tsx'],
+    // test/react/runes/ holds tests of what has no hand-written counterpart.
+    include: [runes ? 'test/react/**/*.test.tsx' : 'test/react/*.test.tsx'],
     environment: 'jsdom',
     setupFiles: ['test/react/setup.ts'],
     provide: { compiler },
@@ -56,16 +91,19 @@ export default defineConfig({
   test: {
     projects: [
       {
+        resolve: { alias: packageAliases },
         test: {
           name: 'core',
-          include: ['test/*.test.ts', 'test/conformance/*.test.ts'],
+          include: ['test/*.test.ts', 'test/{conformance,transform}/*.test.ts'],
           environment: 'node',
           // For the garbage collection tests.
           execArgv: ['--expose-gc'],
         },
       },
-      react('react', false),
-      react('react-compiler', true),
+      react('react', {}),
+      react('react-compiler', { compiler: true }),
+      react('runes', { runes: true }),
+      react('runes-compiler', { runes: true, compiler: true }),
     ],
   },
 });

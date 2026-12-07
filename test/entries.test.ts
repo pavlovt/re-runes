@@ -1,7 +1,21 @@
 import { expect, test } from 'vitest';
+import { $derived, $state } from '../src/index';
 
 test('every public entry can be imported', async () => {
   for (const entry of ['index', 'internal', 'next', 'vite']) {
     await expect(import(`../src/${entry}.ts`)).resolves.toBeDefined();
   }
+});
+
+test('a rune that was not compiled says how to fix it', () => {
+  expect(() => $state(1)).toThrow(/\$state ran without being compiled.*withReRunes/);
+  expect(() => $state.raw(1)).toThrow('$state.raw ran without being compiled');
+  expect(() => $derived.by(() => 1)).toThrow('$derived.by ran without being compiled');
+});
+
+test('$state.snapshot works as it is', () => {
+  const value = { a: [1] };
+  const copy = $state.snapshot(value);
+  expect(copy).toEqual(value);
+  expect(copy.a).not.toBe(value.a);
 });
