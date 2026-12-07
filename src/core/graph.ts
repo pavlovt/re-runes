@@ -13,6 +13,8 @@ let activeObserver: Observer | null = null;
 let batchDepth = 0;
 let flushing = false;
 let epoch = 0; // bumped on every signal write
+// How often one effect may run in a single flush before we call it a cycle.
+const CYCLE_LIMIT = 100;
 const queue: EffectNode[] = [];
 
 export abstract class Source<T> {
@@ -178,7 +180,7 @@ export type Scheduler = (run: () => void) => void;
 class EffectNode implements Observer, Subscriber {
   deps = new Map<Source<unknown>, number>();
   private cleanup: Cleanup | null = null;
-  private queued = false;
+  queued = false;
   private disposed = false;
   private ran = false;
   private running = false;
@@ -242,7 +244,13 @@ class EffectNode implements Observer, Subscriber {
   private runCleanup(): void {
     const cleanup = this.cleanup;
     this.cleanup = null;
-    if (cleanup) untrack(cleanup);
+    if (!cleanup) return;
+    try {
+      untrack(cleanup);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
   }
 }
 
@@ -250,11 +258,23 @@ function flush(): void {
   if (flushing) return;
   flushing = true;
   let failure: { error: unknown } | null = null;
+  const runs = new Map<EffectNode, number>();
   try {
     // The queue can grow while we walk it.
     for (let i = 0; i < queue.length; i++) {
+      const node = queue[i]!;
+      const count = (runs.get(node) ?? 0) + 1;
+      runs.set(node, count);
       try {
-        queue[i]!.flush();
+        if (count > CYCLE_LIMIT) {
+          node.queued = false;
+          node.dispose();
+          throw new Error(
+            're-runes: effect cycle detected. An effect keeps changing state that it also reads; ' +
+              'compute the value with $derived, or read it inside untrack.',
+          );
+        }
+        node.flush();
       } catch (error) {
         failure ??= { error };
       }
@@ -277,7 +297,16 @@ export function computed<T>(fn: () => T): Computed<T> {
 /** Runs `fn` now and again when what it read changes. Returns `dispose`. */
 export function effect(fn: EffectFn, scheduler?: Scheduler): Cleanup {
   const node = new EffectNode(fn, scheduler);
-  node.run();
+  // The batch holds other effects back, so only this one's own failure lands here.
+  batch(() => {
+    try {
+      node.run();
+    } catch (error) {
+      // The caller gets no dispose function, so we must not stay subscribed.
+      node.dispose();
+      throw error;
+    }
+  });
   return node.dispose;
 }
 
