@@ -1,0 +1,306 @@
+// A small push-pull reactive graph. Writes push "might be stale" marks down to
+// effects; values are pulled, and compared by version, only when someone reads.
+
+interface Subscriber {
+  notify(): void;
+}
+
+interface Observer {
+  deps: Map<Source<unknown>, number>;
+}
+
+let activeObserver: Observer | null = null;
+let batchDepth = 0;
+let flushing = false;
+let epoch = 0; // bumped on every signal write
+const queue: EffectNode[] = [];
+
+export abstract class Source<T> {
+  version = 0;
+  readonly subs = new Set<Subscriber>();
+
+  abstract get(): T;
+  abstract peek(): T;
+  /** Brings `version` up to date. */
+  refresh(): void {}
+
+  subscribe(sub: Subscriber): void {
+    const first = this.subs.size === 0;
+    this.subs.add(sub);
+    if (first) this.watched();
+  }
+
+  unsubscribe(sub: Subscriber): void {
+    if (this.subs.delete(sub) && this.subs.size === 0) this.unwatched();
+  }
+
+  protected watched(): void {}
+  protected unwatched(): void {}
+
+  protected track(): void {
+    if (activeObserver && !activeObserver.deps.has(this)) {
+      activeObserver.deps.set(this, this.version);
+    }
+  }
+}
+
+export class Signal<T> extends Source<T> {
+  constructor(private value: T) {
+    super();
+  }
+
+  get(): T {
+    this.track();
+    return this.value;
+  }
+
+  peek(): T {
+    return this.value;
+  }
+
+  set(next: T): void {
+    if (Object.is(this.value, next)) return;
+    this.value = next;
+    this.version++;
+    epoch++;
+    batch(() => {
+      for (const sub of this.subs) sub.notify();
+    });
+  }
+}
+
+function depsChanged(observer: Observer): boolean {
+  // In read order, stopping at the first change, so that a dependency that is
+  // no longer reachable is not recomputed.
+  for (const [dep, seen] of observer.deps) {
+    dep.refresh();
+    if (dep.version !== seen) return true;
+  }
+  return false;
+}
+
+function resubscribe(
+  sub: Subscriber,
+  before: Map<Source<unknown>, number>,
+  after: Map<Source<unknown>, number>,
+): void {
+  for (const dep of before.keys()) if (!after.has(dep)) dep.unsubscribe(sub);
+  for (const dep of after.keys()) dep.subscribe(sub);
+}
+
+export class Computed<T> extends Source<T> implements Observer, Subscriber {
+  deps = new Map<Source<unknown>, number>();
+  private value!: T;
+  private failure: { error: unknown } | null = null;
+  private initialized = false;
+  private running = false;
+  private stale = true;
+  private checkedAt = -1;
+  private notifiedAt = -1;
+
+  constructor(private readonly fn: () => T) {
+    super();
+  }
+
+  get(): T {
+    this.refresh();
+    this.track();
+    if (this.failure) throw this.failure.error;
+    return this.value;
+  }
+
+  peek(): T {
+    return untrack(() => this.get());
+  }
+
+  notify(): void {
+    // Once per write, however many paths lead here.
+    if (this.notifiedAt === epoch) return;
+    this.notifiedAt = epoch;
+    this.stale = true;
+    for (const sub of this.subs) sub.notify();
+  }
+
+  override refresh(): void {
+    if (this.running) throw new Error('re-runes: a $derived value depends on itself');
+    if (this.initialized) {
+      if (this.checkedAt === epoch) return;
+      // While subscribed, a write would have marked us.
+      if (this.subs.size > 0 && !this.stale) return;
+    }
+    const startedAt = epoch;
+    if (!this.initialized || depsChanged(this)) this.recompute();
+    this.checkedAt = startedAt;
+    this.stale = startedAt !== epoch;
+  }
+
+  private recompute(): void {
+    const before = this.deps;
+    const previousObserver = activeObserver;
+    this.deps = new Map();
+    activeObserver = this;
+    this.running = true;
+    try {
+      const next = this.fn();
+      if (!this.initialized || this.failure || !Object.is(this.value, next)) {
+        this.value = next;
+        this.failure = null;
+        this.version++;
+      }
+    } catch (error) {
+      this.failure = { error };
+      this.version++;
+    } finally {
+      this.initialized = true;
+      this.running = false;
+      activeObserver = previousObserver;
+      if (this.subs.size > 0) resubscribe(this, before, this.deps);
+    }
+  }
+
+  // Only a computed that somebody listens to subscribes to its dependencies, so
+  // an abandoned one can be garbage collected.
+  protected override watched(): void {
+    this.stale = true;
+    for (const dep of this.deps.keys()) dep.subscribe(this);
+  }
+
+  protected override unwatched(): void {
+    for (const dep of this.deps.keys()) dep.unsubscribe(this);
+  }
+}
+
+export type Cleanup = () => void;
+export type EffectFn = () => void | Cleanup;
+/** Decides when an effect re-runs. Must call `run` (late calls are harmless). */
+export type Scheduler = (run: () => void) => void;
+
+class EffectNode implements Observer, Subscriber {
+  deps = new Map<Source<unknown>, number>();
+  private cleanup: Cleanup | null = null;
+  private queued = false;
+  private disposed = false;
+  private ran = false;
+  private running = false;
+
+  constructor(
+    private readonly fn: EffectFn,
+    private readonly scheduler?: Scheduler,
+  ) {}
+
+  notify(): void {
+    if (this.queued || this.disposed) return;
+    this.queued = true;
+    queue.push(this);
+  }
+
+  flush(): void {
+    this.queued = false;
+    if (this.scheduler) this.scheduler(this.run);
+    else this.run();
+  }
+
+  run = (): void => {
+    if (this.disposed || this.running) return;
+    if (this.ran && !depsChanged(this)) return;
+    this.ran = true;
+
+    batch(() => {
+      this.runCleanup();
+      if (this.disposed) return;
+
+      const before = this.deps;
+      const previousObserver = activeObserver;
+      this.deps = new Map();
+      activeObserver = this;
+      this.running = true;
+      try {
+        const result = this.fn();
+        this.cleanup = typeof result === 'function' ? result : null;
+      } finally {
+        this.running = false;
+        activeObserver = previousObserver;
+        if (this.disposed) {
+          for (const dep of before.keys()) dep.unsubscribe(this);
+          this.runCleanup();
+        } else {
+          resubscribe(this, before, this.deps);
+          // The effect may have written something it had just read.
+          if (depsChanged(this)) this.notify();
+        }
+      }
+    });
+  };
+
+  dispose = (): void => {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const dep of this.deps.keys()) dep.unsubscribe(this);
+    if (!this.running) batch(() => this.runCleanup());
+  };
+
+  private runCleanup(): void {
+    const cleanup = this.cleanup;
+    this.cleanup = null;
+    if (cleanup) untrack(cleanup);
+  }
+}
+
+function flush(): void {
+  if (flushing) return;
+  flushing = true;
+  let failure: { error: unknown } | null = null;
+  try {
+    // The queue can grow while we walk it.
+    for (let i = 0; i < queue.length; i++) {
+      try {
+        queue[i]!.flush();
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  } finally {
+    queue.length = 0;
+    flushing = false;
+  }
+  if (failure) throw failure.error;
+}
+
+export function signal<T>(value: T): Signal<T> {
+  return new Signal(value);
+}
+
+export function computed<T>(fn: () => T): Computed<T> {
+  return new Computed(fn);
+}
+
+/** Runs `fn` now and again when what it read changes. Returns `dispose`. */
+export function effect(fn: EffectFn, scheduler?: Scheduler): Cleanup {
+  const node = new EffectNode(fn, scheduler);
+  node.run();
+  return node.dispose;
+}
+
+/** Holds back effects until `fn` returns. */
+export function batch<T>(fn: () => T): T {
+  batchDepth++;
+  try {
+    return fn();
+  } finally {
+    if (--batchDepth === 0) flush();
+  }
+}
+
+export function untrack<T>(fn: () => T): T {
+  const previousObserver = activeObserver;
+  activeObserver = null;
+  try {
+    return fn();
+  } finally {
+    activeObserver = previousObserver;
+  }
+}
+
+export function isTracking(): boolean {
+  return activeObserver !== null;
+}

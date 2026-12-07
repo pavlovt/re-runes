@@ -1,0 +1,258 @@
+import { describe, expect, test, vi } from 'vitest';
+import { computed, effect } from '../src/core/graph';
+import { frozenSnapshot, isProxy, proxy, raw, snapshot, state } from '../src/core/proxy';
+
+/** Runs `read` in an effect and counts how often it re-runs. */
+function watch(read: () => unknown) {
+  const run = vi.fn();
+  effect(() => {
+    run(read());
+  });
+  return { reruns: () => run.mock.calls.length - 1, last: () => run.mock.lastCall![0] };
+}
+
+describe('proxy', () => {
+  test('does not change the source object', () => {
+    const source = { nested: { n: 1 }, list: [1] };
+    const p = proxy(source);
+    p.nested.n = 2;
+    p.list.push(2);
+    expect(source).toEqual({ nested: { n: 1 }, list: [1] });
+  });
+
+  test('accepts frozen input', () => {
+    const p = proxy(Object.freeze({ nested: Object.freeze({ n: 1 }) })) as { nested: { n: number } };
+    p.nested.n = 2;
+    expect(p.nested.n).toBe(2);
+  });
+
+  test('leaves other kinds of objects alone', () => {
+    class Thing {}
+    for (const value of [new Thing(), new Date(), new Map(), new Set(), 1, 'a', null]) {
+      expect(proxy(value)).toBe(value);
+    }
+    const p = proxy({ date: new Date() });
+    expect(isProxy(p.date)).toBe(false);
+  });
+
+  test('returns the same proxy for the same nested object', () => {
+    const p = proxy({ a: { b: {} } });
+    expect(p.a).toBe(p.a);
+    expect(proxy(p.a)).toBe(p.a);
+    expect(isProxy(p.a.b)).toBe(true);
+  });
+
+  test('notifies per property', () => {
+    const p = proxy({ a: 1, b: 1 });
+    const a = watch(() => p.a);
+    p.b = 2;
+    expect(a.reruns()).toBe(0);
+    p.a = 2;
+    expect(a.reruns()).toBe(1);
+  });
+
+  test('notifies when a missing property appears or is deleted', () => {
+    const p = proxy<{ a?: number }>({});
+    const a = watch(() => p.a);
+    p.a = 1;
+    delete p.a;
+    expect(a.reruns()).toBe(2);
+  });
+
+  test('Object.keys, in, for…in and hasOwn follow the set of keys', () => {
+    const p = proxy<Record<string, number>>({ a: 1 });
+    const keys = watch(() => Object.keys(p).join());
+    const has = watch(() => 'b' in p);
+    const own = watch(() => Object.prototype.hasOwnProperty.call(p, 'b'));
+    const loop = watch(() => {
+      let found = '';
+      for (const key in p) found += key;
+      return found;
+    });
+    p.a = 2;
+    expect(keys.reruns()).toBe(0);
+    p.b = 1;
+    expect([keys.last(), has.last(), own.last(), loop.last()]).toEqual(['a,b', true, true, 'ab']);
+    delete p.b;
+    expect([keys.last(), has.last()]).toEqual(['a', false]);
+  });
+
+  test.each<[string, (list: number[]) => void, number[]]>([
+    ['push', (l) => l.push(4), [3, 1, 2, 4]],
+    ['pop', (l) => l.pop(), [3, 1]],
+    ['shift', (l) => l.shift(), [1, 2]],
+    ['unshift', (l) => l.unshift(0), [0, 3, 1, 2]],
+    ['splice', (l) => l.splice(1, 1, 8, 9), [3, 8, 9, 2]],
+    ['sort', (l) => l.sort(), [1, 2, 3]],
+    ['reverse', (l) => l.reverse(), [2, 1, 3]],
+    ['index write', (l) => (l[0] = 7), [7, 1, 2]],
+    ['write past the end', (l) => (l[3] = 7), [3, 1, 2, 7]],
+    ['length', (l) => (l.length = 1), [3]],
+  ])('array %s notifies once', (_, mutate, expected) => {
+    const list = proxy([3, 1, 2]);
+    const joined = watch(() => list.join());
+    mutate(list);
+    expect(joined.reruns()).toBe(1);
+    expect(joined.last()).toBe(expected.join());
+  });
+
+  test('length and removed indexes notify their readers', () => {
+    const list = proxy([1, 2, 3]);
+    const length = watch(() => list.length);
+    const third = watch(() => list[2]);
+    list.push(4);
+    expect(length.last()).toBe(4);
+    list.length = 1;
+    expect([length.last(), third.last()]).toEqual([1, undefined]);
+  });
+
+  test('an effect that pushes does not subscribe to the array', () => {
+    const list = proxy<number[]>([]);
+    const run = vi.fn();
+    effect(() => {
+      run();
+      list.push(1);
+    });
+    list.push(2);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('getters see the proxy and are tracked', () => {
+    const p = proxy({
+      n: 1,
+      get double() {
+        return this.n * 2;
+      },
+    });
+    const double = watch(() => p.double);
+    p.n = 2;
+    expect(double.last()).toBe(4);
+  });
+});
+
+describe('state and raw', () => {
+  test('state proxies assigned values', () => {
+    const s = state({ n: 1 });
+    const n = watch(() => s.get().n);
+    s.get().n = 2;
+    s.set({ n: 3 });
+    s.get().n = 4;
+    expect(n.reruns()).toBe(3);
+    expect(isProxy(s.get())).toBe(true);
+  });
+
+  test('raw only notifies on assignment', () => {
+    const r = raw({ n: 1 });
+    const n = watch(() => r.get().n);
+    r.get().n = 2;
+    expect(n.reruns()).toBe(0);
+    expect(isProxy(r.get())).toBe(false);
+    r.set({ n: 3 });
+    expect(n.last()).toBe(3);
+  });
+});
+
+describe('snapshot', () => {
+  test('is a deep plain copy that the original does not follow', () => {
+    const p = proxy({ a: { list: [1] } });
+    const copy = snapshot(p);
+    expect(isProxy(copy)).toBe(false);
+    expect(isProxy(copy.a.list)).toBe(false);
+    copy.a.list.push(2);
+    expect(p.a.list).toHaveLength(1);
+    expect(() => structuredClone(snapshot(p))).not.toThrow();
+  });
+
+  test('handles cycles', () => {
+    const p = proxy<{ self?: unknown }>({});
+    p.self = p;
+    const copy = snapshot(p);
+    expect(copy.self).toBe(copy);
+  });
+
+  test('is tracked', () => {
+    const p = proxy({ a: { n: 1 } });
+    const text = watch(() => JSON.stringify(snapshot(p)));
+    p.a.n = 2;
+    expect(text.last()).toBe('{"a":{"n":2}}');
+  });
+});
+
+describe('frozenSnapshot', () => {
+  const make = () => proxy({ a: { n: 1 }, b: { list: [{ id: 1 }] } });
+
+  test('is frozen all the way down and cached', () => {
+    const p = make();
+    const snap = frozenSnapshot(p);
+    expect(Object.isFrozen(snap)).toBe(true);
+    expect(Object.isFrozen(snap.b.list)).toBe(true);
+    expect(Object.isFrozen(snap.b.list[0])).toBe(true);
+    expect(frozenSnapshot(p)).toBe(snap);
+    expect(frozenSnapshot(p.b)).toBe(snap.b);
+  });
+
+  test('shares unchanged parts and replaces changed ones', () => {
+    const p = make();
+    const before = frozenSnapshot(p);
+    p.b.list.push({ id: 2 });
+    const after = frozenSnapshot(p);
+    expect(after).not.toBe(before);
+    expect(after.a).toBe(before.a);
+    expect(after.b).not.toBe(before.b);
+    expect(after.b.list).not.toBe(before.b.list);
+    expect(after.b.list[0]).toBe(before.b.list[0]);
+    expect(before.b.list).toHaveLength(1);
+  });
+
+  test('sees a change made deep below', () => {
+    const p = make();
+    const before = frozenSnapshot(p);
+    p.b.list[0]!.id = 9;
+    expect(frozenSnapshot(p).b.list[0]!.id).toBe(9);
+    expect(before.b.list[0]!.id).toBe(1);
+  });
+
+  test('stops following an object that was removed', () => {
+    const p = proxy({ item: { n: 1 } });
+    const old = p.item;
+    p.item = { n: 2 };
+    const snap = frozenSnapshot(p);
+    old.n = 5;
+    expect(frozenSnapshot(p)).toBe(snap);
+  });
+
+  test('follows an object held in two places', () => {
+    const shared = proxy({ n: 1 });
+    const p = proxy({ x: shared, y: shared });
+    frozenSnapshot(p);
+    p.x = { n: 0 };
+    shared.n = 2;
+    expect(frozenSnapshot(p).y.n).toBe(2);
+  });
+
+  test('handles cycles', () => {
+    const p = proxy<{ n: number; child: { parent?: any } }>({ n: 1, child: {} });
+    p.child.parent = p;
+    const snap = frozenSnapshot(p);
+    expect(snap.child.parent).toBe(snap);
+    p.n = 2;
+    expect(frozenSnapshot(p).child.parent.n).toBe(2);
+  });
+
+  test('re-runs a reader on any change below, and only below', () => {
+    const p = make();
+    const b = watch(() => frozenSnapshot(p.b));
+    p.a.n = 2;
+    expect(b.reruns()).toBe(0);
+    p.b.list[0]!.id = 3;
+    expect(b.reruns()).toBe(1);
+  });
+
+  test('works through a computed', () => {
+    const p = make();
+    const c = computed(() => frozenSnapshot(p.a));
+    const first = c.get();
+    p.a.n = 2;
+    expect(c.get()).not.toBe(first);
+  });
+});
