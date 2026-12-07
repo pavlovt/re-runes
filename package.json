@@ -19,6 +19,16 @@
       }
     },
     "./internal": {
+      "react-server": {
+        "import": {
+          "types": "./dist/internal.server.d.ts",
+          "default": "./dist/internal.server.js"
+        },
+        "require": {
+          "types": "./dist/internal.server.d.cts",
+          "default": "./dist/internal.server.cjs"
+        }
+      },
       "import": {
         "types": "./dist/internal.d.ts",
         "default": "./dist/internal.js"

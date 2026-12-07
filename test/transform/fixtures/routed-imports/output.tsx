@@ -8,7 +8,10 @@ import { add, cart, total } from './cart.rune';
 import styles from './button.module.css';
 import { Icon } from './icon';
 import type { Item } from './types';
-export const CartButton = $$withRunes(CartButton$);
+const useCartButton$ = CartButton$;
+export const CartButton = $$withRunes(function CartButton(...$$args) {
+  return useCartButton$(...$$args);
+});
 const LABEL = 'Add';
 const Theme = createContext('light');
 const format = (n: number) => `${n}`;

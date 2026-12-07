@@ -1,6 +1,9 @@
 import { snapshot as $$snapshot, useStateRune, useRawRune, useDerivedRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
 import { useId } from 'react';
-const Todos = $$withRunes(Todos$);
+const useTodos$ = Todos$;
+const Todos = $$withRunes(function Todos(...$$args) {
+  return useTodos$(...$$args);
+});
 type Todo = {
   title: string;
   done: boolean;

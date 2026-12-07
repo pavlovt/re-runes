@@ -1,3 +1,4 @@
+import { parse } from '@babel/parser';
 import { describe, expect, test } from 'vitest';
 import { RuneError, transform } from '../../src/transform';
 
@@ -93,6 +94,17 @@ describe('what is allowed', () => {
 
   test('an anonymous hook is named after its file', () => {
     const code = `${RUNES}export default function () { const a = $state(1); return a; }`;
-    expect(transform(code, 'use-cart.ts')!.code).toContain('const useCart = $$withRunes(useCart$)');
+    const out = transform(code, 'use-cart.ts')!.code;
+    expect(out).toContain('const UseCart$ = $$withRunes(function useCart(...$$args) {');
+    expect(out).toContain('const useCart = UseCart$;');
+    expect(out).toContain('return useCart$(...$$args);');
+  });
+
+  test('a component and a hook of the same name get different inner names', () => {
+    const code = `${RUNES}export function Counter() { const a = $state(1); return <p>{a}</p>; }
+export function useCounter() { const b = $state(2); return b; }`;
+    const out = transform(code, 'counter.tsx')!.code;
+    // Parsing fails on a name declared twice.
+    expect(() => parse(out, { sourceType: 'module', plugins: ['jsx', 'typescript'] })).not.toThrow();
   });
 });

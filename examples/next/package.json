@@ -1,0 +1,26 @@
+{
+  "name": "re-runes-example-next",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of fs.readdirSync('.')) if (d.startsWith('.next')) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync('node_modules/re-runes', { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "test": "npm run refresh && playwright test"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "re-runes": "file:../..",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "typescript": "~5.9"
+  }
+}

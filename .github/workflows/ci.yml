@@ -21,3 +21,25 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+
+  # The Next.js example in the browser: dev and production, webpack and Turbopack.
+  next:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/next/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built package.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/next
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/next
+      - run: npx playwright test
+        working-directory: examples/next

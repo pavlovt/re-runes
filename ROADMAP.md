@@ -86,6 +86,8 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 **Done when:** all Playwright tests pass in all four modes; a component that imports shared state through a barrel updates in all four; a check confirms React Compiler ran on our output (e.g. its memo cache appears in the built code); errors in transformed files point to the original line.
 
+**Result (2026-12-08):** go. Limits are in DESIGN.md under "Decisions from M4".
+
 **Go/no-go decision:** if M2 and M4 pass, continue. If not, record what failed in DESIGN.md and decide with the user before going on.
 
 ## Phase 2 — v1 (M5–M11)
@@ -116,7 +118,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 ### M7 — Server rendering and Server Components
 
 - `getServerSnapshot` for every subscription; hydration tests show no mismatch warnings.
-- `react-server` export condition: a build where `$state` returns the plain value, `$derived` computes once, effects do nothing. The transform produces code that works with either build.
+- `react-server` export condition: a build where `$state` returns the plain value, `$derived` computes once, effects do nothing. The transform produces code that works with either build. (M4 added this build of `re-runes/internal`; left are `re-runes` itself, effects and the semantics.)
 - Request-leak guard: writing to module-level state during server rendering throws in dev, warns in production.
 - `$state.snapshot` output passes to a Server Action.
 

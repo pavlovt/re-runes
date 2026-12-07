@@ -1,5 +1,8 @@
 import { update as $$update, useStateRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
-export const Shadow = $$withRunes(Shadow$);
+const useShadow$ = Shadow$;
+export const Shadow = $$withRunes(function Shadow(...$$args) {
+  return useShadow$(...$$args);
+});
 function lookalike($state: (v: number) => number) {
   return $state(1);
 }

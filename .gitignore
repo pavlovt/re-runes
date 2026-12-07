@@ -3,3 +3,9 @@ dist/
 coverage/
 *.tsbuildinfo
 *.log
+
+# The Next.js example and its tests
+.next*/
+next-env.d.ts
+test-results/
+playwright-report/

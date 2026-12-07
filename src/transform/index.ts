@@ -25,12 +25,21 @@ export interface TransformResult {
 const PACKAGE = 're-runes';
 const INTERNAL = 're-runes/internal';
 /** An import of a file that holds shared state. */
-const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
+export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */
-const RUNE_FILE = /\.rune\.[cm]?[jt]sx?$/;
+export const RUNE_FILE = /\.rune\.[cm]?[jt]sx?$/;
 const HOOK_NAME = /^use[A-Z0-9]/;
 const COMPONENT_NAME = /^[A-Z]/;
 const REACT_PACKAGE = /^react(-dom)?($|\/)/;
+/** What Next.js route handlers are named: capitalized, but not components. */
+const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']);
+
+export interface TransformOptions {
+  /** The file is known to reach shared state, whatever its own imports look like. */
+  marked?: boolean;
+  /** Keep statements on their original lines, for tools that lose source maps. */
+  retainLines?: boolean;
+}
 
 type Rune = '$state' | '$state.raw' | '$derived' | '$derived.by';
 
@@ -57,8 +66,12 @@ interface Declaration {
   factory: NodePath<t.Function> | null;
 }
 
-export function transform(code: string, filename: string): TransformResult | null {
-  if (!code.includes(PACKAGE) && !code.includes('.rune')) return null;
+export function transform(
+  code: string,
+  filename: string,
+  { marked = false, retainLines = false }: TransformOptions = {},
+): TransformResult | null {
+  if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
   const plugins: ParserPlugin[] = ['decorators-legacy'];
   // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
@@ -68,17 +81,60 @@ export function transform(code: string, filename: string): TransformResult | nul
   const { body } = ast.program;
   // A file that imports the runtime has been transformed already.
   const transformed = body.some((s) => t.isImportDeclaration(s) && s.source.value === INTERNAL);
-  if (transformed || !body.some(marksTheFile)) return null;
+  if (transformed) return null;
+  refuseReExports(body, code, filename);
+  if (!marked && !body.some(marksTheFile)) return null;
   unwrapTargets(ast);
 
   const run = new Transform(ast, code, filename);
   if (!run.apply()) return null;
   const out = generate(
     ast,
-    { sourceMaps: true, sourceFileName: filename, jsescOption: { minimal: true } },
+    { sourceMaps: true, sourceFileName: filename, jsescOption: { minimal: true }, retainLines },
     code,
   );
   return { code: out.code, map: out.map! };
+}
+
+/**
+ * The plugin looks for shared state behind `.ts` and `.js` files only, so a
+ * component importing from a `.tsx` file that passes state on would go stale.
+ */
+function refuseReExports(body: t.Statement[], code: string, filename: string): void {
+  if (!/\.[jt]sx$/.test(filename) || RUNE_FILE.test(filename)) return;
+  const imported = new Set<string>();
+  for (const statement of body) {
+    if (!t.isImportDeclaration(statement) || !marksTheFile(statement)) continue;
+    if (!RUNE_IMPORT.test(statement.source.value)) continue;
+    for (const specifier of statement.specifiers) {
+      if (!t.isImportSpecifier(specifier) || specifier.importKind !== 'type') {
+        imported.add(specifier.local.name);
+      }
+    }
+  }
+  const passesOn = (statement: t.Statement): boolean => {
+    if (t.isExportDefaultDeclaration(statement)) {
+      return t.isIdentifier(statement.declaration) && imported.has(statement.declaration.name);
+    }
+    if (t.isExportAllDeclaration(statement)) {
+      return statement.exportKind !== 'type' && RUNE_IMPORT.test(statement.source.value);
+    }
+    if (!t.isExportNamedDeclaration(statement) || statement.exportKind === 'type') return false;
+    const values = statement.specifiers.filter(
+      (s) => !t.isExportSpecifier(s) || s.exportKind !== 'type',
+    );
+    if (statement.source) return values.length > 0 && RUNE_IMPORT.test(statement.source.value);
+    return values.some((s) => t.isExportSpecifier(s) && imported.has(s.local.name));
+  };
+  const found = body.find(passesOn);
+  if (!found) return;
+  throw new RuneError(
+    'a .tsx or .jsx file cannot pass on what a *.rune file exports, because importers would not ' +
+      'see that it is shared state: re-export it from a .ts or .js file, or import it directly',
+    found,
+    code,
+    filename,
+  );
 }
 
 /** An import that exists at run time, of re-runes or of a file with shared state. */
@@ -127,6 +183,8 @@ class Transform {
   private readonly snapshots: NodePath<t.CallExpression>[] = [];
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
+  /** The names handed out by freeName. */
+  private readonly taken = new Set<string>();
   private changed = false;
 
   constructor(
@@ -267,6 +325,7 @@ class Transform {
       if (!HOOK_NAME.test(fromFile) && !containsJsx(fn)) return;
       name = this.freeName(fromFile);
     }
+    if (HTTP_METHODS.has(name)) return;
     if (!COMPONENT_NAME.test(name) && !HOOK_NAME.test(name)) return;
     // Async functions are Server Components; hooks can't run there.
     if (fn.node.async || fn.node.generator) return;
@@ -851,7 +910,13 @@ class Transform {
     node.body.body.unshift(...statements);
   }
 
-  /** Makes `function Name$` a statement of its own, exported through withRunes. */
+  /**
+   * Makes `function Name$` a statement of its own, exported through withRunes.
+   *
+   * The exported function calls it under a hook's name. That is how Fast Refresh
+   * learns that other hooks in `Name$` mean a changed `Name`, which must start
+   * over: it signs a function for the hooks that the function calls.
+   */
   private hoist(unit: Unit, early: t.Statement[]): void {
     const { name, fn, statement } = unit;
     const node = fn.node;
@@ -868,21 +933,41 @@ class Transform {
     declared.typeParameters = node.typeParameters;
     declared.returnType = node.returnType;
     declared.loc = node.loc;
-    const wrapped = () => t.callExpression(this.helper('withRunes'), [t.identifier(inner)]);
-    const constant = (value: t.Expression) =>
-      t.variableDeclaration('const', [t.variableDeclarator(t.identifier(name), value)]);
+    const declare = (id: string, value: t.Expression) =>
+      t.variableDeclaration('const', [t.variableDeclarator(t.identifier(id), value)]);
+    const constant = (value: t.Expression) => declare(name, value);
+    // A hook has a hook's name already; a component's function gets one.
+    const isHook = HOOK_NAME.test(name);
+    const called = isHook ? inner : this.freeName(`use${name}$`);
+    const args = () => t.identifier('$$args');
+    const wrapper = () =>
+      t.callExpression(this.helper('withRunes'), [
+        t.functionExpression(
+          t.identifier(name),
+          [t.restElement(args())],
+          t.blockStatement([
+            t.returnStatement(t.callExpression(t.identifier(called), [t.spreadElement(args())])),
+          ]),
+        ),
+      ]);
+    // `before` is what the wrapped value needs declared ahead of it. Fast Refresh
+    // signs what withRunes returns only under a capitalized name, so a hook's
+    // wrapper is held in one first.
+    const holder = isHook ? this.freeName(`U${name.slice(1)}$`) : null;
+    const before = [holder ? declare(holder, wrapper()) : declare(called, t.identifier(inner))];
+    const wrapped = holder ? () => t.identifier(holder) : wrapper;
 
     const exported = statement.node;
     if (fn.isFunctionDeclaration()) {
       declared.leadingComments = exported.leadingComments;
       if (t.isExportNamedDeclaration(exported)) {
-        early.unshift(t.exportNamedDeclaration(constant(wrapped())));
+        early.unshift(...before, t.exportNamedDeclaration(constant(wrapped())));
         statement.replaceWith(declared);
       } else if (t.isExportDefaultDeclaration(exported)) {
-        early.unshift(constant(wrapped()));
+        early.unshift(...before, constant(wrapped()));
         statement.replaceWithMultiple([declared, t.exportDefaultDeclaration(t.identifier(name))]);
       } else {
-        early.unshift(constant(wrapped()));
+        early.unshift(...before, constant(wrapped()));
         statement.replaceWith(declared);
       }
       return;
@@ -906,6 +991,7 @@ class Transform {
       const value = replaceIn(exported.declaration as t.Expression);
       statement.replaceWithMultiple([
         declared,
+        ...before,
         constant(value),
         t.exportDefaultDeclaration(t.identifier(name)),
       ]);
@@ -921,7 +1007,7 @@ class Transform {
       if (mine) {
         declarator.init = replaceIn(declarator.init!);
         (declarator.id as t.Identifier).typeAnnotation = null;
-        statements.push(declared);
+        statements.push(declared, ...before);
       }
       const single = t.variableDeclaration(variables.kind, [declarator]);
       statements.push(named ? t.exportNamedDeclaration(single) : single);
@@ -934,7 +1020,9 @@ class Transform {
   private freeName(wanted: string): string {
     const scope: Scope = this.program.scope;
     let name = wanted;
-    while (scope.hasBinding(name) || scope.hasGlobal(name)) name += '$';
+    // `useName$` can be wanted twice, by `Name` and by `useName`.
+    while (scope.hasBinding(name) || scope.hasGlobal(name) || this.taken.has(name)) name += '$';
+    this.taken.add(name);
     return name;
   }
 

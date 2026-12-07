@@ -91,7 +91,7 @@ Two parts: a compile-time transform and a small runtime.
 
 ### Transform
 
-It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path; a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above (`$effect` arrives in M5):
+It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path, also through plain files (see "Decisions from M4"); a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above (`$effect` arrives in M5):
 
 ```tsx
 import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
@@ -107,13 +107,16 @@ function Counter$() {
 
   return <button onClick={() => count.set(count.get() + 1)}>{count.get()} / {double.get()}</button>;
 }
-export const Counter = withRunes(Counter$);
+const useCounter$ = Counter$;
+export const Counter = withRunes(function Counter(...args) {
+  return useCounter$(...args);
+});
 ```
 
 Rules:
 
 - Components are top-level functions with a capitalized name, and hooks top-level `use*` functions, also as arrows or inside `memo`, `forwardRef` and other wrappers. Async functions are left alone.
-- A component or hook that uses runes, module state or `useFactory` is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call.
+- A component or hook that uses runes, module state or `useFactory` is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call. What `withRunes` gets is a one-line function that calls it, for Fast Refresh (see "Decisions from M4").
 - In a component or hook each rune becomes one hook, called unconditionally. A rune in a condition, loop, nested function or after a `return` is a compile error, matching React's hook rules.
 - A component reads anything declared outside it, its imports included, through a hook, `const _cart = useModuleRune($$scope, cart)`, then `_cart.get()`. Left alone: JSX tag names, plain calls `f()` and `new F()`, parameter defaults, the initial value of a `$state`, imports from React, anything named like a hook, and same-file functions, classes and literal constants.
 - Outside components and hooks runes are allowed only in `*.rune` files. `$state` that is never assigned to becomes a proxy and is read as written; assigned `$state` becomes a signal; `$derived` a computed. Other functions that declare runes (factories) get a dev check that they are not called while rendering.
@@ -184,15 +187,34 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 
 **Which files are rewritten.** `CartButton.tsx` above imports nothing from `re-runes`, yet without the rewrite it would never update, and the transform sees one file at a time. So shared state lives in `*.rune` files, and an import path ending in `.rune` marks the importer. Rejected: a manual `import 're-runes';` in each importer (forgetting it fails silently), rewriting every component (touches the whole app, and Server Components can't take hooks).
 
-**Still open, for M4:** an import that reaches a rune file only through plain files, such as a barrel `stores/index.ts` that re-exports from `./cart.rune`, is not recognized yet, and the component goes stale. The plan is for the bundler plugin to follow plain `.ts`/`.js` imports (stopping at `.tsx`, `.jsx` and `node_modules`). If Turbopack can't support that, decide again.
-
 **Limits of the rewrite:**
 
 - A component re-renders for module state through hooks only, so a value reached by a plain call, an array that holds state (`export const lists = [a, b]`), a getter nested more than one object deep or a component that is not top-level is not followed.
 - Writing to a property of a hook's or factory's result in the component (`counter.count++`) makes React Compiler skip that component. It still works; calling a method avoids it.
 - In a component, `$state(cart)` shares the object, while `$state(cart.items)` starts from a copy of what render saw.
 - Writing to an item taken during render, such as `todo.done = true` inside `todos.map(...)`, throws the snapshot error. This is the difference from Svelte described under "Runtime", in its most common form.
-- Component names like `GET` count as capitalized; M4 has to exclude Next.js route handlers.
+- Functions named `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH` or `OPTIONS` are never components: they are Next.js route handlers.
+
+### Decisions from M4
+
+Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler on, in `next dev` and `next build`, with webpack and with Turbopack (`examples/next`).
+
+**Shared state behind other files.** The loader follows static imports and re-exports through plain `.ts`/`.js`/`.mjs`/`.mts` files, stopping at `.tsx`, `.jsx` and `node_modules`, and makes each file it reads a dependency, so a barrel that starts to pass on state rebuilds its importers. A `.tsx` or `.jsx` file that re-exports from a rune file is a compile error.
+
+**Fast Refresh.** It signs a function for the hooks the function calls, and `withRunes(Counter$)` calls none. So adding a `$state` while `next dev` ran kept the old hooks and crashed with "Rendered more hooks than during the previous render". The exported function now calls `Counter$` under a hook's name, `useCounter$`, which makes its signature include that of `Counter$`. A custom hook's wrapper is first held in a capitalized name (`UseCounter$`), because Next.js signs what `withRunes` returns only then.
+
+**Server Components.** `re-runes/internal` has a hook-free `react-server` build, brought forward from M7.
+
+**Setup.** `withReRunes` takes a config object, not a config function, and adds to the `turbopack.rules` and `webpack` that the config already has.
+
+**Known limits:**
+
+- State reached only through a `.tsx` or `.jsx` file, a package in `node_modules`, `import()` or `require()` is not seen: the component shows the first value and **never updates**. Nothing detects this.
+- Until M7, a Server Component that writes module state changes it **for every request**, without an error.
+- `next dev --webpack` gives `.ts` files no Fast Refresh signatures, so adding a hook to a custom hook in one breaks the page until a reload. Plain React hooks behave the same; naming the file `.tsx`, or Turbopack, avoids it.
+- Turbopack 16.5.1 drops a loader's source map for browser code, so production stack traces show the rewritten code. Line numbers stay right because the loader keeps each line in place ([upstream fix](https://github.com/vercel/next.js/pull/101159)).
+- With `"type": "commonjs"` in the app's `package.json`, Turbopack fails to build with a message about the module format.
+- `.mdx` files are not rewritten, so a rune there throws.
 
 ## Build integration
 
@@ -209,13 +231,13 @@ import { withReRunes } from 're-runes/next';
 export default withReRunes({ /* existing config */ });
 ```
 
-- `withReRunes` adds a webpack loader with `enforce: 'pre'` and a Turbopack rule (`turbopack.rules`) for `.js/.jsx/.ts/.tsx/.mjs`, the same pattern `@next/mdx` uses.
+- `withReRunes` adds a webpack loader with `enforce: 'pre'` and a Turbopack rule (`turbopack.rules`) for `.js/.jsx/.ts/.tsx/.mjs/.mts`, the same pattern `@next/mdx` uses.
 - `re-runes/vite` and plugins for other bundlers come from one codebase via `unplugin`.
-- Source maps are emitted, so errors point to the original code.
+- Source maps are emitted, so errors point to the original code (one exception under "Decisions from M4").
 
 ### React Compiler
 
-Our transform must run **before** React Compiler, so React Compiler only sees ordinary hook calls. To verify in the prototype with webpack and with Turbopack:
+Our transform must run **before** React Compiler, so React Compiler only sees ordinary hook calls. Verified in M4 with webpack and with Turbopack:
 
 - Loader order: our output reaches React Compiler, not the other way round.
 - React Compiler accepts the generated code (no bail-outs).
@@ -226,7 +248,7 @@ The prototype runs with React Compiler on from day one.
 ## Next.js
 
 - **Client Components:** full support. `useSyncExternalStore` with `getServerSnapshot` makes server-rendered HTML match the first client render.
-- **Server Components:** `package.json` exports a separate build under the `react-server` condition. There `$state` is a plain value, `$derived` is computed once, and `$effect` does nothing. Shared code imports safely on both sides.
+- **Server Components:** `package.json` exports a separate build of `re-runes/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed when read, and `$effect` does nothing. Shared code imports safely on both sides.
 - **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws in dev and logs a warning in production. Per-request stores (a provider or React `cache()`) are deferred until users ask for them.
 - **Server to client:** pass plain data as props and start client state from it (`let user = $state(props.user)`). Use `$state.snapshot` to send state the other way, e.g. to a Server Action.
 
@@ -243,8 +265,8 @@ declare function $derived<T>(value: T): T;
 
 ## Package layout
 
-- `re-runes`: rune declarations and `useFactory` (and the `react-server` build)
-- `re-runes/internal`: runtime used by generated code
+- `re-runes`: rune declarations and `useFactory`
+- `re-runes/internal`: runtime used by generated code, with a `react-server` build
 - `re-runes/next`: `withReRunes`
 - `re-runes/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
