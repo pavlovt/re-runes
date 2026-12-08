@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.1.1
+
+### Patch Changes
+
+- Published from GitHub Actions with npm trusted publishing, so each version carries provenance. No change to the library.
+
 ## 0.1.0
 
 ### Minor Changes
