@@ -135,20 +135,34 @@ A getter inside an exported `$state` object works too. A plain function does not
 
 ## Overriding a derived value
 
-Assigning a `$derived` is **not supported yet**; it is a compile error.
+A `$derived` declared with `let` can be assigned, as in Svelte. The value you give it stays until something it is computed from changes; then it is computed again. This suits showing the result of an action before the server has confirmed it:
 
-```tsx file=override.tsx error="a $derived value cannot be assigned"
-import { $derived, $state } from 're-runes';
+```tsx file=override.tsx
+import { $derived } from 're-runes';
 
-export function Like() {
-  let likes = $state(0);
-  let shown = $derived(likes);
+declare function like(): Promise<void>;
 
-  return <button onClick={() => shown++}>{shown}</button>;
+export function Like({ saved }: { saved: number }) {
+  let likes = $derived(saved);
+
+  async function add() {
+    likes++; // shown at once
+    try {
+      await like(); // the parent then passes a new `saved`
+    } catch {
+      likes--;
+    }
+  }
+
+  return <button onClick={add}>{likes}</button>;
 }
 ```
 
-Keep the temporary value in its own `$state`, and derive from both.
+- "Computed from" means the state it reads and, in a component, the props and other values it uses. A parent that passes a new object or array on every render resets a `$derived` that uses it every time.
+- Declare it with `const` to rule out assignment.
+- What you assign is kept as it is. Like the computed value, it is not made deeply reactive.
+- A `$derived` field of a class can be assigned too.
+- In a component, declare it below the values it uses.
 
 ## When not to use `$derived`
 
@@ -157,6 +171,5 @@ Keep the temporary value in its own `$state`, and derive from both.
 
 ## Differences from Svelte
 
-- A derived value cannot be assigned, yet.
 - It cannot be destructured.
 - A `$derived` field of a class can only read its own instance.

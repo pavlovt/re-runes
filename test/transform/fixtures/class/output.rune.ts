@@ -35,9 +35,15 @@ export class Todo {
   get label() {
     return this.#label.get();
   }
+  set label(value) {
+    this.#label.set(value);
+  }
   #count = $$derivedField(this, "count", () => this.tags.length);
   get count() {
     return this.#count.get();
+  }
+  set count(value) {
+    this.#count.set(value);
   }
   // The private name that `done` would take is in use.
   #done = 1;

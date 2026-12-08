@@ -1,7 +1,7 @@
 // A small push-pull reactive graph. Writes push "might be stale" marks down to
 // effects; values are pulled, and compared by version, only when someone reads.
 
-import { checkWrite } from './guard';
+import { checkWrite, created } from './guard';
 
 export interface Subscriber {
   notify(): void;
@@ -125,6 +125,22 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
 
   peek(): T {
     return untrack(() => this.get());
+  }
+
+  /** An assigned `$derived`: `next` stands until a dependency changes. */
+  set(next: T): T {
+    checkWrite(this);
+    // Up to date first, so that only a later change of a dependency replaces it.
+    this.refresh();
+    if (!this.failure && Object.is(this.value, next)) return next;
+    this.value = next;
+    this.failure = null;
+    this.version++;
+    epoch++;
+    batch(() => {
+      for (const sub of this.subs) sub.notify();
+    });
+    return next;
   }
 
   notify(): void {
@@ -311,7 +327,9 @@ export function signal<T>(value: T): Signal<T> {
 }
 
 export function computed<T>(fn: () => T): Computed<T> {
-  return new Computed(fn);
+  const derived = new Computed(fn);
+  created(derived);
+  return derived;
 }
 
 /** Runs `fn` now and again when what it read changes. Returns `dispose`. */

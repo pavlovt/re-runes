@@ -37,8 +37,6 @@ const cases: Case[] = [
   ['assigned after a plain write', inModule('class A { constructor() { this.a = 1; this.a = $state(0); } }'), 'before anything else writes it', '$state(0)', 'a.rune.ts'],
   ['assigned over a field with a value', inModule('class A { a = 1; constructor() { this.a = $state(0); } }'), 'already has a value', '$state(0)', 'a.rune.ts'],
   ['a field declared twice', inModule('class A { a = $state(0); get a() { return 1; } }'), 'a is declared twice', '$state(0)', 'a.rune.ts'],
-  ['assigning a $derived field', inModule('class A { d = $derived(1); go() { this.d = 2; } }'), '$derived value cannot be assigned', 'this.d = 2', 'a.rune.ts'],
-  ['updating a private $derived field', inModule('class A { #d = $derived(1); go() { this.#d++; } }'), '$derived value cannot be assigned', 'this.#d++', 'a.rune.ts'],
   ['destructuring into a private field', inModule('class A { #a = $state(0); go() { [this.#a] = [1]; } }'), 'assign to #a on its own', 'this.#a]', 'a.rune.ts'],
   ['adding to a field of a result', inModule('class A { #a = $state(0); go(f) { f().#a += 1; } }'), 'or a variable', 'f().#a', 'a.rune.ts'],
   ['$effect as a field value', inModule('class A { x = $effect(() => {}); }'), 'statement of its own', '$effect(()', 'a.rune.ts'],
@@ -80,7 +78,7 @@ const cases: Case[] = [
   ['later export of $derived', inModule('const total = $derived(1);\nexport { total };'), 'cannot be exported', '$derived(1)', 'a.rune.ts'],
 
   // Assignments
-  ['to a $derived', inComponent('let a = $derived(1);\non(() => (a = 2));'), '$derived value cannot be assigned', 'a = 2'],
+  ['to a const $derived', inComponent('const a = $derived(1);\non(() => (a = 2));'), 'a is a const', 'a = 2'],
   ['to a const', inComponent('const a = $state(1);\non(() => (a = 2));'), 'a is a const', 'a = 2'],
   ['by destructuring', inComponent('let a = $state(1);\non(() => ([a] = [2]));'), 'assign to a on its own', '[a] = [2]'],
   ['by a for loop', inComponent('let a = $state(1);\nfor (a of on);'), 'assign to a on its own', 'for (a of'],
@@ -105,8 +103,6 @@ const advice: Case[] = [
   ['a decorated field', inModule('class A { @log done = $state(0); }'), 'remove the decorator', '$state(0)', 'a.rune.ts'],
   ['a class inside a function', inModule('export function make() { class A { done = $state(false); } }'), 'move the class out', '$state(false)', 'a.rune.ts'],
   ['a field declared twice', inModule('class A { a = $state(0); get a() { return 1; } }'), 'remove one of them', '$state(0)', 'a.rune.ts'],
-  ['assigning a $derived', inComponent('let a = $derived(1);\non(() => (a = 2));'), 'the state it is computed from', 'a = 2'],
-  ['assigning a $derived field', inModule('class A { d = $derived(1); go() { this.d = 2; } }'), 'the state it is computed from', 'this.d = 2', 'a.rune.ts'],
   ['a spread after a getter', inComponent('const a = $state(1);\nreturn { get c() { return a; }, ...on };'), 'put the spread first', '...on'],
   ['an unknown state rune', inComponent('const a = $state.frozen(0);'), '$state.raw(…) and $state.snapshot(…)', '$state.frozen'],
   ['an unknown derived rune', inComponent('const a = $derived.of(0);'), '$derived(…) and $derived.by(…)', '$derived.of'],

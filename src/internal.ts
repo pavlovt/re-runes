@@ -12,6 +12,7 @@ export {
   useRawRune,
   useRuneScope,
   useStateRune,
+  useWritableDerivedRune,
   withRunes,
   type DerivedRune,
   type RuneScope,

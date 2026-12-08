@@ -565,6 +565,15 @@ export function derivedField<T>(instance: object, name: string, fn: () => T) {
   const source = {
     get: () => (snapshotMode() ? render.get() : live.get()),
     peek: () => live.peek(),
+    set: <V>(next: V): V => {
+      checkWrite(meta);
+      batch(() => {
+        const version = live.version;
+        live.set(unview(next) as never);
+        if (live.version !== version) invalidate(meta);
+      });
+      return next;
+    },
   };
   if (!name.startsWith('#')) meta.fields!.set(name, source);
   return source;

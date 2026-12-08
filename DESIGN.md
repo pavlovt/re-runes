@@ -253,7 +253,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **A `$derived` field cannot read state outside its instance:** a component holding the instance would not hear of changes to it. Reading a module rune or an import from a `*.rune` file there is a compile error. Capitalized imports are taken to be classes and left alone.
 
-**Errors.** Compile errors: runes as static, computed-name, decorated or `accessor` fields, `$state` or `$derived` variables anywhere inside a class, and assigning a `$derived` field inside its class. Assigning one from outside throws a `TypeError`, as there is no setter.
+**Errors.** Compile errors: runes as static, computed-name, decorated or `accessor` fields, `$state` or `$derived` variables anywhere inside a class.
 
 **TypeScript** rejects `label = $derived(this.text)` when only the constructor assigns `text` (error 2729), because the rune looks like an ordinary call. Write `$derived.by(() => this.text)`.
 

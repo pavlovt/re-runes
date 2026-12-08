@@ -43,6 +43,18 @@ export function useDerivedRune<T>(_scope: RuneScope, fn: () => T): DerivedRune<T
   return { get: () => (result ??= { value: fn() }).value };
 }
 
+export function useWritableDerivedRune<T>(
+  _scope: RuneScope,
+  fn: () => T,
+  _inputs: unknown[],
+): StateRune<T> {
+  let result: { value: T } | undefined;
+  return {
+    get: () => (result ??= { value: fn() }).value,
+    set: (next) => (result = { value: next }).value,
+  };
+}
+
 export function useModuleRune<T>(_scope: RuneScope, value: Signal<T>): StateRune<T>;
 export function useModuleRune<T>(_scope: RuneScope, value: Source<T>): DerivedRune<T>;
 export function useModuleRune<T>(_scope: RuneScope, value: T): DerivedRune<T>;

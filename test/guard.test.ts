@@ -1,8 +1,9 @@
 // Writes to module state while a component renders on the server. These tests run
 // in Node, which counts as the server.
 import { afterEach, describe, expect, test } from 'vitest';
+import { computed } from '../src/core/graph';
 import { inComponent, setServerRenderCheck } from '../src/core/guard';
-import { field, proxy, proxyVersion, raw, state } from '../src/core/proxy';
+import { derivedField, field, proxy, proxyVersion, raw, state } from '../src/core/proxy';
 import { ReactiveDate, ReactiveMap, ReactiveSet, ReactiveURL } from '../src/reactivity';
 
 const MESSAGE = 'while rendering on the server';
@@ -41,6 +42,14 @@ describe('module state', () => {
     ['a class field', () => {
       const a = new Counter();
       return [() => a.count.set(1), () => a.count.get()];
+    }],
+    ['an assigned $derived', () => {
+      const a = computed(() => 1);
+      return [() => a.set(2), () => a.get()];
+    }],
+    ['an assigned $derived field', () => {
+      const a = derivedField({}, 'n', () => 1);
+      return [() => a.set(2), () => a.peek()];
     }],
     ['a ReactiveMap', () => {
       const a = new ReactiveMap<string, number>();

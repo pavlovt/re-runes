@@ -27,6 +27,7 @@ import {
   setRenderCheck,
   snapshotMode,
   state,
+  unview,
   withSnapshots,
 } from '../core/proxy';
 import { deferred } from '../core/owner';
@@ -208,11 +209,17 @@ interface Derived<T> {
   live: Computed<T>;
 }
 
-class DerivedHandle<T> implements DerivedRune<T> {
+class DerivedHandle<T> implements StateRune<T> {
   constructor(private readonly derived: Derived<T>) {}
 
   get(): T {
     return snapshotMode() ? this.derived.render.get() : this.derived.live.get();
+  }
+
+  // For a derived whose `render` follows `live`: the transform writes no other.
+  set(next: T): T {
+    this.derived.live.set(unview(next) as T);
+    return next;
   }
 }
 
@@ -241,7 +248,7 @@ function renderView<T>(read: () => T): Computed<T> {
   return computed(() => withSnapshots(() => frozenView(read())));
 }
 
-function useDerived<T>(scope: RuneScope, derived: Derived<T>): DerivedRune<T> {
+function useDerived<T>(scope: RuneScope, derived: Derived<T>): StateRune<T> {
   const version = register(scope, derived.render);
   return handleFor(derived.render, version, -1, () => new DerivedHandle(derived));
 }
@@ -265,6 +272,23 @@ export function useRawRune<T>(scope: RuneScope, initial: T): StateRune<T> {
 
 export function useDerivedRune<T>(scope: RuneScope, fn: () => T): DerivedRune<T> {
   const derived = useMemo<Derived<T>>(() => ({ render: renderView(fn), live: computed(fn) }), [fn]);
+  return useDerived(scope, derived);
+}
+
+/**
+ * A `$derived` that is assigned. `inputs` are the values `fn` uses that are not
+ * state: while they stay the same it is one computed, which keeps what it was
+ * given until the state it reads changes.
+ */
+export function useWritableDerivedRune<T>(
+  scope: RuneScope,
+  fn: () => T,
+  inputs: unknown[],
+): StateRune<T> {
+  const derived = useMemo<Derived<T>>(() => {
+    const live = computed(fn);
+    return { render: renderView(() => live.get()), live };
+  }, inputs);
   return useDerived(scope, derived);
 }
 

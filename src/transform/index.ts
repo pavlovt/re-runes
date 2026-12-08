@@ -23,9 +23,6 @@ const ASYNC_COMPONENT =
 const NESTED_COMPONENT =
   'components and hooks that use runes must be declared at the top level of the file: move it ' +
   'out of the surrounding function';
-const DERIVED_ASSIGNED =
-  'a $derived value cannot be assigned: change the state it is computed from, or declare it ' +
-  'with $state';
 
 export interface TransformResult {
   code: string;
@@ -94,6 +91,8 @@ interface Declaration {
   factory: NodePath<t.Function> | null;
   /** The initial value calls something, so it must not run on every render. */
   lazy: boolean;
+  /** For a component's `$derived` that is assigned: the values that reset it. */
+  inputs: t.Expression[] | null;
 }
 
 /** A rune that is a field of a class. */
@@ -278,6 +277,13 @@ class Transform {
       if (!effect.unit) continue;
       const args = effect.call.get('arguments') as NodePath[];
       effect.inputs = this.effectInputs(effect.rune, effect.call, args);
+    }
+
+    for (const declaration of this.declarations) {
+      const { rune, unit, binding, call } = declaration;
+      if (!unit || !rune.startsWith('$derived') || binding.constantViolations.length === 0) continue;
+      const args = call.get('arguments') as NodePath[];
+      declaration.inputs = this.effectInputs('$derived', call, args);
     }
 
     // Changes start here. Inner expressions come before the ones around them.
@@ -589,6 +595,7 @@ class Transform {
       unit: null,
       factory: null,
       lazy: false,
+      inputs: null,
     };
 
     const fn = declarator.getFunctionParent() as NodePath<t.Function> | null;
@@ -756,9 +763,7 @@ class Transform {
         this.fail(`give ${shown} its ${rune} before anything else writes it`, call.node);
       }
     }
-    if (!rune.startsWith('$derived')) return;
-    if (writes.length > 0) this.fail(DERIVED_ASSIGNED, writes[0]!.node);
-    this.checkDerivedField(call);
+    if (rune.startsWith('$derived')) this.checkDerivedField(call);
   }
 
   /**
@@ -867,13 +872,11 @@ class Transform {
         t.classMethod(kind, t.identifier(name), params, t.blockStatement([body])),
         at.node,
       );
-    const members: t.ClassBody['body'] = [accessor('get', [], t.returnStatement(onSignal('get', [])))];
-    if (!rune.startsWith('$derived')) {
-      const next = t.identifier('value');
-      members.push(
-        accessor('set', [next], t.expressionStatement(onSignal('set', [t.cloneNode(next)]))),
-      );
-    }
+    const next = t.identifier('value');
+    const members: t.ClassBody['body'] = [
+      accessor('get', [], t.returnStatement(onSignal('get', []))),
+      accessor('set', [next], t.expressionStatement(onSignal('set', [t.cloneNode(next)]))),
+    ];
     const property = (initial: t.Expression | null) =>
       located(t.classPrivateProperty(hidden(), initial), at.node);
 
@@ -961,7 +964,7 @@ class Transform {
    * `$derived` or a local function stands for what it uses in turn.
    */
   private effectInputs(
-    rune: Effect['rune'],
+    rune: Effect['rune'] | '$derived',
     call: NodePath<t.CallExpression>,
     code: NodePath[],
   ): t.Expression[] {
@@ -1083,9 +1086,6 @@ class Transform {
           `${binding.identifier.name} is a const: declare it with let to assign to it`,
           binding.constantViolations[0]!.node,
         );
-      }
-      if (rune.startsWith('$derived') && reassigned) {
-        this.fail(DERIVED_ASSIGNED, binding.constantViolations[0]!.node);
       }
       if (unit || rune.startsWith('$derived') || reassigned) this.handles.add(binding);
       if (unit || !isExported(binding)) continue;
@@ -1386,7 +1386,8 @@ class Transform {
 
   // Declarations
 
-  private rewriteDeclaration({ rune, call, declarator, binding, unit, lazy }: Declaration): void {
+  private rewriteDeclaration(declaration: Declaration): void {
+    const { rune, call, declarator, binding, unit, lazy, inputs } = declaration;
     const node = call.node;
     const id = declarator.node.id as t.Identifier;
     const annotation = t.isTSTypeAnnotation(id.typeAnnotation)
@@ -1433,7 +1434,13 @@ class Transform {
           ? create(this.hook('useStateRune'), [scope, initial()])
           : rune === '$state.raw'
             ? create(this.hook('useRawRune'), [scope, initial()])
-            : create(this.hook('useDerivedRune'), [scope, derived()]);
+            : inputs
+              ? create(this.hook('useWritableDerivedRune'), [
+                  scope,
+                  derived(),
+                  t.arrayExpression(inputs),
+                ])
+              : create(this.hook('useDerivedRune'), [scope, derived()]);
     } else if (rune.startsWith('$derived')) {
       init = create(this.helper('computed'), [derived()]);
     } else if (this.isHandle(binding)) {

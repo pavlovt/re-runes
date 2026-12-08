@@ -55,7 +55,6 @@ export function Name() {
 |---|---|
 | `$props`, `$bindable`, `$host` | [not provided](props-bindable-host.md): React has props and callbacks |
 | destructuring `$state` or `$derived` | compile error |
-| assigning a `$derived` | not supported yet |
 | `$effect.pre` | runs after the DOM has changed, before paint |
 | effects under `$effect.root` | run synchronously after each write |
 | `$effect.tracking()` | `false` while a component renders |

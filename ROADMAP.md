@@ -189,7 +189,7 @@ In rough priority order:
 2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`). **Done (2026-12-08):** `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL` and `ReactiveURLSearchParams` from `re-runes/reactivity`.
 3. `$effect.tracking`. **Done (2026-12-08):** true while an effect or a derived runs, false in a component's own render.
 4. Per-request stores for Next.js (provider or React `cache()`). **Done (2026-12-08):** `createContextStore(factory)` returns a provider and a hook; React `cache()` works for Server Components. Both are tested in the Next.js example with concurrent requests.
-5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value).
+5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value). **Done (2026-12-08):** variables declared with `let`, and class fields. In a component, a change of a prop that the derived uses resets it too.
 6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render).
 
 ## Decisions
