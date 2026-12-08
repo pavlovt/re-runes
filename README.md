@@ -1,5 +1,9 @@
 # re-runes
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/pavlovt/re-runes/main/.github/cover.png" alt="re-runes: State is a variable. $state, $derived and $effect in React" width="300">
+</p>
+
 Svelte 5 runes (`$state`, `$derived`, `$effect`) for React and Next.js.
 
 ```tsx file=counter.tsx
