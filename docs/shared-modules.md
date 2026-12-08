@@ -92,7 +92,7 @@ export const counter = {
 
 ## What a component can read
 
-A component updates for state it reaches through a property or a getter. **A plain function call never updates**: nothing records what it read.
+A component updates for state it reaches through a property, a getter or a call. A call records what it read while the component rendered, so a function or a method works as well as a getter.
 
 ```ts file=names.rune.ts
 import { $state } from '@re-runes/react';
@@ -115,21 +115,18 @@ import { getCount, people } from './names.rune';
 export function Names() {
   return (
     <button onClick={() => people.add('grace')}>
-      {/* The getter updates. The call shows 1 for good. */}
+      {/* Both update. */}
       {people.count} and {getCount()}
     </button>
   );
 }
 ```
 
-So expose values as getters, not as methods. This is the sharpest difference from Svelte, and nothing detects it.
+This holds for functions imported from a rune file, for functions of the component's own file that read module state, for methods of an exported object and for what `useFactory` returns. A call inside a function given to a hook, such as `useMemo` or `useCallback`, is left to that hook's deps.
 
-Also not followed:
+An exported array of state objects (`export const lists = [a, b]`) and getters deeper inside an exported object are followed too.
 
-- an array of state objects (`export const lists = [a, b]`);
-- a getter nested more than one object deep.
-
-Inside a component, an exported object with getters is a stand-in with the same properties, so `===` with the original is false there.
+Inside a component, an exported object with getters or methods is a stand-in with the same properties, so `===` with the original is false there. So is a function the component calls: its identity changes when what it read changes.
 
 ## Factories
 

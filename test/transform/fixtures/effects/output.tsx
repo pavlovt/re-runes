@@ -18,7 +18,7 @@ function Title$({
   const $$scope = useRuneScope();
   const _cart = useModuleRune($$scope, cart);
   const clicks = useStateRune($$scope, 0);
-  const heading = useDerivedRune($$scope, () => `${title} (${clicks.get()})`);
+  const heading = useDerivedRune($$scope, () => `${title} (${clicks.get()})`, [title]);
   const input = useRef<HTMLInputElement>(null);
   function describe() {
     return `${heading.get()}, ${_cart.get().items.length} for ${user?.name}`;

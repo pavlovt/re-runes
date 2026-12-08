@@ -25,7 +25,7 @@ export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
 
 export const useRawRune = useStateRune;
 
-export function useDerivedRune<T>(_scope: RuneScope, fn: () => T): DerivedRune<T> {
+export function useDerivedRune<T>(_scope: RuneScope, fn: () => T, _inputs?: unknown[]): DerivedRune<T> {
   let result: { value: T } | undefined;
   return { get: () => (result ??= { value: fn() }).value };
 }
@@ -51,11 +51,17 @@ export function useModuleRune(_scope: RuneScope, value: unknown): DerivedRune<un
   return { get: () => value };
 }
 
+export function useModuleFunction(scope: RuneScope, value: unknown): DerivedRune<unknown> {
+  return useModuleRune(scope, value);
+}
+
 export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (...args: A) => R {
   return inner;
 }
 
 export function assertNotRendering(_name: string): void {}
+
+export function trace(_label: string): void {}
 
 // Effects belong to the browser: nothing here runs them, or compares what they use.
 export function fresh(value: unknown): unknown {

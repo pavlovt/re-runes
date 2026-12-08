@@ -35,6 +35,8 @@ const isRuneName = (name: string): name is (typeof RUNES)[number] =>
 const PACKAGE = '@re-runes/react';
 const INTERNAL = '@re-runes/react/internal';
 const REACTIVITY = '@re-runes/react/reactivity';
+/** Shared state made by the package itself, read like that of a rune file. */
+const WINDOW = '@re-runes/react/reactivity/window';
 /** An import of a file that holds shared state. */
 export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */
@@ -77,6 +79,8 @@ interface Unit {
   scopeName: string;
   /** Module bindings it reads, by the name of the local handle. */
   routed: Map<Binding, string>;
+  /** Those of them that it calls. */
+  called: Set<Binding>;
   used: boolean;
 }
 
@@ -91,7 +95,8 @@ interface Declaration {
   factory: NodePath<t.Function> | null;
   /** The initial value calls something, so it must not run on every render. */
   lazy: boolean;
-  /** For a component's `$derived` that is assigned: the values that reset it. */
+  /** For a component's `$derived`: the values that are not state and that it is
+   *  computed from. Null if one is declared below it and it is never assigned. */
   inputs: t.Expression[] | null;
 }
 
@@ -190,7 +195,9 @@ function refuseReExports(body: t.Statement[], code: string, filename: string): v
 function marksTheFile(statement: t.Statement): boolean {
   if (!t.isImportDeclaration(statement) || statement.importKind === 'type') return false;
   const source = statement.source.value;
-  if (source !== PACKAGE && source !== REACTIVITY && !RUNE_IMPORT.test(source)) return false;
+  if (source !== PACKAGE && source !== REACTIVITY && source !== WINDOW && !RUNE_IMPORT.test(source)) {
+    return false;
+  }
   return (
     statement.specifiers.length === 0 ||
     statement.specifiers.some((s) => !t.isImportSpecifier(s) || s.importKind !== 'type')
@@ -232,8 +239,12 @@ class Transform {
   private readonly snapshots: NodePath<t.CallExpression>[] = [];
   /** Calls of `$effect.tracking()`. */
   private readonly questions: NodePath<t.CallExpression>[] = [];
+  /** Calls of `$inspect.trace`, with the label each gets. */
+  private readonly traces: { call: NodePath<t.CallExpression>; label: t.Expression }[] = [];
   private readonly effects: Effect[] = [];
   private readonly fields: Field[] = [];
+  /** Whether calling a function of this file may read module state. */
+  private readonly readsState = new Map<Binding, boolean>();
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
   /** The names handed out by freeName. */
@@ -281,9 +292,11 @@ class Transform {
 
     for (const declaration of this.declarations) {
       const { rune, unit, binding, call } = declaration;
-      if (!unit || !rune.startsWith('$derived') || binding.constantViolations.length === 0) continue;
+      if (!unit || !rune.startsWith('$derived')) continue;
       const args = call.get('arguments') as NodePath[];
-      declaration.inputs = this.effectInputs('$derived', call, args);
+      // Only an assigned one has to be declared below what it uses.
+      const assigned = binding.constantViolations.length > 0;
+      declaration.inputs = this.effectInputs('$derived', call, args, !assigned);
     }
 
     // Changes start here. Inner expressions come before the ones around them.
@@ -297,6 +310,11 @@ class Transform {
     }
     for (const call of this.questions) {
       call.node.callee = this.helper('isTracking');
+      this.changed = true;
+    }
+    for (const { call, label } of this.traces) {
+      call.node.callee = this.helper('trace');
+      call.node.arguments = [label];
       this.changed = true;
     }
     for (const object of accessorObjects) this.rewriteAccessors(object);
@@ -412,6 +430,7 @@ class Transform {
       statement,
       scopeName: '$$scope',
       routed: new Map(),
+      called: new Set(),
       used: false,
     };
     this.units.push(unit);
@@ -457,6 +476,43 @@ class Transform {
     for (const effect of this.effects) this.placeEffect(effect, calls);
   }
 
+  /** `$inspect.trace(label?)`, which must open a function's body. */
+  private findTrace(call: NodePath): void {
+    const statement = call.parentPath;
+    const body = statement?.parentPath;
+    const fn = body?.parentPath;
+    const first =
+      call.isCallExpression() &&
+      statement!.isExpressionStatement() &&
+      body!.isBlockStatement() &&
+      fn!.isFunction() &&
+      body.node.body[0] === statement!.node;
+    if (!first) {
+      this.fail(
+        '$inspect.trace must be the first statement of a function, such as the one given to ' +
+          '$effect or $derived.by',
+        call.node,
+      );
+    }
+    const node = call.node as t.CallExpression;
+    if (node.arguments.length > 1 || t.isSpreadElement(node.arguments[0])) {
+      this.fail('$inspect.trace takes one label at most', node);
+    }
+    let label = node.arguments[0] as t.Expression | undefined;
+    if (!label) {
+      // The rune it is given to, or the function's own name.
+      const around = fn!.parentPath!;
+      const callee = around.isCallExpression() && fn!.listKey === 'arguments' ? around.node.callee : null;
+      const rune = callee ? this.code.slice(callee.start!, callee.end!) : null;
+      const owner =
+        rune && /^\$(effect|derived)/.test(rune)
+          ? rune
+          : (functionName(fn as NodePath<t.Function>) ?? 'a function');
+      label = t.stringLiteral(`${owner} at line ${node.loc?.start.line ?? '?'}`);
+    }
+    this.traces.push({ call: call as NodePath<t.CallExpression>, label });
+  }
+
   private findRune(base: (typeof RUNES)[number], reference: NodePath): void {
     let callee = reference;
     let property: string | null = null;
@@ -470,7 +526,8 @@ class Transform {
     const written = property ? `${base}.${property}` : base;
     const call = callee.parentPath!;
     if (written === '$inspect.trace') {
-      this.fail(`${written} is not supported yet`, reference.node);
+      this.findTrace(call);
+      return;
     }
     if (base === '$inspect') {
       if (property) {
@@ -658,8 +715,26 @@ class Transform {
       if ((binding.path.parent as t.ImportDeclaration).source.value !== REACTIVITY) continue;
       for (const path of binding.referencePaths) {
         if (path.key !== 'callee' || !path.parentPath!.isNewExpression()) continue;
-        if (this.unitAround(path)) continue;
         const name = binding.identifier.name;
+        const holder = path.parentPath!.parentPath!;
+        if (
+          (holder.isClassProperty() || holder.isClassPrivateProperty()) &&
+          path.parentPath!.key === 'value' &&
+          !holder.node.static &&
+          this.fields.some((f) => f.owner.node === holder.parentPath!.parentPath!.node)
+        ) {
+          const field = t.isPrivateName(holder.node.key)
+            ? `#${holder.node.key.id.name}`
+            : t.isIdentifier(holder.node.key)
+              ? holder.node.key.name
+              : 'the field';
+          this.fail(
+            `a ${name} in a plain field is not seen by components that hold the instance: write ` +
+              `${field} = $state(new ${name}(…))`,
+            path.parentPath!.node,
+          );
+        }
+        if (this.unitAround(path)) continue;
         this.requireRuneFile(
           path.node,
           `a ${name} made outside a component or custom hook can be shared between files, so it`,
@@ -967,7 +1042,20 @@ class Transform {
     rune: Effect['rune'] | '$derived',
     call: NodePath<t.CallExpression>,
     code: NodePath[],
-  ): t.Expression[] {
+    lenient: true,
+  ): t.Expression[] | null;
+  private effectInputs(
+    rune: Effect['rune'] | '$derived',
+    call: NodePath<t.CallExpression>,
+    code: NodePath[],
+    lenient?: boolean,
+  ): t.Expression[];
+  private effectInputs(
+    rune: Effect['rune'] | '$derived',
+    call: NodePath<t.CallExpression>,
+    code: NodePath[],
+    lenient = false,
+  ): t.Expression[] | null {
     const found: { binding: Binding; names: string[]; at: number }[] = [];
     const seen = new Set<t.Node>();
     const collect = (code: NodePath) => {
@@ -1009,12 +1097,15 @@ class Transform {
         ),
     );
 
-    return kept.map(({ binding, names }) => {
+    const below = ({ binding: { path, kind } }: (typeof found)[number]) =>
+      kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!;
+    if (lenient && kept.some(below)) return null;
+    return kept.map((input) => {
+      const { binding, names } = input;
       // Called here, so that the import is added only when it is used.
       const compared = (input: t.Expression) =>
         madeInRender(binding) ? t.callExpression(this.helper('fresh'), [input]) : input;
-      const { path, kind } = binding;
-      if (kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!) {
+      if (below(input)) {
         const name = binding.identifier.name;
         this.fail(
           `move the ${rune} below ${name}: it starts again when ${name} changes, so ${name} has ` +
@@ -1127,10 +1218,15 @@ class Transform {
         if (unit && this.isSharedImport(binding) && path.key === 'callee') {
           unit.used = true;
         }
+        if (!unit && moduleLevel && (declaration || this.isStateImport(binding))) {
+          this.checkNotInNestedComponent(binding, path);
+        }
         const route =
           unit !== null &&
           !inParameters(path, unit.fn) &&
           !this.inInitialValue(path) &&
+          // A hook such as useMemo or useCallback keeps a call by its own deps.
+          !(path.key === 'callee' && inHookCallback(path, unit.fn)) &&
           this.routes(binding, path);
         if (!route && !this.isHandle(binding)) continue;
         if (path.isJSXIdentifier()) {
@@ -1141,6 +1237,7 @@ class Transform {
           );
         }
         const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
+        if (route && path.key === 'callee') unit!.called.add(binding);
         reads.push({ path: path as NodePath<t.Identifier>, name });
       }
     };
@@ -1172,18 +1269,20 @@ class Transform {
     // React Compiler rejects a hook that is passed around as a value.
     if (reference.isJSXIdentifier() || HOOK_NAME.test(binding.identifier.name)) return false;
 
+    const parent = reference.parentPath!;
+    const callee = reference.key === 'callee';
+    // A call can read state, which the component then hears of only through a hook.
+    if (callee && (parent.isCallExpression() || parent.isOptionalCallExpression())) {
+      return this.callReadsState(binding);
+    }
+    if (callee || (parent.isTaggedTemplateExpression() && reference.key === 'tag')) return false;
+
     if (binding.kind === 'module') {
       const source = (binding.path.parent as t.ImportDeclaration).source.value;
       if (source === PACKAGE || source === REACTIVITY || REACT_PACKAGE.test(source)) return false;
     } else if (isPlainlyConstant(binding)) {
       return false;
     }
-
-    const parent = reference.parentPath!;
-    const called =
-      (parent.isCallExpression() || parent.isOptionalCallExpression() || parent.isNewExpression()) &&
-      reference.key === 'callee';
-    if (called || (parent.isTaggedTemplateExpression() && reference.key === 'tag')) return false;
     // `Hooks.useThing()` must stay a call that React can recognize.
     if (
       parent.isMemberExpression() &&
@@ -1194,6 +1293,35 @@ class Transform {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Whether calling this module binding may read state: it comes from shared
+   * state, or it is a function of this file that reads module state, also
+   * through other such functions.
+   */
+  private callReadsState(binding: Binding, seen = new Set<Binding>()): boolean {
+    const name = binding.identifier.name;
+    if (COMPONENT_NAME.test(name) || binding.scope !== this.program.scope) return false;
+    if (this.isStateImport(binding)) return true;
+    const known = this.readsState.get(binding);
+    if (known !== undefined) return known;
+    const fn = localFunction(binding);
+    if (!fn || seen.has(binding)) return false;
+    seen.add(binding);
+    let reads = false;
+    fn.traverse({
+      Identifier: (path) => {
+        if (reads || !path.isReferencedIdentifier()) return;
+        const used = path.scope.getBinding(path.node.name);
+        if (!used || used.scope !== this.program.scope || used === binding) return;
+        if (this.runes.has(used) || this.isStateImport(used)) reads = true;
+        else if (localFunction(used) && this.callReadsState(used, seen)) reads = true;
+        if (reads) path.stop();
+      },
+    });
+    this.readsState.set(binding, reads);
+    return reads;
   }
 
   private routedName(unit: Unit, binding: Binding): string {
@@ -1282,10 +1410,39 @@ class Transform {
     }
   }
 
+  /** An import of shared state, rather than of a class or component. */
+  private isStateImport(binding: Binding): boolean {
+    return (
+      this.isSharedImport(binding) &&
+      !COMPONENT_NAME.test(binding.identifier.name) &&
+      !HOOK_NAME.test(binding.identifier.name)
+    );
+  }
+
+  /**
+   * A component that is not at the top level of the file reads module state
+   * directly, without a hook, so it would never update.
+   */
+  private checkNotInNestedComponent(binding: Binding, reference: NodePath): void {
+    for (let fn = reference.getFunctionParent(); fn; fn = fn.parentPath.getFunctionParent()) {
+      if (fn.node.async || fn.node.generator) continue;
+      const name = componentName(fn);
+      if (!name || !containsJsx(fn)) continue;
+      this.fail(
+        `${name} reads ${binding.identifier.name}, which is shared state, but it is not declared at ` +
+          'the top level of the file, so it would not update when the state changes. Move it to ' +
+          'the top level',
+        reference.node,
+      );
+    }
+  }
+
   private isSharedImport(binding: Binding): boolean {
     if (binding.kind !== 'module') return false;
     const source = (binding.path.parent as t.ImportDeclaration).source.value;
-    return source === REACTIVITY || RUNE_IMPORT.test(source) || this.shared.has(source);
+    return (
+      source === REACTIVITY || source === WINDOW || RUNE_IMPORT.test(source) || this.shared.has(source)
+    );
   }
 
   /**
@@ -1439,13 +1596,12 @@ class Transform {
           ? create(this.hook('useStateRune'), [scope, initial()])
           : rune === '$state.raw'
             ? create(this.hook('useRawRune'), [scope, initial()])
-            : inputs
-              ? create(this.hook('useWritableDerivedRune'), [
-                  scope,
-                  derived(),
-                  t.arrayExpression(inputs),
-                ])
-              : create(this.hook('useDerivedRune'), [scope, derived()]);
+            : create(
+                this.hook(
+                  binding.constantViolations.length > 0 ? 'useWritableDerivedRune' : 'useDerivedRune',
+                ),
+                [scope, derived(), ...(inputs ? [t.arrayExpression(inputs)] : [])],
+              );
     } else if (rune.startsWith('$derived')) {
       init = create(this.helper('computed'), [derived()]);
     } else if (this.isHandle(binding)) {
@@ -1517,7 +1673,7 @@ class Transform {
         t.variableDeclaration('const', [
           t.variableDeclarator(
             t.identifier(name),
-            t.callExpression(this.hook('useModuleRune'), [
+            t.callExpression(this.hook(unit.called.has(binding) ? 'useModuleFunction' : 'useModuleRune'), [
               t.cloneNode(scope),
               t.identifier(binding.identifier.name),
             ]),
@@ -1966,6 +2122,48 @@ function returns(node: t.Node): boolean {
     const child = (node as unknown as Record<string, t.Node | t.Node[] | null>)[key];
     return Array.isArray(child) ? child.some((c) => c && returns(c)) : !!child && returns(child);
   });
+}
+
+/** Whether `path` is in a function given to a hook, inside `unit`. */
+function inHookCallback(path: NodePath, unit: NodePath): boolean {
+  for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
+    const call = p.parentPath;
+    if (!call?.isCallExpression() || p.listKey !== 'arguments') continue;
+    const callee = call.node.callee;
+    const name = t.isIdentifier(callee)
+      ? callee.name
+      : t.isMemberExpression(callee) && t.isIdentifier(callee.property)
+        ? callee.property.name
+        : '';
+    if (HOOK_NAME.test(name)) return true;
+  }
+  return false;
+}
+
+/** The capitalized name a function is known by, if it has one. */
+function componentName(fn: NodePath<t.Function>): string | null {
+  const own = t.isObjectMethod(fn.node)
+    ? !fn.node.computed && t.isIdentifier(fn.node.key) && fn.node.key.name
+    : (fn.node as t.FunctionDeclaration).id?.name;
+  if (own) return COMPONENT_NAME.test(own) ? own : null;
+  let at: NodePath = fn;
+  // Through memo(…), forwardRef(…) and type assertions.
+  while (at.parentPath && (at.parentPath.isCallExpression() || isTypeWrapper(at.parentPath.node))) {
+    if (at.parentPath.isCallExpression() && at.key !== 0) return null;
+    at = at.parentPath;
+  }
+  const holder = at.parentPath?.node;
+  const key =
+    t.isVariableDeclarator(holder) && at.key === 'init'
+      ? holder.id
+      : (t.isObjectProperty(holder) || t.isClassProperty(holder)) && at.key === 'value' && !holder.computed
+        ? holder.key
+        : t.isAssignmentExpression(holder) && at.key === 'right'
+          ? t.isMemberExpression(holder.left) && !holder.left.computed
+            ? holder.left.property
+            : holder.left
+          : null;
+  return t.isIdentifier(key) && COMPONENT_NAME.test(key.name) ? key.name : null;
 }
 
 function functionName(fn: NodePath<t.Function>): string | null {

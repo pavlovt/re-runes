@@ -16,9 +16,9 @@ Yes. Runes are typed as identity functions, so `let count = $state(0)` is a `num
 
 The usual causes, most likely first:
 
-1. It calls a function that reads shared state (`{getTotal()}`). Use a getter.
-2. It reaches state through a `.tsx` file, a package, `import()` or `require()`. Import from the `.rune` file, or add `import '@re-runes/react';` to the component.
-3. The state is inside a `Map`, a `Set`, a `Date`, a `$state.raw` value or an instance of a class without runes. Assign a new value instead of changing it.
+1. It reaches state through a `.tsx` file, a package, `import()` or `require()`. Import from the `.rune` file, or add `import '@re-runes/react';` to the component.
+2. The state is inside a `Map`, a `Set`, a `Date`, a `$state.raw` value or an instance of a class without runes. Assign a new value instead of changing it.
+3. It calls a function that reads shared state inside `useMemo` or another hook's callback, whose deps leave it out.
 4. The shared state is declared in a file whose name does not end in `.rune.ts` (a compile error tells you, if it uses runes).
 
 ### "this value is a read-only snapshot"

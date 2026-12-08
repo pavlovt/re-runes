@@ -67,7 +67,7 @@ Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeSc
 | `$effect.pre(fn)` | v1 | Same, before paint (via `useLayoutEffect`). |
 | `$effect.root(fn)` | v1 | Effects outside a component (e.g. in a module). Returns a dispose function. |
 | `$effect.tracking()` | yes | True while an effect or derived runs; false in a component's render. |
-| `$inspect(…)`, `.with(fn)` | yes | Dev-only logging, in the browser. `$inspect.trace` later |
+| `$inspect(…)`, `.with(fn)`, `$inspect.trace()` | yes | Dev-only logging, in the browser |
 | `$state` in class fields | v1 | Svelte supports `class Todo { done = $state(false) }` |
 | `$props`, `$bindable`, `$host` | no | See non-goals |
 
@@ -118,7 +118,7 @@ Rules:
 - Components are top-level functions with a capitalized name, and hooks top-level `use*` functions, also as arrows or inside `memo`, `forwardRef` and other wrappers. Async functions are left alone.
 - A component or hook that uses runes, module state or `useFactory` is hoisted to a top-level `Name$` function and exported through `withRunes` (see "Knowing when rendering has ended"). It must be a separate function: React Compiler silently skips a function written inside the `withRunes(...)` call. What `withRunes` gets is a one-line function that calls it, for Fast Refresh (see "Decisions from M4").
 - In a component or hook each rune becomes one hook, called unconditionally. A rune in a condition, loop, nested function or after a `return` is a compile error, matching React's hook rules.
-- A component reads anything declared outside it, its imports included, through a hook, `const _cart = useModuleRune($$scope, cart)`, then `_cart.get()`. Left alone: JSX tag names, plain calls `f()` and `new F()`, parameter defaults, the initial value of a `$state`, imports from React, anything named like a hook, and same-file functions, classes and literal constants.
+- A component reads anything declared outside it, its imports included, through a hook, `const _cart = useModuleRune($$scope, cart)`, then `_cart.get()`. Left alone: JSX tag names, `new F()`, parameter defaults, the initial value of a `$state`, imports from React, anything named like a hook, and same-file classes and literal constants. Same-file functions too, unless the component calls one that reads module state. A call `f()` goes through `useModuleFunction` when `f` comes from shared state or is such a function, except inside a function given to a hook (`useMemo`, `useCallback`), whose deps decide.
 - Outside components and hooks runes are allowed only in `*.rune` files. `$state` that is never assigned to becomes a proxy and is read as written; assigned `$state` becomes a signal; `$derived` a computed. Other functions that declare runes (factories) get a dev check that they are not called while rendering.
 - Reads of a signal become `.get()`. Assignments and update operators (`=`, `+=`, `??=`, `++`) become `.set()`.
 - Object and array state is a proxy, so `cart.items.push(x)` needs no rewriting.
@@ -133,7 +133,7 @@ Rules:
 - An exported plain object with getters, or an instance made by a factory at module level. A component gets a stand-in with the same properties, replaced when what the getters read changes, so `===` with the original is false inside components.
 - `const total = $derived(getTotal())` in the component.
 
-A plain call never updates: `{getTotal()}` in JSX shows the first value for good, because React Compiler caches it and no hook records what it read. So an object or factory instance has to expose values as getters (`get count()`): with a method (`count: () => count`, then `{shared.count()}`), the component stays stale, also after `useFactory`. Nothing detects this.
+A call works too: `{getTotal()}`, or a method, `{shared.count()}`, also after `useFactory`. React Compiler would cache a call for good, so the component gets the function wrapped: called during render, it runs inside a throwaway computed that records what it read, and the wrapper is replaced when any of that changes. A stand-in object holds such wrappers for its methods and is replaced when one of them is. Each component keeps its own records (on its store), since what one call read says nothing of another's. A method that read nothing keeps its identity.
 
 ### Factories
 
@@ -174,9 +174,9 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - State held inside a built-in `Map`, an instance of a class without runes or a `$state.raw` array is not frozen or tracked.
 - `re-runes/reactivity` (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`) subclasses the built-ins. Each carries the same record as an instance of a class with rune fields, so render gets a new view of it after a change and shared ones are covered by the server guard. Values held are not proxied, as in Svelte; during render they are given as snapshots. Made outside a component or hook, one has to be in a `*.rune` file.
 - Subscription is per state root: any change inside `cart` re-renders every component that uses `cart`. `memo` children still skip unchanged parts.
-- Without React Compiler, a `$derived` in a component is recomputed on every render.
-- `cart.items.indexOf(item)` returns -1 when `item` is a snapshot from render.
-- Writes during render are not blocked.
+- `===` with a snapshot from render is false. `indexOf`, `includes` and `lastIndexOf` of state arrays, and the keys of reactive `Map`s and `Set`s, map a snapshot back to its state.
+- A `$derived` in a component is kept between renders by the values it uses that are not state, as an assigned one is ("Decisions from M5"); one that uses a value declared below it, which those values cannot include, is recomputed on every render.
+- In development, a write during render to state created outside any component throws. A component's own state may be written, as `setState` during render may.
 - In development, `structuredClone` of a value read during render throws; use `$state.snapshot`.
 
 **What others do** (from their docs and issues, not tested here):
@@ -192,7 +192,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 
 **Limits of the rewrite:**
 
-- A component re-renders for module state through hooks only, so a value reached by a plain call, an array that holds state (`export const lists = [a, b]`), a getter nested more than one object deep or a component that is not top-level is not followed.
+- A component re-renders for module state through hooks only. A component that is not top-level and reads module state is a compile error. Arrays that hold state and getters at any depth of an exported object are read into the view render gets.
 - Writing to a property of a hook's or factory's result in the component (`counter.count++`) makes React Compiler skip that component. It still works; calling a method avoids it.
 - In a component, `$state(cart)` shares the object, while `$state(cart.items)` starts from a copy of what render saw.
 - Writing to an item taken during render, such as `todo.done = true` inside `todos.map(...)`, throws the snapshot error. This is the difference from Svelte described under "Runtime", in its most common form.
@@ -308,6 +308,22 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - Vite 6 or later is needed for barrels to update while the dev server runs. Only Vite 8 is tested.
 - Rollup, esbuild, webpack and Rspack are tested by building a tiny app, not in a browser or in watch mode.
 - The plugins need Node.js 20.19 or later, which `unplugin` requires.
+
+### Decisions from M13
+
+**Listening only while listened to.** A source has `watched` and `unwatched` hooks, called when it gets its first subscriber and loses its last. `WatchedSignal` runs `start` and its cleanup there, and bumps its version when stopped, so that whoever reads next reads again (as Svelte does). Effects, subscribed computeds and component stores all subscribe through the same `subscribe`, so the browser is listened to exactly while something is mounted or running that reads the value. An effect that runs again keeps the sources it still reads, so it does not stop and start them.
+
+**`createSubscriber`** is a `WatchedSignal` and a function that reads it. A component follows it through what it already follows: a getter, a function call recorded during render, a `$derived` or an `$effect`.
+
+**`MediaQuery` and the window values** are instances whose version, the one that render views and the server guard use, is a `WatchedSignal`: `reactiveInstance(instance, start)`. So they are state in the same way as the reactive built-ins, also inside `$state` and class fields. `current` reads the browser live each time; the subscription only says when to look again.
+
+**The window values** come from their own entry, `re-runes/reactivity/window`, as in Svelte. The transform treats an import from it as shared state, like an import from a rune file, so a component that only reads `innerWidth` is rewritten.
+
+**Hydration.** React asks `useSyncExternalStore` for the server snapshot on the server and while hydrating, and nowhere else. The scope's `getServerSnapshot` sets a flag that the next component render, the commit or the next microtask clears. While it is set, and on the server (no `document`), `current` gives the fallback (`false` or the one given to `MediaQuery`, `undefined` for the window values) and remembers that it did. When listening starts after hydration, it bumps the version once, so the component renders again with the real value. Without server rendering the real value is there from the first render.
+
+**Known limits:**
+
+- A `$derived` that reads a browser value, read in a handler while nothing listens to that value, keeps the result it had: nothing tells it that the browser changed.
 
 ## Build integration
 

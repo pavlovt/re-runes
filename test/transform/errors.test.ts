@@ -16,6 +16,14 @@ const cases: Case[] = [
   ['after a return', inComponent('if (!on) return null;\nlet a = $state(0);'), 'cannot come after a return', '$state(0)'],
   ['in a function inside a component', inComponent('const make = () => { let a = $state(0); };'), 'not in a function inside it', '$state(0)'],
   ['in a nested component', `${RUNES}export function make() {\n  return function Row() { let a = $state(0); };\n}`, 'declared at the top level', '$state(0)', 'a.rune.tsx'],
+  ['shared state in a nested component', `import { cart } from './cart.rune';
+export function make() {
+  return function Row() { return <b>{cart.n}</b>; };
+}`, 'Row reads cart, which is shared state', 'cart.n}', 'a.tsx'],
+  ['shared state in a component held by an object', `import { cart } from './cart.rune';
+export const views = { Row: () => <b>{cart.n}</b> };`, 'Row reads cart', 'cart.n}', 'a.tsx'],
+  ['module state in a component method', `${RUNES}const cart = $state({ n: 1 });
+export const views = { Row() { return <b>{cart.n}</b>; } };`, 'Row reads cart', 'cart.n}', 'a.rune.tsx'],
   ['in an async component', `${RUNES}export async function Page() { let a = $state(0); }`, 'async component', '$state(0)', 'a.rune.tsx'],
   ['in a block of a module', inModule('if (true) { let a = $state(0); }'), 'top level of the module', '$state(0)', 'a.rune.ts'],
 
@@ -27,6 +35,8 @@ const cases: Case[] = [
   ['in a function held by a field', inModule('class A { go = () => { const a = $derived(1); }; }'), 'inside a class', '$derived(1)', 'a.rune.ts'],
   ['a class outside a rune file', inModule('class A { done = $state(false); }'), 'rename store.ts to store.rune.ts', '$state(false)', 'store.ts'],
   ['a class inside a function', inModule('export function make() { class A { done = $state(false); } }'), 'top level of the module', '$state(false)', 'a.rune.ts'],
+  ['a reactive Map in a plain field', `import { ReactiveMap } from '@re-runes/react/reactivity';\n${RUNES}export class A { done = $state(false); byId = new ReactiveMap(); }`, 'byId = $state(new ReactiveMap(…))', 'new ReactiveMap()', 'a.rune.ts'],
+  ['a reactive Set in a private field', `import { ReactiveSet } from '@re-runes/react/reactivity';\n${RUNES}export class A { done = $state(false); #tags = new ReactiveSet(); }`, '#tags = $state(new ReactiveSet(…))', 'new ReactiveSet()', 'a.rune.ts'],
   ['a field of a class component', inModule('class A extends Component { done = $state(0); }'), 'class components cannot use runes', '$state(0)', 'a.rune.tsx'],
   ['a static field', inModule('class A { static done = $state(0); }'), 'a static field cannot hold a rune', '$state(0)', 'a.rune.ts'],
   ['a computed field name', inModule('class A { [key] = $state(0); }'), 'plain name', '$state(0)', 'a.rune.ts'],

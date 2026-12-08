@@ -32,8 +32,6 @@ export function Todos() {
 }
 ```
 
-**A plain function call never updates.** `{getTotal()}` stays at its first value. Expose a getter instead; see [Shared modules](shared-modules.md#what-a-component-can-read).
-
 **There is no `bind:`.** Give an input a `value` and an `onChange`:
 
 ```tsx file=bind.tsx
@@ -58,9 +56,10 @@ export function Name() {
 | `$effect.pre` | runs after the DOM has changed, before paint |
 | effects under `$effect.root` | run synchronously after each write |
 | `$effect.tracking()` | `false` while a component renders |
-| `$inspect.trace` | not supported yet |
+| `$inspect.trace` | the same, in development and in the browser; it logs the name and value of what changed |
 | `$inspect` | in a component, logs after the screen updates |
 | `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `@re-runes/react/reactivity`. In a component, wrap in `$state` |
+| `MediaQuery`, `createSubscriber`, `svelte/reactivity/window` | [the same names](reactivity.md#values-from-the-browser), from `@re-runes/react/reactivity` and `@re-runes/react/reactivity/window`. While hydrating they give the server's value |
 | `$state.snapshot` of a class instance | keeps its rune fields |
 | `$derived` field of a class | reads only its own instance |
 | stores | not needed |

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Browser } from '@/components/Browser';
 import { CartButton } from '@/components/CartButton';
 import { CartTotal } from '@/components/CartTotal';
 import { ClassTodos, Draft } from '@/components/ClassTodos';
@@ -39,6 +40,12 @@ const pages: Record<string, ReactNode> = {
       <Draft />
     </>
   ),
+  '/browser': (
+    <>
+      <h1>Browser</h1>
+      <Browser />
+    </>
+  ),
   '/query': (
     <>
       <h1>TanStack Query</h1>
@@ -50,7 +57,8 @@ const pages: Record<string, ReactNode> = {
 createRoot(document.getElementById('root')!).render(
   <>
     <nav>
-      <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a> <a href="/query">TanStack Query</a>
+      <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a> <a href="/query">TanStack Query</a>{' '}
+      <a href="/browser">Browser</a>
     </nav>
     <main>{pages[location.pathname]}</main>
   </>,

@@ -2,19 +2,13 @@
 
 What re-runes does not do, or does differently from what you might expect. Items marked **silent** give no error.
 
-## Not supported yet
-
-- `$inspect.trace`
-
 ## Components that do not update (silent)
 
-- A plain call that reads shared state: `{getTotal()}`, or a method such as `{counter.count()}`. Use getters.
+- A call inside a function given to a hook, such as `useMemo(() => getTotal(), [])`: the hook's deps decide, as in React.
 - State reached only through a `.tsx` or `.jsx` file, a package, `import()` or `require()`.
-- An array of state objects exported as is, or a getter nested more than one object deep.
-- State inside a built-in `Map` or `Set` (use the [reactive ones](reactivity.md)), a `$state.raw` value or an instance of a class without runes.
+- A `$state.raw` value or an instance of a class without runes, changed inside.
+- A built-in `Map` or `Set` changed inside (development warns once; use the [reactive ones](reactivity.md)).
 - A plain object held in a reactive `Map` or `Set` and changed inside.
-- A reactive `Map`, `Set` and the like in a plain field of a class: declare the field with `$state`.
-- A component that is not declared at the top level of its file and reads shared state.
 - A getter, or a `$derived` field going through a function, that reads state outside its instance.
 - An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes.
 - Plain fields of an instance.
@@ -22,10 +16,10 @@ What re-runes does not do, or does differently from what you might expect. Items
 ## Snapshots during render
 
 - Writing to a value taken during render throws, for example `todo.done = true` inside `todos.map(…)`.
-- `array.indexOf(value)` and `===` with a value from render can be wrong.
+- `===` with a value from render can be wrong. `indexOf`, `includes` and the keys of a reactive `Map` or `Set` find the item it stands for.
 - In development, `structuredClone` of a value read during render throws. Use `$state.snapshot`.
 - In a component, `$state(cart)` shares the object, while `$state(cart.items)` starts from a copy of what render saw.
-- A write during render is not blocked.
+- In development, a write to shared state during render throws. A component's own state can still be written then.
 - A render prop that a component without runes calls on its own can get live state instead of a snapshot (**silent**).
 - If a child without runes suspends or throws, state can stay frozen until the next microtask, so a write made in that moment throws.
 
@@ -33,7 +27,7 @@ What re-runes does not do, or does differently from what you might expect. Items
 
 - A component re-renders for state it declares even if it only reads it in handlers.
 - A change anywhere inside a shared object re-renders every component that uses it. `memo` children skip unchanged parts.
-- Without React Compiler, a `$derived` in a component is computed on every render.
+- A `$derived` in a component that uses a value declared below it is computed again on every render, unless it is assigned somewhere (then that is a compile error).
 
 ## Effects
 
@@ -51,6 +45,10 @@ What re-runes does not do, or does differently from what you might expect. Items
 ## Server
 
 - See [Server Components](server-components.md#module-state-is-shared-by-every-request) for the writes that are not caught.
+
+## Browser values
+
+- A `$derived` that reads a `MediaQuery` or a window value, read only in a handler while nothing shows or follows that value, can give an old result (**silent**).
 
 ## Build tools
 

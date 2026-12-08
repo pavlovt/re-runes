@@ -217,6 +217,22 @@ describe('together with state', () => {
     expect(Object.getPrototypeOf(copy.params)).toBe(URLSearchParams.prototype);
   });
 
+  test('a snapshot from render stands for its state as a key', () => {
+    const todos = proxy([{ text: 'a' }, { text: 'b' }]);
+    const selected = new ReactiveSet<{ text: string }>();
+    const notes = new ReactiveMap<{ text: string }, string>();
+    const shown = frozenSnapshot(todos)[0]!;
+    selected.add(shown);
+    notes.set(shown, 'note');
+    // The item changes, so render now shows another snapshot of it.
+    todos[0]!.text = 'A';
+    const now = frozenSnapshot(todos)[0]!;
+    expect(now).not.toBe(shown);
+    expect([selected.has(now), selected.has(todos[0]!), notes.get(now)]).toEqual([true, true, 'note']);
+    expect(selected.delete(shown)).toBe(true);
+    expect(selected.size).toBe(0);
+  });
+
   test('a map that holds itself can be copied', () => {
     const map = new ReactiveMap<string, unknown>();
     map.set('self', map);

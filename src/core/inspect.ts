@@ -1,10 +1,10 @@
 // `$inspect`: logs values, and logs them again when anything in them changes. A
 // debugging aid, so it does nothing in production or on the server.
 
-import { effect as run, untrack, type EffectFn } from './graph';
+import { Computed, currentObserver, effect as run, Source, untrack, type EffectFn } from './graph';
 import { SERVER } from './guard';
 import { effect, hasOwner } from './owner';
-import { isPlain, proxyVersion, snapshot } from './proxy';
+import { describeSource, isPlain, proxyVersion, snapshot } from './proxy';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -46,4 +46,38 @@ export function inspect(read: () => unknown[], inspector?: Inspector): void {
   // An owner stops it. With none, it logs for as long as the state lives.
   if (hasOwner()) effect(fn);
   else run(fn);
+}
+
+/** For each traced effect or derived: what its last run read, with the versions. */
+const lastRun = new WeakMap<object, Map<Source<unknown>, number>>();
+
+/**
+ * `$inspect.trace(label)`, the first statement of an effect's or a derived's
+ * function: logs why it runs, with the name and value of what changed.
+ */
+export function trace(label: string): void {
+  if (!DEV || SERVER) return;
+  const observer = currentObserver() as { deps: Map<Source<unknown>, number> } | null;
+  if (!observer) return;
+  const previous = lastRun.get(observer);
+  // The map this run fills, which the next run compares with.
+  lastRun.set(observer, observer.deps);
+  untrack(() => {
+    if (!previous) {
+      console.log(`${label}: first run`);
+      return;
+    }
+    const changed = [...previous].filter(([source, version]) => {
+      source.refresh();
+      return source.version !== version;
+    });
+    const what = changed.length === 1 ? 'this' : `these ${changed.length}`;
+    console.groupCollapsed(`${label}: ran again, because ${what} changed`);
+    for (const [source] of changed) {
+      const described = describeSource(source);
+      if (described) console.log(...described);
+      else console.log(source instanceof Computed ? '$derived' : '$state', snapshot(source.peek()));
+    }
+    console.groupEnd();
+  });
 }

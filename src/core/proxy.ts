@@ -2,7 +2,17 @@
 // instances, plus the two kinds of copies made from them: `snapshot` (for users)
 // and `frozenSnapshot` (for render).
 
-import { Signal, batch, computed, currentObserver, isTracking, signal, untrack } from './graph';
+import {
+  type Cleanup,
+  Signal,
+  WatchedSignal,
+  batch,
+  computed,
+  currentObserver,
+  isTracking,
+  signal,
+  untrack,
+} from './graph';
 import { checkWrite, created, inherit, isShared } from './guard';
 
 // Replaced by the bundler, as in React.
@@ -10,6 +20,18 @@ declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
 
 const META = Symbol('re-runes.meta');
+
+/** In development: what a source of a proxy or an instance stands for, for $inspect.trace. */
+const sourceNames = new WeakMap<object, () => [name: string, value: unknown]>();
+
+function nameSource(source: object, describe: () => [string, unknown]): void {
+  if (DEV) sourceNames.set(source, describe);
+}
+
+/** The name and current value of what a source stands for, if it is part of state. */
+export function describeSource(source: object): [name: string, value: unknown] | undefined {
+  return sourceNames.get(source)?.();
+}
 
 export const SNAPSHOT_ERROR =
   're-runes: this value is a read-only snapshot. State read during render is frozen so that React ' +
@@ -58,6 +80,8 @@ interface Meta {
   /** Our own copy of the object, with children proxied in place on first read.
    *  For a class instance, the instance itself. */
   target: object;
+  /** What state holds: the proxy, or the instance. */
+  self: object;
   props: Map<PropertyKey, Signal<number>>;
   keys: Signal<number>;
   /** Changes when this object or anything below it changes. */
@@ -74,10 +98,22 @@ function metaOf(value: unknown): Meta | undefined {
   return (value as { [META]?: Meta })[META];
 }
 
+/** The state each frozen snapshot was taken of. */
+const frozenFrom = new WeakMap<object, Meta>();
+
 /** The instance itself, for a view of it: state never holds views. */
 export function unview(value: unknown): unknown {
   const meta = metaOf(value);
   return meta?.fields ? meta.target : value;
+}
+
+/**
+ * The state itself, for a view or a snapshot of it from render, so that it can
+ * be found by identity. Anything else is returned as is.
+ */
+export function stateOf(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  return frozenFrom.get(value)?.self ?? unview(value);
 }
 
 export function isPlain(value: unknown): value is object {
@@ -139,10 +175,25 @@ function ownValue(target: object, key: PropertyKey): unknown {
   return Reflect.getOwnPropertyDescriptor(target, key)?.value;
 }
 
+const warned = new WeakSet<object>();
+
+/** In development, names a built-in Map or Set held in deep state, once. */
+function warnBuiltIn(value: unknown): void {
+  if (!DEV || !(value instanceof Map || value instanceof Set) || metaOf(value)) return;
+  if (warned.has(value)) return;
+  warned.add(value);
+  const kind = value instanceof Map ? 'Map' : 'Set';
+  console.warn(
+    `re-runes: a ${kind} in $state is not reactive, so changes inside it are not seen. Use ` +
+      `Reactive${kind} from '@re-runes/react/reactivity', or assign a new ${kind} to change it.`,
+  );
+}
+
 /** The value of a data property, proxying it on first use. */
 function child(meta: Meta, key: PropertyKey): unknown {
   const descriptor = Reflect.getOwnPropertyDescriptor(meta.target, key)!;
   const value = descriptor.value;
+  warnBuiltIn(value);
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
   const wrapped = createProxy(value);
   inherit(meta, metaOf(wrapped)!);
@@ -154,7 +205,10 @@ function child(meta: Meta, key: PropertyKey): unknown {
 function trackKey(meta: Meta, key: PropertyKey): void {
   if (!isTracking()) return;
   let s = meta.props.get(key);
-  if (!s) meta.props.set(key, (s = signal(0)));
+  if (!s) {
+    meta.props.set(key, (s = signal(0)));
+    nameSource(s, () => [String(key), snapshot(Reflect.get(meta.target, key))]);
+  }
   s.get();
 }
 
@@ -166,7 +220,7 @@ type Method = (this: unknown, ...args: unknown[]) => unknown;
 
 // Without these wrappers an effect that pushes would depend on `length` and
 // loop, and one splice would notify many times.
-const arrayMutators = new Map<unknown, Method>(
+const arrayMethods = new Map<unknown, Method>(
   (['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'] as const).map(
     (name) => {
       const method = Array.prototype[name] as unknown as Method;
@@ -180,6 +234,21 @@ const arrayMutators = new Map<unknown, Method>(
   ),
 );
 
+/** The state `value` is a view or snapshot of, as the array being searched holds it. */
+function searchable(value: unknown): unknown {
+  const state = stateOf(value);
+  return snapshotMode() ? frozenSnapshot(state) : state;
+}
+
+// A snapshot from render stands for its state, so `list.indexOf(todo)` in a
+// handler finds the item that render showed.
+for (const name of ['includes', 'indexOf', 'lastIndexOf'] as const) {
+  const method = Array.prototype[name] as unknown as Method;
+  arrayMethods.set(method, function (this: unknown, ...args: unknown[]) {
+    return method.call(this, searchable(args[0]), ...args.slice(1));
+  });
+}
+
 function handlers(meta: Meta): ProxyHandler<object> {
   return {
     get(target, key, receiver) {
@@ -189,7 +258,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
         // Inherited members are not state; a missing key may appear later.
         if (!(key in target)) trackKey(meta, key);
         const value = Reflect.get(target, key, receiver);
-        return (Array.isArray(target) && arrayMutators.get(value)) || value;
+        return (Array.isArray(target) && arrayMethods.get(value)) || value;
       }
       trackKey(meta, key);
       if (!('value' in descriptor)) return Reflect.get(target, key, receiver);
@@ -270,8 +339,10 @@ function handlers(meta: Meta): ProxyHandler<object> {
 }
 
 function createProxy(source: object): object {
+  const target = copy(source);
   const meta: Meta = {
-    target: copy(source),
+    target,
+    self: target,
     props: new Map(),
     keys: signal(0),
     version: signal(0),
@@ -279,13 +350,17 @@ function createProxy(source: object): object {
     frozen: null,
   };
   created(meta);
+  nameSource(meta.keys, () => ['keys', Reflect.ownKeys(meta.target)]);
+  nameSource(meta.version, () => ['anything inside', snapshot(meta.self)]);
   // Proxies that were already inside the source object.
   for (const key of Reflect.ownKeys(meta.target)) link(ownValue(meta.target, key), meta);
-  return new Proxy(meta.target, handlers(meta));
+  meta.self = new Proxy(meta.target, handlers(meta));
+  return meta.self;
 }
 
 /** Plain objects and arrays become deeply reactive; anything else is returned as is. */
 export function proxy<T>(value: T): T {
+  warnBuiltIn(value);
   if (!isPlain(value) || metaOf(value)) return value;
   return createProxy(value) as T;
 }
@@ -389,6 +464,7 @@ function freeze(meta: Meta, building: Map<Meta, object>): object {
   }
   Object.freeze(out);
   meta.frozen = { version, value: view };
+  frozenFrom.set(view, meta);
   return view;
 }
 
@@ -480,6 +556,7 @@ function instanceMeta(instance: object): Meta {
   }
   const meta: Meta = {
     target: instance,
+    self: instance,
     props: new Map(),
     keys: signal(0),
     version: signal(0),
@@ -496,8 +573,10 @@ function instanceMeta(instance: object): Meta {
  * Makes a reactive built-in state, in the way a class with rune fields is: one
  * version for every change, and a new view of it for render after each.
  */
-export function reactiveInstance(instance: object) {
+export function reactiveInstance(instance: object, start?: (update: () => void) => Cleanup | void) {
   const meta = instanceMeta(instance);
+  // A value from outside, followed only while something listens to the instance.
+  if (start) meta.version = new WatchedSignal(() => start(() => batch(() => invalidate(meta))));
   return {
     /** Makes what is running depend on every change. */
     watch: () => void meta.version.get(),
@@ -544,6 +623,7 @@ function addField<T>(instance: object, name: string, value: T, deep: boolean): S
   const meta = instanceMeta(instance);
   const source = new FieldSignal(meta, value, deep);
   if (!name.startsWith('#')) meta.fields!.set(name, source);
+  nameSource(source, () => [name, snapshot(source.peek())]);
   return source;
 }
 

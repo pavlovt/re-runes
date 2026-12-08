@@ -3,7 +3,7 @@
 // change to it, and effects and deriveds of the parts that they read.
 
 import { batch, isTracking, signal, type Signal } from './core/graph';
-import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, unview } from './core/proxy';
+import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './core/proxy';
 
 /** What code sees of a value that is held: a snapshot of state, during render. */
 const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);
@@ -79,7 +79,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     super();
     for (const [key, value] of entries ?? []) {
       const held = unview(value) as V;
-      super.set(unview(key) as K, held);
+      super.set(stateOf(key) as K, held);
       this.#state.hold(held);
     }
   }
@@ -90,19 +90,19 @@ export class ReactiveMap<K, V> extends Map<K, V> {
   }
 
   override has(key: K): boolean {
-    const held = unview(key) as K;
+    const held = stateOf(key) as K;
     this.#keys.track(held);
     return super.has(held);
   }
 
   override get(key: K): V | undefined {
-    const held = unview(key) as K;
+    const held = stateOf(key) as K;
     this.#keys.track(held);
     return shown(super.get(held));
   }
 
   override set(key: K, value: V): this {
-    const k = unview(key) as K;
+    const k = stateOf(key) as K;
     const next = unview(value) as V;
     const had = super.has(k);
     const previous = super.get(k);
@@ -120,7 +120,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
   }
 
   override delete(key: K): boolean {
-    const held = unview(key) as K;
+    const held = stateOf(key) as K;
     if (!super.has(held)) return false;
     this.#state.check();
     batch(() => {
@@ -213,7 +213,7 @@ export class ReactiveSet<T> extends Set<T> {
   constructor(values?: Iterable<T> | null) {
     super();
     for (const value of values ?? []) {
-      const held = unview(value) as T;
+      const held = stateOf(value) as T;
       super.add(held);
       this.#state.hold(held);
     }
@@ -225,13 +225,13 @@ export class ReactiveSet<T> extends Set<T> {
   }
 
   override has(value: T): boolean {
-    const held = unview(value) as T;
+    const held = stateOf(value) as T;
     this.#keys.track(held);
     return super.has(held);
   }
 
   override add(value: T): this {
-    const held = unview(value) as T;
+    const held = stateOf(value) as T;
     if (super.has(held)) return this;
     this.#state.check();
     batch(() => {
@@ -245,7 +245,7 @@ export class ReactiveSet<T> extends Set<T> {
   }
 
   override delete(value: T): boolean {
-    const held = unview(value) as T;
+    const held = stateOf(value) as T;
     if (!super.has(held)) return false;
     this.#state.check();
     batch(() => {
@@ -529,3 +529,5 @@ export class ReactiveURL extends URL {
     return this.toString();
   }
 }
+
+export { createSubscriber, MediaQuery } from './subscriber';

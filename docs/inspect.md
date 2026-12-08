@@ -47,6 +47,21 @@ To find the code that changes a value, put `$inspect(...).with(console.trace)` *
 
 A component that inspects state which it does not show renders once more when that state changes, as it would for an `$effect`.
 
-## Not supported yet
+## `$inspect.trace`
 
-`$inspect.trace` is a compile error.
+As the first statement of a function given to `$effect`, `$effect.pre` or `$derived.by`, `$inspect.trace()` logs why that function runs: "first run", then, in a collapsed group, the name and the current value of each piece of state that changed since the last run.
+
+```tsx file=trace.tsx
+import { $effect, $inspect, $state } from '@re-runes/react';
+
+export function Search() {
+  let query = $state('');
+  $effect(() => {
+    $inspect.trace('search');
+    document.title = query;
+  });
+  return <input value={query} onChange={(e) => (query = e.target.value)} />;
+}
+```
+
+It takes an optional label; without one, it is labelled with the rune or the function's name and its line. Elsewhere in a function it is a compile error. Like `$inspect`, it does nothing in production or on the server.

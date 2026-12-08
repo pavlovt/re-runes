@@ -7,6 +7,7 @@ export default defineConfig({
     'src/internal.ts',
     'src/internal.server.ts',
     'src/reactivity.ts',
+    'src/window.ts',
     'src/query.ts',
     'src/next.ts',
     'src/next-loader.ts',

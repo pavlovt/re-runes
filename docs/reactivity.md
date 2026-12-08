@@ -1,4 +1,4 @@
-# Reactive `Map`, `Set`, `Date` and `URL`
+# Reactive `Map`, `Set`, `Date`, `URL` and browser values
 
 `$state` makes plain objects and arrays deeply reactive, but not built-in classes: changing a `Map` held in `$state` shows nothing. `@re-runes/react/reactivity` has versions that do, as `svelte/reactivity` does:
 
@@ -63,7 +63,7 @@ export function Basket() {
 
 ## In state and in classes
 
-They can be held in `$state` objects and arrays. In a class, declare the field with `$state`; a plain field would go unnoticed.
+They can be held in `$state` objects and arrays. In a class with rune fields, declare the field with `$state`: a plain one is a compile error, because it would go unnoticed. A built-in `Map` or `Set` in `$state` gets a warning in development.
 
 ```ts file=library.rune.ts
 import { $state } from '@re-runes/react';
@@ -87,3 +87,62 @@ export class Library {
 ## Keys that are objects
 
 Prefer ids as keys. While rendering, you see snapshots of state objects, not the objects themselves, so `selected.has(todo)` can be `false` for a plain `$state` object that is in the set. Instances of classes with runes work as keys.
+
+## Values from the browser
+
+`MediaQuery` from `@re-runes/react/reactivity`, and the values in `@re-runes/react/reactivity/window`, follow the browser, as in Svelte. Read `.current`: a component that shows it renders again when it changes.
+
+```tsx file=layout.tsx
+import { innerWidth, online } from '@re-runes/react/reactivity/window';
+import { wide } from './media.rune';
+
+export function Layout() {
+  return (
+    <p>
+      {wide.current ? 'two columns' : 'one column'}, {innerWidth.current ?? '?'} pixels wide
+      {online.current === false && ', offline'}
+    </p>
+  );
+}
+```
+
+```ts file=media.rune.ts
+import { MediaQuery } from '@re-runes/react/reactivity';
+
+export const wide = new MediaQuery('(min-width: 600px)');
+```
+
+- `new MediaQuery(query, fallback)` gives `window.matchMedia(query).matches`. Write the whole query, parentheses included. In a component, wrap it in `$state`, like the classes above.
+- The window values are `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `scrollX`, `scrollY`, `screenLeft`, `screenTop`, `devicePixelRatio` and `online`.
+- They listen to the browser only while something shows or follows them: a component, an `$effect` or a `$derived` that is in use.
+- **On the server, and while the page hydrates,** a `MediaQuery` is its `fallback` (`false` if not given) and the window values are `undefined`, so that the HTML matches. The real value follows right after hydration. Without server rendering, it is there from the first render.
+
+## Your own sources: `createSubscriber`
+
+`createSubscriber(start)` lets runes follow anything that tells you when it changes: an event, a WebSocket, another library's store. It returns a function to call where the value is read. `start` runs when the first reader starts listening and gets an `update` function to call on each change. What `start` returns runs after the last reader stops.
+
+```ts file=visibility.rune.ts
+import { createSubscriber } from '@re-runes/react/reactivity';
+
+const subscribe = createSubscriber((update) => {
+  document.addEventListener('visibilitychange', update);
+  return () => document.removeEventListener('visibilitychange', update);
+});
+
+export const page = {
+  get visible() {
+    subscribe();
+    return document.visibilityState === 'visible';
+  },
+};
+```
+
+```tsx file=clock.tsx
+import { page } from './visibility.rune';
+
+export function Status() {
+  return <p>{page.visible ? 'watching' : 'away'}</p>;
+}
+```
+
+Call `subscribe` where a component can follow it: a getter or a function exported from a rune file, as in [What a component can read](shared-modules.md#what-a-component-can-read), or inside a `$derived` or an `$effect`.

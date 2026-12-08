@@ -14,8 +14,17 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Computed, Signal, Source, computed, enqueue, type Subscriber } from '../core/graph';
-import { inComponent } from '../core/guard';
+import {
+  Computed,
+  Signal,
+  Source,
+  computed,
+  currentObserver,
+  enqueue,
+  type Subscriber,
+} from '../core/graph';
+import { inComponent, setWriteRenderCheck } from '../core/guard';
+import { setHydrating } from '../core/hydration';
 import {
   frozenSnapshot,
   Lazy,
@@ -36,6 +45,8 @@ import { useInputs, useStarted } from './effects';
 export interface RuneScope {
   /** What this render depends on, with the versions it saw. */
   readonly seen: Map<Source<unknown>, number>;
+  /** The component's store, kept between renders. Not on the server. */
+  readonly store?: ScopeStore;
 }
 
 export interface StateRune<T> {
@@ -54,19 +65,24 @@ let microtaskQueued = false;
 
 function beginRender(): void {
   rendering = true;
+  // Until useSyncExternalStore asks for the server snapshot.
+  setHydrating(false);
   if (microtaskQueued) return;
   microtaskQueued = true;
   queueMicrotask(() => {
     microtaskQueued = false;
     rendering = false;
+    setHydrating(false);
   });
 }
 
 function endRender(): void {
   rendering = false;
+  setHydrating(false);
 }
 
 setRenderCheck(() => rendering);
+setWriteRenderCheck(() => rendering);
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -103,9 +119,32 @@ function outdated(seen: Map<Source<unknown>, number>): boolean {
   return changed;
 }
 
+/**
+ * What the calls of one function read while a component rendered. React
+ * Compiler caches a call on the identity of what is called, so `wrapped` is
+ * replaced when any of it changes.
+ */
+interface Calls {
+  read: Map<Source<unknown>, number>;
+  /** The function as it records what it reads. */
+  wrapped: object | null;
+  handle: Handle<unknown> | null;
+}
+
+/** What a component got for an object with methods. */
+interface Shown {
+  handle: Handle<unknown>;
+  /** What it was made from: the getters' version, then each method as given. */
+  made: unknown[];
+}
+
 /** One per component (and per custom hook): what useSyncExternalStore reads. */
 class ScopeStore implements Subscriber {
   queued = false;
+  /** Keyed by the function called. */
+  readonly calls = new Map<object, Calls>();
+  /** Keyed by the object whose methods are called. */
+  readonly shown = new Map<object, Shown>();
   /** The render in progress. */
   pending: Map<Source<unknown>, number> | null = null;
   private committed = new Map<Source<unknown>, number>();
@@ -145,6 +184,12 @@ class ScopeStore implements Subscriber {
     return this.version;
   };
 
+  // React asks for this on the server and while hydrating, and nowhere else.
+  getServerSnapshot = (): number => {
+    setHydrating(true);
+    return this.getSnapshot();
+  };
+
   commit(seen: Map<Source<unknown>, number>): void {
     if (this.listener) {
       for (const source of this.committed.keys()) {
@@ -165,8 +210,8 @@ class ScopeStore implements Subscriber {
 export function useRuneScope(): RuneScope {
   beginRender();
   const [store] = useState(() => new ScopeStore());
-  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const scope: RuneScope = { seen: new Map() };
+  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
+  const scope: RuneScope = { seen: new Map(), store };
   store.pending = scope.seen;
   useInsertionEffect(endRender);
   useLayoutEffect(() => store.commit(scope.seen));
@@ -270,8 +315,17 @@ export function useRawRune<T>(scope: RuneScope, initial: T): StateRune<T> {
   return useSignal(scope, source);
 }
 
-export function useDerivedRune<T>(scope: RuneScope, fn: () => T): DerivedRune<T> {
-  const derived = useMemo<Derived<T>>(() => ({ render: renderView(fn), live: computed(fn) }), [fn]);
+/**
+ * A `$derived` in a component. `inputs` are the values `fn` uses that are not
+ * state: while they stay the same it is one computed, also without React
+ * Compiler. Without them, `fn` changing makes a new one.
+ */
+export function useDerivedRune<T>(scope: RuneScope, fn: () => T, inputs?: unknown[]): DerivedRune<T> {
+  const deps = useInputs(inputs ?? [fn]);
+  const derived = useMemo<Derived<T>>(() => {
+    const live = computed(fn);
+    return { render: renderView(() => live.get()), live };
+  }, deps);
   return useDerived(scope, derived);
 }
 
@@ -310,7 +364,12 @@ export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unk
     }
     return useDerived(scope, derived);
   }
-  if (!isProxy(value) && readsState(value)) {
+  if (isPlainArray(value) && holdsState(value)) {
+    const view = viewOf(value);
+    const version = register(scope, view);
+    return handleFor(view, version, -1, () => new ArrayHandle(value, view));
+  }
+  if (readsState(value) || hasMethods(value)) {
     const standIn = useStandIn(scope, value);
     if (standIn) return standIn;
   }
@@ -332,27 +391,154 @@ export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unk
 
 const primitives = new Map<unknown, Handle<unknown>>();
 
+/**
+ * `fn` as this component calls it: it records what it reads when called while
+ * the component renders, and is replaced when that changes. Other calls, in
+ * handlers or inside a derived or an effect, go straight through.
+ */
+function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object } {
+  const store = scope.store!;
+  let calls = store.calls.get(fn);
+  if (!calls) store.calls.set(fn, (calls = { read: new Map(), wrapped: null, handle: null }));
+  if (outdated(calls.read)) {
+    calls.read = new Map();
+    calls.wrapped = null;
+    calls.handle = null;
+  }
+  // A call that React Compiler skips this time still depends on what it read.
+  for (const source of calls.read.keys()) register(scope, source);
+  const record = calls;
+  calls.wrapped ??= new Proxy(fn, {
+    apply(target, self, args) {
+      const call = () => Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
+      if (!snapshotMode() || currentObserver()) return call();
+      const probe = computed(() => withSnapshots(() => frozenView(call())));
+      try {
+        return probe.get();
+      } finally {
+        for (const [source, version] of probe.deps) {
+          record.read.set(source, version);
+          store.pending?.set(source, version);
+        }
+      }
+    },
+  });
+  return { calls, wrapped: calls.wrapped };
+}
+
+/**
+ * For a module function that a component calls. React Compiler would keep its
+ * first result for good, so the component gets one that records what it reads
+ * and is replaced when that changes.
+ */
+export function useModuleFunction(scope: RuneScope, value: unknown): DerivedRune<unknown> {
+  if (typeof value !== 'function' || !scope.store) return useModuleRune(scope, value);
+  const { calls, wrapped } = tracked(scope, value);
+  calls.handle ??= new Handle<unknown>(null, wrapped);
+  return calls.handle;
+}
+
+/** Whether a property is a method, rather than a component or a hook. */
+const isMethod = (key: string, value: unknown) =>
+  typeof value === 'function' && !/^[A-Z]/.test(key) && !/^use[A-Z0-9]/.test(key);
+
+function hasMethods(value: unknown): value is Fields {
+  if (!isPlainHolder(value)) return false;
+  return Object.entries(Object.getOwnPropertyDescriptors(value)).some(
+    ([key, descriptor]) => 'value' in descriptor && isMethod(key, descriptor.value),
+  );
+}
+
 type Fields = Record<PropertyKey, unknown>;
+
+/** A plain object that is not state, a React element or a React type. */
+function isPlainHolder(value: unknown): value is Fields {
+  if (typeof value !== 'object' || value === null || '$$typeof' in value || isProxy(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
 
 /** A plain object, other than a React element or type, with getters or state in it. */
 function readsState(value: unknown): value is Fields {
-  if (typeof value !== 'object' || value === null || '$$typeof' in value) return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  return Object.values(Object.getOwnPropertyDescriptors(value)).some(
-    (descriptor) => descriptor.get !== undefined || isProxy(descriptor.value),
+  return isPlainHolder(value) && holdsState(value);
+}
+
+/** A plain array that is not state. */
+const isPlainArray = (value: unknown): value is unknown[] => Array.isArray(value) && !isProxy(value);
+
+// Plain objects are not watched for changes, so what they hold is looked at once.
+const holding = new WeakMap<object, boolean>();
+
+/** Whether a plain object or array has getters or state in it, at any depth. */
+function holdsState(value: object, seen = new Set<object>()): boolean {
+  const known = holding.get(value);
+  if (known !== undefined) return known;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  const holds = Object.values(Object.getOwnPropertyDescriptors(value)).some(
+    (descriptor) =>
+      descriptor.get !== undefined ||
+      isProxy(descriptor.value) ||
+      ((isPlainHolder(descriptor.value) || isPlainArray(descriptor.value)) &&
+        holdsState(descriptor.value, seen)),
   );
+  holding.set(value, holds);
+  return holds;
+}
+
+/**
+ * A copy of `value` with the getters of it, and of the plain objects and arrays
+ * in it, read: what render sees of it once frozen.
+ */
+function expand(value: unknown, done = new Map<object, unknown>()): unknown {
+  if (!(isPlainHolder(value) || isPlainArray(value)) || !holdsState(value)) return value;
+  if (done.has(value)) return done.get(value);
+  const out: Fields = Array.isArray(value) ? ([] as unknown as Fields) : {};
+  done.set(value, out);
+  for (const key of Object.keys(value)) out[key] = expand((value as Fields)[key], done);
+  return out;
 }
 
 const views = new WeakMap<object, Computed<Fields>>();
 
-/** The same properties as `live`: frozen values in render, live ones outside. */
-function standIn(live: Fields, view: Computed<Fields>): Fields {
+/** What render reads of a plain object or array that holds state. */
+function viewOf(live: object): Computed<Fields> {
+  let view = views.get(live);
+  if (!view) views.set(live, (view = renderView(() => expand(live) as Fields)));
+  return view;
+}
+
+/** A plain array that holds state: frozen in render, itself outside. */
+class ArrayHandle implements DerivedRune<unknown> {
+  constructor(
+    private readonly live: unknown[],
+    private readonly view: Computed<Fields>,
+  ) {}
+
+  get(): unknown {
+    return snapshotMode() ? this.view.get() : this.live;
+  }
+}
+
+/**
+ * The same properties as `live`: frozen values in render, live ones outside.
+ * With `wrap`, methods record what they read when called in render.
+ */
+function standIn(
+  live: Fields,
+  view: Computed<Fields> | null,
+  wrap: ((fn: object) => object) | null,
+): Fields {
   const out: Fields = {};
   for (const key of Object.keys(live)) {
     Object.defineProperty(out, key, {
       enumerable: true,
-      get: () => (snapshotMode() ? view.get()[key] : live[key]),
+      get: () => {
+        const value = snapshotMode() && view ? view.get()[key] : live[key];
+        return wrap && isMethod(key, value) ? wrap(value as object) : value;
+      },
       set: (next) => {
         live[key] = next;
       },
@@ -367,13 +553,32 @@ function standIn(live: Fields, view: Computed<Fields>): Fields {
  * Returns null if nothing in `live` reads state.
  */
 function useStandIn(scope: RuneScope, live: Fields): DerivedRune<Fields> | null {
-  let view = views.get(live);
-  if (!view) views.set(live, (view = renderView(() => ({ ...live }))));
+  const view = viewOf(live);
   view.refresh();
-  if (view.deps.size === 0) return null;
-  const known = view;
-  const version = register(scope, known);
-  return handleFor(known, version, -1, () => new Handle<Fields>(null, standIn(live, known)));
+  const getters = view.deps.size > 0 ? view : null;
+  const store = scope.store;
+  if (store && hasMethods(live)) {
+    // Each component records what the methods read, so each has its own. The
+    // object is replaced when a getter's value or a method's identity changes.
+    const made: unknown[] = [getters ? register(scope, getters) : -1];
+    for (const [key, value] of Object.entries(live)) {
+      if (isMethod(key, value)) made.push(tracked(scope, value as object).wrapped);
+    }
+    const known = store.shown.get(live);
+    if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
+      return known.handle as Handle<Fields>;
+    }
+    // In render the stand-in gives the methods as this component calls them.
+    const handle = new Handle<unknown>(
+      null,
+      standIn(live, getters, (fn) => store.calls.get(fn)?.wrapped ?? fn),
+    );
+    store.shown.set(live, { handle, made });
+    return handle as Handle<Fields>;
+  }
+  if (!getters) return null;
+  const version = register(scope, getters);
+  return handleFor(getters, version, -1, () => new Handle<Fields>(null, standIn(live, getters, null)));
 }
 
 /** Runs `fn` as ordinary code although a component is rendering. */
@@ -411,7 +616,7 @@ function useShown<T>(scope: RuneScope, live: T): T {
     if (isInstance(live)) return frozenSnapshot(live);
     return handleFor(deep, version, -1, () => new Proxy(live as object, {})) as T;
   }
-  if (readsState(live)) {
+  if (readsState(live) || hasMethods(live)) {
     const handle = useStandIn(scope, live);
     if (handle) return handle.get() as T;
   }

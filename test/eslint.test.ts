@@ -85,20 +85,11 @@ describe('no-factory-in-render', () => {
 });
 
 describe('no-shared-call-in-render', () => {
-  test.each([
-    ['in the markup', component('return <p>{getTotal()}</p>;')],
-    ['in the body', component('const n = getTotal();')],
-    ['in a map', component('return [1].map(() => getTotal());')],
-  ])('reports a call %s', (_, code) => {
-    expect(complaints(code)).toEqual(['no-shared-call-in-render']);
-  });
-
-  test.each([
-    ['in a $derived', component('const n = $derived(getTotal());\nconst m = $derived.by(() => getTotal());')],
-    ['in a handler', component('return <b onClick={() => getTotal()} />;')],
-    ['of a hook', component('const c = useCart();')],
-    ['from a plain file', component('return <p>{format(total.value)}</p>;')],
-  ])('allows one %s', (_, code) => {
+  test('is deprecated, reports nothing and is not recommended', () => {
+    const code = component('return <p>{getTotal()}</p>;');
     expect(complaints(code)).toEqual([]);
+    const rule = reRunes.rules!['no-shared-call-in-render'] as { meta: { deprecated: boolean } };
+    expect(rule.meta.deprecated).toBe(true);
+    expect(Object.keys(reRunes.configs.recommended.rules!)).not.toContain('re-runes/no-shared-call-in-render');
   });
 });

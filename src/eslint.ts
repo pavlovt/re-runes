@@ -276,35 +276,18 @@ const noFactoryInRender: Rule.RuleModule = {
   },
 };
 
+// Components now hear of what such calls read. The rule stays, reporting nothing,
+// so that configs that name it keep working.
 const noSharedCallInRender: Rule.RuleModule = {
   meta: {
     type: 'problem',
+    deprecated: true,
     docs: {
-      description: 'Disallow calls into a rune file whose result a component would not keep up to date',
-    },
-    messages: {
-      unheard:
-        'A component does not hear of the state that `{{name}}()` reads, so what it shows can go ' +
-        'stale. Read the state here, export it as a getter or $derived, or wrap the call in ' +
-        '`$derived(…)`.',
+      description: 'Deprecated: components now update with what the calls they make read',
     },
     schema: [],
   },
-  create(context) {
-    return {
-      CallExpression: (node: Node) => {
-        const callee = bare(node.callee);
-        if (callee.type !== 'Identifier') return;
-        // Hooks subscribe, and factories are the other rule's.
-        if (COMPONENT_OR_HOOK.test(callee.name) || FACTORY_NAME.test(callee.name)) return;
-        const from = importedFrom(findVariable(context, callee, callee.name));
-        if (from === null || !RUNE_SOURCE.test(from)) return;
-        // A $derived follows what its calls read.
-        if (!inRender(node, false) || inCallOf(node, /^(\$derived|\$state(\.raw)?)$/)) return;
-        context.report({ node, messageId: 'unheard', data: { name: callee.name } });
-      },
-    };
-  },
+  create: () => ({}),
 };
 
 const rules = {
@@ -317,9 +300,7 @@ const recommended: Linter.Config = {
   name: 're-runes/recommended',
   rules: {
     're-runes/no-factory-in-render': 'error',
-    // These two can be wrong: about a function that reads no state, and about a
-    // class instance, which may be written to.
-    're-runes/no-shared-call-in-render': 'warn',
+    // It can be wrong about a class instance, which may be written to.
     're-runes/no-snapshot-mutation': 'warn',
   },
 };

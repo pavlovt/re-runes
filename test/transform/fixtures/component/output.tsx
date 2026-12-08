@@ -20,8 +20,8 @@ function Todos$<T extends Todo>({
   const missing = useStateRune<Todo | undefined>($$scope, undefined);
   const todos = useStateRune($$scope, initial);
   const page = useRawRune($$scope, 1 as number);
-  const open = useDerivedRune($$scope, () => todos.get().filter(todo => !todo.done));
-  const summary = useDerivedRune<string>($$scope, () => `${open.get().length}/${todos.get().length}`);
+  const open = useDerivedRune($$scope, () => todos.get().filter(todo => !todo.done), []);
+  const summary = useDerivedRune<string>($$scope, () => `${open.get().length}/${todos.get().length}`, []);
   function add() {
     todos.get().push({
       title: draft.get(),

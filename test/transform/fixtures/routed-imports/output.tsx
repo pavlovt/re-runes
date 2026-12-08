@@ -1,6 +1,6 @@
 'use client';
 
-import { useRuneScope, useModuleRune, withRunes as $$withRunes } from "@re-runes/react/internal";
+import { useRuneScope, useModuleFunction, useModuleRune, withRunes as $$withRunes } from "@re-runes/react/internal";
 import * as React from 'react';
 import { createContext, useContext, useState } from 'react';
 import * as hooks from './hooks';
@@ -27,7 +27,9 @@ function CartButton$({
   size?: string;
 }) {
   const $$scope = useRuneScope();
+  const _add = useModuleFunction($$scope, add);
   const _cart = useModuleRune($$scope, cart);
+  const _total = useModuleFunction($$scope, total);
   const _styles = useModuleRune($$scope, styles);
   const _Theme = useModuleRune($$scope, Theme);
   const theme = useContext(_Theme.get());
@@ -36,11 +38,11 @@ function CartButton$({
   hooks.useTracking('cart');
   return <button className={_styles.get().button} data-theme={theme} data-open={open} ref={ref} onClick={() => {
     _cart.get().items.push(item);
-    add(item);
+    _add.get()(item);
     countClick();
   }}>
       <Icon name="cart" />
-      {LABEL} {size} {format(_cart.get().items.length)} {total()} {clicks} {new Date(_cart.get().updated).getTime()}
+      {LABEL} {size} {format(_cart.get().items.length)} {_total.get()()} {clicks} {new Date(_cart.get().updated).getTime()}
     </button>;
 }
 export function Untouched({

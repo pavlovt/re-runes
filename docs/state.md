@@ -83,7 +83,7 @@ export function Cart() {
 
 In handlers and effects, write through the state variable (`cart.items.push(…)`), by index or key for a part of a list (`todos[index]!.done = true`), or use a [class](#classes), whose instances stay writable.
 
-For the same reason `todos.indexOf(todo)` can be `-1` when `todo` came from render: compare an id instead.
+For the same reason `todo === other` can be false when `todo` came from render: compare an id instead. `todos.indexOf(todo)`, `todos.includes(todo)` and the keys of a reactive `Map` or `Set` know what a value from render stands for, and find it.
 
 ## `$state.raw`
 

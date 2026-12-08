@@ -57,9 +57,14 @@ describe('the transform', () => {
     expect(out).toContain('d.set(1)');
   });
 
-  test('leaves one that is not assigned as it was', () => {
+  test('gives one that is not assigned what it uses, so that it is kept between renders', () => {
     const out = compile('export function C({ a }) { const d = $derived(a); return d; }');
-    expect(out).toContain('useDerivedRune($$scope, () => a);');
+    expect(out).toContain('useDerivedRune($$scope, () => a, [a]);');
+  });
+
+  test('leaves one that is not assigned and uses a later value without inputs', () => {
+    const code = 'export function C() { const d = $derived(a); const a = f(); return <p>{d}</p>; }';
+    expect(compile(code)).toContain('useDerivedRune($$scope, () => a);');
   });
 
   test('has one declared above what it uses moved', () => {

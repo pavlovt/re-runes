@@ -141,6 +141,23 @@ describe('proxy', () => {
   });
 });
 
+describe('built-in collections', () => {
+  test('a Map or Set in state is named once in a warning, a reactive one is not', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { ReactiveMap } = await import('../src/reactivity');
+    const tags = new Set(['a']);
+    const p = proxy({ byId: new Map(), tags, live: new ReactiveMap() });
+    void [p.byId, p.tags, p.tags, p.live];
+    state(tags);
+    expect(warn.mock.calls.map(([message]) => String(message).match(/a (Map|Set)/)?.[1])).toEqual([
+      'Map',
+      'Set',
+    ]);
+    expect(String(warn.mock.calls[0]![0])).toContain('ReactiveMap');
+    warn.mockRestore();
+  });
+});
+
 describe('state and raw', () => {
   test('state proxies assigned values', () => {
     const s = state({ n: 1 });
@@ -317,6 +334,22 @@ describe('snapshot mode', () => {
     const copy = proxy(snap);
     copy.a.n = 5;
     expect([copy.a.n, snap.a.n, p.a.n]).toEqual([5, 1, 1]);
+  });
+
+  test('indexOf, lastIndexOf and includes find an item by its snapshot from render', () => {
+    const p = proxy({ list: [{ n: 1 }, { n: 2 }, { n: 1 }] });
+    setRenderCheck(() => true);
+    const [first, second] = p.list;
+    setRenderCheck(() => false);
+    expect(p.list.indexOf(second!)).toBe(1);
+    expect(p.list.lastIndexOf(first!)).toBe(0);
+    expect(p.list.includes(first!)).toBe(true);
+    // An older snapshot of the item still finds it.
+    p.list[1]!.n = 5;
+    expect(p.list.indexOf(second!)).toBe(1);
+    // A plain object with the same contents is another object.
+    expect(p.list.indexOf({ n: 1 })).toBe(-1);
+    expect(p.list.indexOf(p.list[2]!)).toBe(2);
   });
 
   test('proxyVersion changes with anything below', () => {

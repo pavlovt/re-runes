@@ -83,6 +83,34 @@ export class Signal<T> extends Source<T> {
   }
 }
 
+/**
+ * A version that runs `start` while anything listens to it, for a value from
+ * outside the graph, such as the browser's. `start` returns how to stop.
+ */
+export class WatchedSignal extends Signal<number> {
+  private stop: Cleanup | void = undefined;
+
+  constructor(private readonly start: () => Cleanup | void) {
+    super(0);
+  }
+
+  bump(): void {
+    this.set(this.peek() + 1);
+  }
+
+  protected override watched(): void {
+    this.stop = untrack(this.start);
+  }
+
+  protected override unwatched(): void {
+    const stop = this.stop;
+    this.stop = undefined;
+    if (stop) untrack(stop);
+    // Nobody heard of changes meanwhile, so whoever reads next must read again.
+    this.bump();
+  }
+}
+
 function depsChanged(observer: Observer): boolean {
   // In read order, stopping at the first change, so that a dependency that is
   // no longer reachable is not recomputed.

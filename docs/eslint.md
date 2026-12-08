@@ -54,25 +54,9 @@ export function Counter() {
 
 It looks at `new` of anything imported from a rune file, `@re-runes/react/reactivity` or `@re-runes/react/query`, and at calls of imported functions named `create…` or `make…`.
 
-### `re-runes/no-shared-call-in-render` (warning)
+### `re-runes/no-shared-call-in-render` (deprecated)
 
-A component does not hear of the state that a plain function reads, so what it shows goes stale, with no error.
-
-```tsx file=total.tsx
-import { $derived } from '@re-runes/react';
-import { getTotal } from './shop.rune';
-
-export function Total() {
-  const total = $derived(getTotal()); // fine
-  return (
-    <p>
-      {total} and {getTotal() /* reported */}
-    </p>
-  );
-}
-```
-
-It can be wrong about a function that reads no state. Move such a function to a file that is not a rune file.
+Components now update with what the functions they call read, so this rule reports nothing and is no longer in `recommended`. It stays so that configs that name it keep working.
 
 ### `re-runes/no-snapshot-mutation` (warning)
 

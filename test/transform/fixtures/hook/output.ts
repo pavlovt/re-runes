@@ -9,7 +9,7 @@ export const useCounter = UseCounter$;
 function useCounter$(step: number) {
   const $$scope = useRuneScope();
   const count = useStateRune($$scope, 0);
-  const double = useDerivedRune($$scope, () => count.get() * 2);
+  const double = useDerivedRune($$scope, () => count.get() * 2, []);
   useEffect(() => {
     count.set(0);
   }, [step]);

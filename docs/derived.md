@@ -87,7 +87,7 @@ export function Doubler() {
 
 If the new result is the same as the old one (`Object.is`), nothing that depends on it runs again. An effect that reads `even = $derived(count % 2 === 0)` does not run when `count` goes from 2 to 4.
 
-In a component without React Compiler, a `$derived` is computed again on every render of that component.
+In a component, a render for another reason does not compute it again, with or without React Compiler. One that uses a value declared below it is the exception: it is computed on every render.
 
 ## Destructuring
 
@@ -131,7 +131,7 @@ export function Total() {
 }
 ```
 
-A getter inside an exported `$state` object works too. A plain function does not: `{getTotal()}` shows the first value for good. See [Shared modules](shared-modules.md#what-a-component-can-read).
+A getter inside an exported `$state` object works too, and so does a plain function: `{getTotal()}` updates. See [Shared modules](shared-modules.md#what-a-component-can-read).
 
 ## Overriding a derived value
 

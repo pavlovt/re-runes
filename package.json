@@ -82,6 +82,16 @@
         "default": "./dist/reactivity.cjs"
       }
     },
+    "./reactivity/window": {
+      "import": {
+        "types": "./dist/window.d.ts",
+        "default": "./dist/window.js"
+      },
+      "require": {
+        "types": "./dist/window.d.cts",
+        "default": "./dist/window.cjs"
+      }
+    },
     "./query": {
       "import": {
         "types": "./dist/query.d.ts",

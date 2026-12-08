@@ -192,6 +192,98 @@ In rough priority order:
 5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value). **Done (2026-12-08):** variables declared with `let`, and class fields. In a component, a change of a prop that the derived uses resets it too.
 6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render). **Done (2026-12-08):** `re-runes/eslint` with `no-factory-in-render`, `no-shared-call-in-render` and `no-snapshot-mutation`.
 
+## Phase 4 — after 0.1 (proposed 2026-12-08)
+
+In priority order. Each milestone ends in a minor version with a changeset, and adds its page or section to `docs/`, the row it changes in `docs/comparison.md`, and the line it removes from `docs/limits.md`.
+
+### M12 — Shared state re-renders only what a component reads (spike first)
+
+Today a change anywhere inside an exported object re-renders every component that uses it (DESIGN.md, "Decisions from the M2 prototype"). This is the main gap with MobX and Valtio.
+
+Tracking reads at run time does not work here: React Compiler skips cached reads, which is why the hooks record dependencies themselves. So the transform chooses:
+
+- For each module state a component uses, the transform collects the property paths read from it (`cart.owner.name` → `owner`, or `owner.name`, one level per spike result). It passes them as a third argument: `useModuleRune($$scope, cart, ['owner'])`.
+- The hook subscribes to those keys only: the key's own signal, plus the deep version of its value when that is an object. Each `Meta` already has a deep version that goes up to its parents.
+- What render gets stays the frozen snapshot of the whole object, so `===`, `memo` and React Compiler behave as now. Only the subscription narrows.
+- Fall back to the whole object when the object escapes: passed whole to a function, a prop or JSX spread, read with a computed key, iterated (`Object.keys`, `for…of`, spread), or reached through a getter. The same rule applies to `useFactory` and context stores when what they return is state.
+
+**Spike, go/no-go:** find out whether the fallback leaves enough cases narrow to be worth it (cart, todos and the example apps), and whether one key level is enough or paths need to go deeper. If too many real components fall back, record why in DESIGN.md and stop.
+
+**Spike result (2026-12-08): go, one key level, for proxies and for class instances.**
+
+- The runtime already has what the hook needs. A proxy keeps one signal per key (`Meta.props`, bumped on every write to that key), and each object below it has its own deep version. A class instance has one signal per rune field.
+- Measured with a script over every component and hook in both examples and `test/react/sources` that reads an exported `$state` object: 12 of 12 would narrow, and none falls back. Array reads (`todos.items.map`) are on a key of the object (`items`), so they narrow too.
+- But every exported object there has a single key (`{ items }`, `{ names }`), because our own code follows the "split the state into several exports" advice. So narrowing would skip no render in this code, and the measured gain is zero. The gain is for stores with several keys, such as `$state({ user, theme, sidebarOpen })`, and for classes with several fields (`todoList.items` and `todoList.filter`), which Svelte 5 users write a lot. Class instances are subscribed as a whole today (`useShown` registers the instance's deep version), so the same narrowing should apply to their fields.
+- Does not help: a list re-rendering when one item inside it changes (`todos.items` changes when one todo is toggled). `memo` rows still skip.
+- Needs first: the transform and `src/react/runes.ts` changes for plain calls, methods and nested getters (Known limits) to land, since they touch the same hooks.
+- Add a test store with several keys and a class with several fields, so the tests show renders being skipped.
+
+**Done when:** a component reading `cart.owner` does not re-render when `cart.items` changes, and one reading `list.filter` does not when `list.items` changes, with and without React Compiler; every fallback case has a fixture and a behaviour test that it still updates; the Next.js and Vite examples pass; `limits.md` and `comparison.md` ("What re-renders") are updated.
+
+### M13 — `createSubscriber` and browser values (from `svelte/reactivity`)
+
+- `createSubscriber(start)` in `re-runes/reactivity`, as in Svelte: returns a function that, read in a derived, an effect or a component, starts `start(update)` while anything is listening and stops it after. It turns any outside source (an event, a WebSocket, another store) into something runes follow.
+- Built on it: `MediaQuery` (`new MediaQuery('(min-width: 600px)').current`), and the values of `svelte/reactivity/window`: `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `scrollX`, `scrollY`, `screenLeft`, `screenTop`, `devicePixelRatio`, `online`.
+- Server: each one takes a fallback value for server rendering, so hydration matches (Svelte's `MediaQuery(query, fallback)`).
+- In a component, through the same hook path as the reactive collections, so React Compiler sees a new value.
+
+**Done when:** unit tests show the outside listener added on first use and removed on last; behaviour tests with and without React Compiler; a page in each example with Playwright tests (resize, `matchMedia`); no hydration warning with a fallback.
+
+**Result (2026-12-08):** done. `createSubscriber`, `MediaQuery` and `@re-runes/react/reactivity/window`; a `$state(new MediaQuery(…))` in a component works like the reactive built-ins. A `/browser` page in both examples passes in Vite dev and production and in all four Next.js modes. Decisions in DESIGN.md under "Decisions from M13".
+
+### M14 — Persisted state
+
+- `persisted(key, initial, options?)` from `re-runes/reactivity`: `$state` kept in `localStorage` (or `sessionStorage`), written on change, updated from other tabs through the `storage` event (built on M13).
+- Options: storage, `serialize`/`deserialize` (JSON by default), a version number with `migrate`.
+- Server and hydration: render with `initial`, read storage after hydration, so no mismatch. Say on the page that the first paint shows `initial`.
+- Replaces "by hand, with `$effect.root`" in `comparison.md`.
+
+**Done when:** unit tests for write, read, other tabs, bad stored data and migration; Playwright tests in both examples covering a reload and a second tab.
+
+### M15 — `getAbortSignal` (from Svelte 5.35)
+
+- `getAbortSignal()` from `@re-runes/react`, called inside a `$derived` or `$effect`: an `AbortSignal` that aborts when that derived or effect runs again or is disposed. Elsewhere it throws, naming where it can be called.
+- An effect's signal aborts before its cleanup runs; the StrictMode double run aborts the first one.
+
+**Done when:** unit tests for re-run, dispose and StrictMode; the effect page in the docs shows `fetch` with it; a type test.
+
+### M16 — State in the URL (from SvelteKit)
+
+SvelteKit's advice is to keep state that should survive a reload or reach server rendering (filters, sort order, a page number) in the URL's search params. re-runes can make that a plain variable.
+
+- `searchParam(name, options?)` returns state that reads and writes one search param: `parse`/`serialize`, a default, `replace` or `push` history.
+- Next.js: `re-runes/next` gives a version that goes through the App Router (`useSearchParams`, `router.replace`), so server rendering and Server Components see the same value. Vite: a version on `history` and `popstate`, built on `ReactiveURL` and M13.
+- **Design question for this milestone:** whether it is a factory used with `useFactory`, or a hook-like rune the transform knows; record it in DESIGN.md.
+
+**Done when:** Playwright tests in both examples: change, reload, back and forward, server-rendered value in Next.js with webpack and Turbopack.
+
+### M17 — State tied to a history entry (from SvelteKit snapshots)
+
+SvelteKit's `snapshot` keeps state, such as a form being filled in or an open panel, with the history entry, in `sessionStorage`, so Back restores it.
+
+- `$state` with a restore option, or a `snapshot({ capture, restore })` helper like SvelteKit's; decide which in the spike.
+- **Spike first:** the Next.js App Router owns `history.state`. Find a key per history entry that survives Next.js navigation and a reload. If there is none that is reliable, stop and record why.
+
+**Done when:** Playwright tests in both examples: fill a field, go to another page, go Back, the field is restored; also after a reload.
+
+### M18 — Browser devtools
+
+- `devtools(state, { name })` from `re-runes/devtools`: sends a snapshot of the state to the Redux DevTools extension on each change (batched), and applies a jump in time back to the state. Dev only; does nothing when the extension is absent.
+
+**Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
+
+### M19 — `$inspect.trace`
+
+- As in Svelte: in a component, effect or derived, logs which state caused it to run again. For components, which state caused the re-render, which is the main question when debugging React.
+
+**Done when:** fixture and behaviour tests; `limits.md` no longer lists it.
+
+### Not planned
+
+- **`await` in `$derived`** (Svelte 5.36): would map onto Suspense through `use()`, but overlaps the TanStack Query integration and needs its own design for transitions and server rendering. Revisit when users ask.
+- **SvelteKit remote functions:** this is data loading, which Next.js Server Actions and TanStack Query already cover.
+- **Undo history and MobX `reaction`:** a few lines with `$state.snapshot` and `untrack`; maybe a docs recipe.
+
 ## Decisions
 
 Decided (2026-12-07):
