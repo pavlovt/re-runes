@@ -61,7 +61,6 @@ const cases: Case[] = [
   ['$effect at module level', inModule('$effect(() => {});'), '$effect.root(', '$effect(()', 'a.rune.ts'],
   ['$effect used as a value', inComponent('const stop = $effect(() => {});'), 'statement of its own', '$effect(()'],
   ['$effect without a function', inComponent('$effect();'), '$effect needs a function', '$effect()'],
-  ['$effect.tracking', inComponent('const a = $effect.tracking();'), '$effect.tracking is not supported yet', '$effect.tracking'],
   ['an unknown effect rune', inComponent('$effect.later(on);'), 'unknown rune $effect.later', '$effect.later'],
   ['$effect.root while rendering', inComponent('const stop = $effect.root(() => {});'), 'use $effect', '$effect.root('],
   ['an effect input declared later', inComponent('$effect(() => on(late));\nconst late = on.x;'), 'move the $effect below late', '$effect(()'],

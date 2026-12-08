@@ -1,5 +1,5 @@
 // The runtime that generated code uses. Not for hand-written imports.
-export { computed } from './core/graph';
+export { computed, isTracking } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
 export { inspect } from './core/inspect';

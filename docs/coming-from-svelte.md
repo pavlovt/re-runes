@@ -58,7 +58,8 @@ export function Name() {
 | assigning a `$derived` | not supported yet |
 | `$effect.pre` | runs after the DOM has changed, before paint |
 | effects under `$effect.root` | run synchronously after each write |
-| `$effect.tracking`, `$inspect.trace` | not supported yet |
+| `$effect.tracking()` | `false` while a component renders |
+| `$inspect.trace` | not supported yet |
 | `$inspect` | in a component, logs after the screen updates |
 | `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `re-runes/reactivity`. In a component, wrap in `$state` |
 | `$state.snapshot` of a class instance | keeps its rune fields |

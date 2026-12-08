@@ -201,7 +201,17 @@ Calling such a factory with no owner throws. Create it inside `$effect.root` if 
 
 ## `$effect.tracking`
 
-**Not supported yet.** Using it is a compile error.
+`$effect.tracking()` says whether state read at this point is being followed. It is `true` while an effect or a `$derived` runs, and `false` elsewhere, also inside `untrack`.
+
+```ts file=tracking.rune.ts
+import { $effect } from 're-runes';
+
+export function describeCaller() {
+  return $effect.tracking() ? 'followed' : 'read once';
+}
+```
+
+**This differs from Svelte:** in a component's own render it is `false`, although the component updates when the state it shows changes. Svelte gives `true` in the markup. In a Server Component it is always `false`.
 
 ## When not to use an effect
 
@@ -220,4 +230,4 @@ Calling such a factory with no owner throws. Create it inside `$effect.root` if 
 - A re-run in a component costs one render of it: React runs the effect after that render.
 - `$effect.pre` runs after the DOM has changed.
 - Under `$effect.root`, effects run synchronously.
-- `$effect.tracking` is not supported yet.
+- `$effect.tracking()` is `false` while a component renders.

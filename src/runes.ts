@@ -44,5 +44,7 @@ export const $effect = /* @__PURE__ */ Object.assign(
   {
     pre: (() => uncompiled('$effect.pre')) as (fn: EffectFn) => void,
     root: (() => uncompiled('$effect.root')) as (fn: EffectFn) => () => void,
+    /** Whether state read here is followed: true in an effect or a derived. */
+    tracking: (() => uncompiled('$effect.tracking')) as () => boolean,
   },
 );

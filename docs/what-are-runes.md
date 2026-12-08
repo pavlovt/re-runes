@@ -82,7 +82,7 @@ export function Todos() {
 | `$effect(fn)` | a side effect after the screen updates | [`$effect`](effect.md) |
 | `$effect.pre(fn)` | the same, before the browser paints | [`$effect.pre`](effect.md#effectpre) |
 | `$effect.root(fn)` | effects outside a component | [`$effect.root`](effect.md#effectroot) |
-| `$effect.tracking()` | not supported yet | [`$effect.tracking`](effect.md#effecttracking) |
+| `$effect.tracking()` | whether reads here are followed | [`$effect.tracking`](effect.md#effecttracking) |
 | `$inspect(…)` | logs values when they change, in development | [`$inspect`](inspect.md) |
 | `$props`, `$bindable`, `$host` | not provided: React has its own | [what to write instead](props-bindable-host.md) |
 

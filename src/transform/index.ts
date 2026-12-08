@@ -231,6 +231,8 @@ class Transform {
   /** All bindings declared by a rune. */
   private readonly runes = new Map<Binding, Declaration>();
   private readonly snapshots: NodePath<t.CallExpression>[] = [];
+  /** Calls of `$effect.tracking()`. */
+  private readonly questions: NodePath<t.CallExpression>[] = [];
   private readonly effects: Effect[] = [];
   private readonly fields: Field[] = [];
   private factoryHook: Binding | null = null;
@@ -285,6 +287,10 @@ class Transform {
     for (const write of writes) this.rewriteWrite(write);
     for (const call of this.snapshots) {
       call.node.callee = this.helper('snapshot');
+      this.changed = true;
+    }
+    for (const call of this.questions) {
+      call.node.callee = this.helper('isTracking');
       this.changed = true;
     }
     for (const object of accessorObjects) this.rewriteAccessors(object);
@@ -457,7 +463,7 @@ class Transform {
     }
     const written = property ? `${base}.${property}` : base;
     const call = callee.parentPath!;
-    if (written === '$effect.tracking' || written === '$inspect.trace') {
+    if (written === '$inspect.trace') {
       this.fail(`${written} is not supported yet`, reference.node);
     }
     if (base === '$inspect') {
@@ -477,10 +483,17 @@ class Transform {
       const example = base === '$effect' ? `${written}(() => …)` : `let x = ${written}(…)`;
       this.fail(`${written} can only be called, as in \`${example}\``, reference.node);
     }
+    if (written === '$effect.tracking') {
+      // It only asks, so it can be anywhere.
+      if (call.node.arguments.length > 0) this.fail(`${written} takes nothing`, call.node);
+      this.questions.push(call);
+      return;
+    }
     if (base === '$effect') {
       if (!['$effect', '$effect.pre', '$effect.root'].includes(written)) {
         this.fail(
-          `unknown rune ${written}: there are $effect(…), $effect.pre(…) and $effect.root(…)`,
+          `unknown rune ${written}: there are $effect.tracking(), $effect(…), ` +
+            '$effect.pre(…) and $effect.root(…)',
           reference.node,
         );
       }

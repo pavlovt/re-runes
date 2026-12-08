@@ -9,7 +9,7 @@ import { Lazy } from './core/proxy';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
 
 export type { DerivedRune, RuneScope, StateRune };
-export { computed } from './core/graph';
+export { computed, isTracking } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
 

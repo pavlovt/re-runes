@@ -5,7 +5,6 @@ What re-runes does not do, or does differently from what you might expect. Items
 ## Not supported yet
 
 - `$inspect.trace`
-- `$effect.tracking`
 - assigning a `$derived`
 - state per request on the server
 - an ESLint plugin

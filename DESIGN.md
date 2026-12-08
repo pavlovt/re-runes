@@ -66,7 +66,7 @@ Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeSc
 | `$effect(fn)` | v1 | Runs after commit (via `useEffect`). Re-runs when state it read changes, or a prop or other value it uses. Returning a function gives cleanup. |
 | `$effect.pre(fn)` | v1 | Same, before paint (via `useLayoutEffect`). |
 | `$effect.root(fn)` | v1 | Effects outside a component (e.g. in a module). Returns a dispose function. |
-| `$effect.tracking()` | later | |
+| `$effect.tracking()` | yes | True while an effect or derived runs; false in a component's render. |
 | `$inspect(…)`, `.with(fn)` | yes | Dev-only logging, in the browser. `$inspect.trace` later |
 | `$state` in class fields | v1 | Svelte supports `class Todo { done = $state(false) }` |
 | `$props`, `$bindable`, `$host` | no | See non-goals |
@@ -240,7 +240,6 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - A function prop that is new on every render re-runs the effect on every render.
 - The loop limit does not see a loop that goes through a parent's state and comes back as a prop.
 - Editing a `*.rune` file that has `$effect.root` leaves the old root running until the page is reloaded. Effects made by a factory keep the code they were created with.
-- `$effect.tracking` is not supported.
 
 ### Decisions from M6
 
