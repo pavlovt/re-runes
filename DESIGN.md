@@ -18,7 +18,7 @@ Non-goals: Svelte-level fine-grained DOM updates (React re-renders per component
 
 ```tsx
 // Counter.tsx
-import { $state, $derived, $effect } from 're-runes';
+import { $state, $derived, $effect } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -34,7 +34,7 @@ export function Counter() {
 
 ```ts
 // cart.rune.ts — shared state, no component needed
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const cart = $state({
   items: [] as Item[],
@@ -53,7 +53,7 @@ export function CartButton({ item }: { item: Item }) {
 }
 ```
 
-Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeScript real types. Shared state lives in `*.rune.ts` / `*.rune.js` files (also `.tsx` / `.jsx`), as Svelte's lives in `.svelte.ts`. Components keep their ordinary names.
+Runes are imported from `@re-runes/react`, not globals as in Svelte, which gives TypeScript real types. Shared state lives in `*.rune.ts` / `*.rune.js` files (also `.tsx` / `.jsx`), as Svelte's lives in `.svelte.ts`. Components keep their ordinary names.
 
 ## Runes
 
@@ -91,10 +91,10 @@ Two parts: a compile-time transform and a small runtime.
 
 ### Transform
 
-It looks at one file and its name. A file is rewritten if it imports, at run time, from `re-runes` or from a `*.rune` path, also through plain files (see "Decisions from M4"); a bare `import 're-runes';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above:
+It looks at one file and its name. A file is rewritten if it imports, at run time, from `@re-runes/react` or from a `*.rune` path, also through plain files (see "Decisions from M4"); a bare `import '@re-runes/react';` marks a file by hand. A fast text check skips all others. Sketch of the output for `Counter` above:
 
 ```tsx
-import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from 're-runes/internal';
+import { withRunes, useRuneScope, useStateRune, useDerivedRune, useEffectRune } from '@re-runes/react/internal';
 
 function Counter$() {
   const $$scope = useRuneScope();
@@ -172,7 +172,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - Render mode stays on until the next microtask when a component with runes renders but neither commits nor throws itself: a child without runes inside it suspends or throws (`React.lazy`, a library component), or React bails out of a render. A mutation in that window, such as in a Suspense fallback's layout effect, gets the snapshot error (a `TypeError` in production). Not reading render mode in the proxy would fix this for code without runes, but then a helper that reads module state during render would hand live objects to `memo` children, which would go stale silently; a loud error is better.
 - A component re-renders for state it declares but reads only in handlers.
 - State held inside a built-in `Map`, an instance of a class without runes or a `$state.raw` array is not frozen or tracked.
-- `re-runes/reactivity` (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`) subclasses the built-ins. Each carries the same record as an instance of a class with rune fields, so render gets a new view of it after a change and shared ones are covered by the server guard. Values held are not proxied, as in Svelte; during render they are given as snapshots. Made outside a component or hook, one has to be in a `*.rune` file.
+- `@re-runes/react/reactivity` (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`) subclasses the built-ins. Each carries the same record as an instance of a class with rune fields, so render gets a new view of it after a change and shared ones are covered by the server guard. Values held are not proxied, as in Svelte; during render they are given as snapshots. Made outside a component or hook, one has to be in a `*.rune` file.
 - Subscription is per top-level key of a state root, when the transform can list the keys (see "Decisions from M12"); otherwise per state root. `memo` children still skip unchanged parts.
 - `===` with a snapshot from render is false. `indexOf`, `includes` and `lastIndexOf` of state arrays, and the keys of reactive `Map`s and `Set`s, map a snapshot back to its state.
 - A `$derived` in a component is kept between renders by the values it uses that are not state, as an assigned one is ("Decisions from M5"); one that uses a value declared below it, which those values cannot include, is recomputed on every render.
@@ -188,7 +188,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 
 ### Decisions from M3
 
-**Which files are rewritten.** `CartButton.tsx` above imports nothing from `re-runes`, yet without the rewrite it would never update, and the transform sees one file at a time. So shared state lives in `*.rune` files, and an import path ending in `.rune` marks the importer. Rejected: a manual `import 're-runes';` in each importer (forgetting it fails silently), rewriting every component (touches the whole app, and Server Components can't take hooks).
+**Which files are rewritten.** `CartButton.tsx` above imports nothing from `@re-runes/react`, yet without the rewrite it would never update, and the transform sees one file at a time. So shared state lives in `*.rune` files, and an import path ending in `.rune` marks the importer. Rejected: a manual `import '@re-runes/react';` in each importer (forgetting it fails silently), rewriting every component (touches the whole app, and Server Components can't take hooks).
 
 **Limits of the rewrite:**
 
@@ -206,7 +206,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **Fast Refresh.** It signs a function for the hooks the function calls, and `withRunes(Counter$)` calls none. So adding a `$state` while `next dev` ran kept the old hooks and crashed with "Rendered more hooks than during the previous render". The exported function now calls `Counter$` under a hook's name, `useCounter$`, which makes its signature include that of `Counter$`. A custom hook's wrapper is first held in a capitalized name (`UseCounter$`), because Next.js signs what `withRunes` returns only then.
 
-**Server Components.** `re-runes/internal` has a hook-free `react-server` build, brought forward from M7.
+**Server Components.** `@re-runes/react/internal` has a hook-free `react-server` build, brought forward from M7.
 
 **Setup.** `withReRunes` takes a config object, not a config function, and adds to the `turbopack.rules` and `webpack` that the config already has.
 
@@ -230,7 +230,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **On the server** effects in components do not run. `$effect.root` runs wherever its code is evaluated, server rendering included, so a module that touches the browser has to check for it; in the `react-server` build it does nothing.
 
-**`untrack`** is exported from `re-runes`, as from `svelte`.
+**`untrack`** is exported from `@re-runes/react`, as from `svelte`.
 
 **Known limits:**
 
@@ -278,7 +278,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - Not refused: module initialisation, Server Actions, route handlers and, though not tested, middleware and `after()`. Nothing is refused in the browser, and plain objects, `Map`s and variables are not state.
 - On the server, module state does not remember per-request state that holds it, which would keep that state alive after the request.
 
-**`re-runes` has a `react-server` build** too, in which `useFactory` calls the factory. There `$derived` is computed once, when first read.
+**`@re-runes/react` has a `react-server` build** too, in which `useFactory` calls the factory. There `$derived` is computed once, when first read.
 
 **Hydration.** Module state must be the same on the server and in the browser when the page is hydrated. Read `localStorage` and the like in `$effect`, not where the module is initialised.
 
@@ -296,9 +296,9 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 ### Decisions from M8
 
-**One plugin** (`src/unplugin.ts`) serves Vite, Rollup, esbuild, webpack and Rspack, as `re-runes/vite` and so on, each the default export. Next.js keeps its own setup, because Turbopack takes loaders only. Both follow imports to rune files with the same code (`src/follow.ts`), through each bundler's own resolver.
+**One plugin** (`src/unplugin.ts`) serves Vite, Rollup, esbuild, webpack and Rspack, as `@re-runes/react/vite` and so on, each the default export. Next.js keeps its own setup, because Turbopack takes loaders only. Both follow imports to rune files with the same code (`src/follow.ts`), through each bundler's own resolver.
 
-**Vite** keeps what it has for a file when a barrel it imports changes, so the plugin invalidates the files whose rewrite depended on that barrel. It also has Vite prepare `re-runes/internal` up front, which only rewritten code imports.
+**Vite** keeps what it has for a file when a barrel it imports changes, so the plugin invalidates the files whose rewrite depended on that barrel. It also has Vite prepare `@re-runes/react/internal` up front, which only rewritten code imports.
 
 **React Compiler** with Vite runs through `@rolldown/plugin-babel`; `reRunes()` comes first in `plugins`.
 
@@ -329,7 +329,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **`MediaQuery` and the window values** are instances whose version, the one that render views and the server guard use, is a `WatchedSignal`: `reactiveInstance(instance, start)`. So they are state in the same way as the reactive built-ins, also inside `$state` and class fields. `current` reads the browser live each time; the subscription only says when to look again.
 
-**The window values** come from their own entry, `re-runes/reactivity/window`, as in Svelte. The transform treats an import from it as shared state, like an import from a rune file, so a component that only reads `innerWidth` is rewritten.
+**The window values** come from their own entry, `@re-runes/react/reactivity/window`, as in Svelte. The transform treats an import from it as shared state, like an import from a rune file, so a component that only reads `innerWidth` is rewritten.
 
 **Hydration.** React asks `useSyncExternalStore` for the server snapshot on the server and while hydrating, and nowhere else. The scope's `getServerSnapshot` sets a flag that the next component render, the commit or the next microtask clears. While it is set, and on the server (no `document`), `current` gives the fallback (`false` or the one given to `MediaQuery`, `undefined` for the window values) and remembers that it did. When listening starts after hydration, it bumps the version once, so the component renders again with the real value. Without server rendering the real value is there from the first render.
 
@@ -348,12 +348,12 @@ Instead the transform is plain JavaScript inside the package (Babel's parser, tr
 
 ```js
 // next.config.mjs
-import { withReRunes } from 're-runes/next';
+import { withReRunes } from '@re-runes/react/next';
 export default withReRunes({ /* existing config */ });
 ```
 
 - `withReRunes` adds a webpack loader with `enforce: 'pre'` and a Turbopack rule (`turbopack.rules`) for `.js/.jsx/.ts/.tsx/.mjs/.mts`, the same pattern `@next/mdx` uses.
-- `re-runes/vite`, `/rollup`, `/esbuild`, `/webpack` and `/rspack` come from one codebase via `unplugin`.
+- `@re-runes/react/vite`, `/rollup`, `/esbuild`, `/webpack` and `/rspack` come from one codebase via `unplugin`.
 - Source maps are emitted, so errors point to the original code (one exception under "Decisions from M4").
 
 ### React Compiler
@@ -369,7 +369,7 @@ The prototype runs with React Compiler on from day one.
 ## Next.js
 
 - **Client Components:** full support. `useSyncExternalStore` with `getServerSnapshot` makes server-rendered HTML match the first client render.
-- **Server Components:** `package.json` exports a separate build of `re-runes/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed once, and `$effect` does nothing. Shared code imports safely on both sides.
+- **Server Components:** `package.json` exports a separate build of `@re-runes/react/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed once, and `$effect` does nothing. Shared code imports safely on both sides.
 - **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws, in production too ("Decisions from M7"). For state of one request there is `createContextStore(factory)`, which returns `[Provider, useStore]`: each provider makes its own store, and each user of the hook subscribes itself, as with `useFactory`. Server Components use React `cache()`.
 - **Server to client:** pass plain data as props and start client state from it (`let user = $state(props.user)`). Use `$state.snapshot` to send state the other way, e.g. to a Server Action.
 
@@ -386,10 +386,10 @@ declare function $derived<T>(value: T): T;
 
 ## Package layout
 
-- `re-runes`: rune declarations and `useFactory`, with a `react-server` build
-- `re-runes/internal`: runtime used by generated code, with a `react-server` build
-- `re-runes/next`: `withReRunes`
-- `re-runes/vite` (and other bundlers): unplugin entries
+- `@re-runes/react`: rune declarations and `useFactory`, with a `react-server` build
+- `@re-runes/react/internal`: runtime used by generated code, with a `react-server` build
+- `@re-runes/react/next`: `withReRunes`
+- `@re-runes/react/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
 
 ## Prior art

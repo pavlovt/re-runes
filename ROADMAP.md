@@ -14,7 +14,7 @@ The aim is to prove the risky parts work before building everything: tracking wh
 
 ### M0 — Repo setup
 
-- `package.json` for the single package `re-runes`, ESM + CJS output, `exports` map with entries `.`, `./internal`, `./next`, `./vite` (empty stubs for now).
+- `package.json` for the single package `@re-runes/react`, ESM + CJS output, `exports` map with entries `.`, `./internal`, `./next`, `./vite` (empty stubs for now).
 - TypeScript (strict), `tsup` for the build, `vitest` for tests.
 - Scripts: `build`, `test`, `typecheck`.
 - GitHub Actions CI running the three scripts on Node 20 and 22.
@@ -64,7 +64,7 @@ Test setup: React 19, `@testing-library/react`, and the React Compiler Babel plu
 
 Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/generator` internally (mature, gives source maps; the user never configures Babel). Revisit oxc only if speed is a problem.
 
-- Rewrite files that import from `re-runes` or from a `*.rune` path; skip all others (text check before parsing). Runes outside components and hooks only in `*.rune` files.
+- Rewrite files that import from `@re-runes/react` or from a `*.rune` path; skip all others (text check before parsing). Runes outside components and hooks only in `*.rune` files.
 - Find runes by their import binding, not by name, so aliasing and shadowing work.
 - In components (capitalized functions, incl. arrow functions and those wrapped in `memo`/`forwardRef`) and custom hooks (`use*`): runes → the hooks from M2, `useRuneScope` inserted first.
 - At module top level: runes → plain signals/proxies/computeds.
@@ -78,7 +78,7 @@ Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/g
 
 ### M4 — Next.js integration (go/no-go #2)
 
-- `re-runes/next`: `withReRunes(config)` adds a webpack loader (`enforce: 'pre'`) and a `turbopack.rules` entry, and merges with existing config instead of replacing it.
+- `@re-runes/react/next`: `withReRunes(config)` adds a webpack loader (`enforce: 'pre'`) and a `turbopack.rules` entry, and merges with existing config instead of replacing it.
 - `examples/next/`: an App Router app using the local package, React Compiler on. Pages: local counter, shared cart module, a `memo` list, a Server Component page importing a shared module.
 - Playwright tests against `next dev` and `next build && next start`, both with webpack and Turbopack.
 - Follow imports through plain `.ts`/`.js` files: a component that reaches a `*.rune` file through a barrel or helper is rewritten too, and rebuilt when those files change. Stop at `.tsx`, `.jsx` and `node_modules`. If Turbopack can't do it, decide with the user.
@@ -122,7 +122,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 ### M7 — Server rendering and Server Components
 
 - `getServerSnapshot` for every subscription; hydration tests show no mismatch warnings.
-- `react-server` export condition: a build where `$state` returns the plain value, `$derived` computes once, effects do nothing. The transform produces code that works with either build. (M4 added this build of `re-runes/internal`; left are `re-runes` itself, effects and the semantics.)
+- `react-server` export condition: a build where `$state` returns the plain value, `$derived` computes once, effects do nothing. The transform produces code that works with either build. (M4 added this build of `@re-runes/react/internal`; left are `@re-runes/react` itself, effects and the semantics.)
 - Request-leak guard: writing to module-level state during server rendering throws in dev, warns in production.
 - `$state.snapshot` output passes to a Server Action.
 
@@ -132,7 +132,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 ### M8 — Other bundlers
 
-- Move the transform hookup to `unplugin`; `re-runes/vite`, plus `/rollup`, `/esbuild`, `/rspack`, `/webpack` entries.
+- Move the transform hookup to `unplugin`; `@re-runes/react/vite`, plus `/rollup`, `/esbuild`, `/rspack`, `/webpack` entries.
 - `examples/vite/` (React + React Compiler).
 
 **Done when:** the Vite example builds and its Playwright tests pass (same behaviour tests as Next.js where they apply); each other bundler has a smoke test that builds a tiny fixture.
@@ -179,18 +179,18 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** `npm pack` contents reviewed, install from the packed tarball works in both examples, the user has approved publishing.
 
-**Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything (6.9 kB after the later features, and 8.4 kB with `re-runes/reactivity`). The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
+**Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything (6.9 kB after the later features, and 8.4 kB with `@re-runes/react/reactivity`). The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
 
 ## Phase 3 — later
 
 In rough priority order:
 
 1. `$inspect` (dev-only). **Done (2026-12-08):** `$inspect(…)` and `.with(fn)`; `$inspect.trace` is not included. In a component it logs when an effect would run, so that values from props and from state are never mixed; elsewhere right after the write.
-2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`). **Done (2026-12-08):** `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL` and `ReactiveURLSearchParams` from `re-runes/reactivity`.
+2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`). **Done (2026-12-08):** `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL` and `ReactiveURLSearchParams` from `@re-runes/react/reactivity`.
 3. `$effect.tracking`. **Done (2026-12-08):** true while an effect or a derived runs, false in a component's own render.
 4. Per-request stores for Next.js (provider or React `cache()`). **Done (2026-12-08):** `createContextStore(factory)` returns a provider and a hook; React `cache()` works for Server Components. Both are tested in the Next.js example with concurrent requests.
 5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value). **Done (2026-12-08):** variables declared with `let`, and class fields. In a component, a change of a prop that the derived uses resets it too.
-6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render). **Done (2026-12-08):** `re-runes/eslint` with `no-factory-in-render`, `no-shared-call-in-render` and `no-snapshot-mutation`.
+6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render). **Done (2026-12-08):** `@re-runes/react/eslint` with `no-factory-in-render`, `no-shared-call-in-render` and `no-snapshot-mutation`.
 
 ## Phase 4 — after 0.1 (proposed 2026-12-08)
 
@@ -224,7 +224,7 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 
 ### M13 — `createSubscriber` and browser values (from `svelte/reactivity`)
 
-- `createSubscriber(start)` in `re-runes/reactivity`, as in Svelte: returns a function that, read in a derived, an effect or a component, starts `start(update)` while anything is listening and stops it after. It turns any outside source (an event, a WebSocket, another store) into something runes follow.
+- `createSubscriber(start)` in `@re-runes/react/reactivity`, as in Svelte: returns a function that, read in a derived, an effect or a component, starts `start(update)` while anything is listening and stops it after. It turns any outside source (an event, a WebSocket, another store) into something runes follow.
 - Built on it: `MediaQuery` (`new MediaQuery('(min-width: 600px)').current`), and the values of `svelte/reactivity/window`: `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `scrollX`, `scrollY`, `screenLeft`, `screenTop`, `devicePixelRatio`, `online`.
 - Server: each one takes a fallback value for server rendering, so hydration matches (Svelte's `MediaQuery(query, fallback)`).
 - In a component, through the same hook path as the reactive collections, so React Compiler sees a new value.
@@ -235,7 +235,7 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 
 ### M14 — Persisted state
 
-- `persisted(key, initial, options?)` from `re-runes/reactivity`: `$state` kept in `localStorage` (or `sessionStorage`), written on change, updated from other tabs through the `storage` event (built on M13).
+- `persisted(key, initial, options?)` from `@re-runes/react/reactivity`: `$state` kept in `localStorage` (or `sessionStorage`), written on change, updated from other tabs through the `storage` event (built on M13).
 - Options: storage, `serialize`/`deserialize` (JSON by default), a version number with `migrate`.
 - Server and hydration: render with `initial`, read storage after hydration, so no mismatch. Say on the page that the first paint shows `initial`.
 - Replaces "by hand, with `$effect.root`" in `comparison.md`.
@@ -254,7 +254,7 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 SvelteKit's advice is to keep state that should survive a reload or reach server rendering (filters, sort order, a page number) in the URL's search params. re-runes can make that a plain variable.
 
 - `searchParam(name, options?)` returns state that reads and writes one search param: `parse`/`serialize`, a default, `replace` or `push` history.
-- Next.js: `re-runes/next` gives a version that goes through the App Router (`useSearchParams`, `router.replace`), so server rendering and Server Components see the same value. Vite: a version on `history` and `popstate`, built on `ReactiveURL` and M13.
+- Next.js: `@re-runes/react/next` gives a version that goes through the App Router (`useSearchParams`, `router.replace`), so server rendering and Server Components see the same value. Vite: a version on `history` and `popstate`, built on `ReactiveURL` and M13.
 - **Design question for this milestone:** whether it is a factory used with `useFactory`, or a hook-like rune the transform knows; record it in DESIGN.md.
 
 **Done when:** Playwright tests in both examples: change, reload, back and forward, server-rendered value in Next.js with webpack and Turbopack.
@@ -270,7 +270,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 ### M18 — Browser devtools
 
-- `devtools(state, { name })` from `re-runes/devtools`: sends a snapshot of the state to the Redux DevTools extension on each change (batched), and applies a jump in time back to the state. Dev only; does nothing when the extension is absent.
+- `devtools(state, { name })` from `@re-runes/react/devtools`: sends a snapshot of the state to the Redux DevTools extension on each change (batched), and applies a jump in time back to the state. Dev only; does nothing when the extension is absent.
 
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
