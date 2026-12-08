@@ -179,6 +179,44 @@ Calling a factory directly in a component body would make new state on every ren
 
 Effects that the factory creates start when the component mounts and stop when it unmounts. See [`$effect`](effect.md#effects-in-factories).
 
+## Classes
+
+A class with rune fields works like a factory. Export an instance to share it, and the class itself so that components can make their own.
+
+```ts file=counter-class.rune.ts
+import { $derived, $state } from '@re-runes/react';
+
+export class Counter {
+  count = $state(0);
+  double = $derived(this.count * 2);
+
+  increment() {
+    this.count++;
+  }
+}
+
+// One for the whole app.
+export const clicks = new Counter();
+```
+
+```tsx file=counters.tsx
+import { useFactory } from '@re-runes/react';
+import { clicks, Counter } from './counter-class.rune';
+
+export function Counters() {
+  const own = useFactory(() => new Counter());
+
+  return (
+    <div>
+      <button onClick={() => clicks.increment()}>shared: {clicks.double}</button>
+      <button onClick={() => own.increment()}>own: {own.double}</button>
+    </div>
+  );
+}
+```
+
+Fields are read directly, with no getters needed. Pass methods as `() => clicks.increment()`, not `clicks.increment`, which would lose `this`. [Classes](state.md#classes) has the rest of the rules.
+
 ## On the server
 
 Module state on a server is shared by every request. Read [Server Components](server-components.md) before keeping anything about a user in it.
