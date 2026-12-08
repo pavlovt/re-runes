@@ -9,6 +9,16 @@
   ],
   "exports": {
     ".": {
+      "react-server": {
+        "import": {
+          "types": "./dist/index.server.d.ts",
+          "default": "./dist/index.server.js"
+        },
+        "require": {
+          "types": "./dist/index.server.d.cts",
+          "default": "./dist/index.server.cjs"
+        }
+      },
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"

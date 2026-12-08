@@ -128,6 +128,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** example app pages for each bullet pass Playwright in dev and production, webpack and Turbopack; a test shows two concurrent requests don't see each other's data in the guarded cases.
 
+**Result (2026-12-08):** done. The guard throws in production too, instead of warning. With webpack, a Server Action's changes reach a Server Component only when the action is passed down from one, which is how Next.js bundles actions. Details in `DESIGN.md`, "Decisions from M7".
+
 ### M8 — Other bundlers
 
 - Move the transform hookup to `unplugin`; `re-runes/vite`, plus `/rollup`, `/esbuild`, `/rspack`, `/webpack` entries.

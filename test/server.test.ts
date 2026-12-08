@@ -1,5 +1,7 @@
 // What Server Components get in place of the hooks.
 import { expect, test } from 'vitest';
+import * as index from '../src/index';
+import * as indexServer from '../src/index.server';
 import * as client from '../src/internal';
 import * as server from '../src/internal.server';
 
@@ -32,6 +34,19 @@ test('class fields work as in the browser', () => {
   counter.count.set(3);
   expect(counter.double.get()).toBe(6);
   expect(counter.big.get()).toEqual([1]);
+});
+
+test('the public entry has the same names as the one for the browser', () => {
+  expect(Object.keys(indexServer).sort()).toEqual(Object.keys(index).sort());
+  expect(indexServer.useFactory(() => 'made')).toBe('made');
+  expect(() => indexServer.$state(1)).toThrow('ran without being compiled');
+});
+
+test('$derived is computed once, when first read', () => {
+  let runs = 0;
+  const double = server.useDerivedRune(server.useRuneScope(), () => ++runs);
+  expect(runs).toBe(0);
+  expect([double.get(), double.get(), runs]).toEqual([1, 1, 1]);
 });
 
 test('module state is read as it is', () => {

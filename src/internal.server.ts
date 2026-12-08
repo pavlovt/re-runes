@@ -1,7 +1,9 @@
 // `re-runes/internal` under the `react-server` condition. A Server Component
 // renders once and React has no state hooks there, so state is a plain value.
-// Nothing here may import react or ./react/runes.
+// Nothing here may use a React hook, or import ./react/runes.
 
+import { cache } from 'react';
+import { setServerRenderCheck } from './core/guard';
 import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
 import { Lazy } from './core/proxy';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
@@ -10,6 +12,17 @@ export type { DerivedRune, RuneScope, StateRune };
 export { computed } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
+
+// React remembers a cached call only while it renders a request, so two calls give
+// the same object only then: not in a Server Action or route handler.
+const probe = cache(() => ({}));
+setServerRenderCheck(() => {
+  try {
+    return probe() === probe();
+  } catch {
+    return false;
+  }
+});
 
 export function useRuneScope(): RuneScope {
   return { seen: new Map() };
@@ -26,7 +39,8 @@ export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
 export const useRawRune = useStateRune;
 
 export function useDerivedRune<T>(_scope: RuneScope, fn: () => T): DerivedRune<T> {
-  return { get: fn };
+  let result: { value: T } | undefined;
+  return { get: () => (result ??= { value: fn() }).value };
 }
 
 export function useModuleRune<T>(_scope: RuneScope, value: Signal<T>): StateRune<T>;

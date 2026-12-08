@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/internal.ts', 'src/internal.server.ts', 'src/next.ts', 'src/next-loader.ts', 'src/vite.ts'],
+  entry: ['src/index.ts', 'src/index.server.ts', 'src/internal.ts', 'src/internal.server.ts', 'src/next.ts', 'src/next-loader.ts', 'src/vite.ts'],
   format: ['esm', 'cjs'],
   // One copy of the runtime for all entries, in CommonJS too: state must be shared.
   splitting: true,

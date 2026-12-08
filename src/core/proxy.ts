@@ -3,6 +3,7 @@
 // and `frozenSnapshot` (for render).
 
 import { Signal, batch, computed, currentObserver, isTracking, signal, untrack } from './graph';
+import { checkWrite, created, inherit, isShared } from './guard';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -121,7 +122,9 @@ function invalidate(meta: Meta, seen = new Set<Meta>()): void {
 
 function link(value: unknown, parent: Meta): void {
   const child = metaOf(value);
-  if (child) child.parents.set(parent, (child.parents.get(parent) ?? 0) + 1);
+  // On the server, what one request holds shared state in is not remembered by it.
+  if (!child || (isShared(child) && !isShared(parent))) return;
+  child.parents.set(parent, (child.parents.get(parent) ?? 0) + 1);
 }
 
 function unlink(value: unknown, parent: Meta): void {
@@ -142,6 +145,7 @@ function child(meta: Meta, key: PropertyKey): unknown {
   const value = descriptor.value;
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
   const wrapped = createProxy(value);
+  inherit(meta, metaOf(wrapped)!);
   (meta.target as Record<PropertyKey, unknown>)[key] = wrapped;
   link(wrapped, meta);
   return wrapped;
@@ -214,6 +218,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
     },
 
     defineProperty(target, key, descriptor) {
+      checkWrite(meta);
       const existed = Reflect.getOwnPropertyDescriptor(target, key);
       const oldValue = existed?.value;
       const oldLength = Array.isArray(target) ? target.length : 0;
@@ -250,6 +255,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
 
     deleteProperty(target, key) {
       if (!Object.prototype.hasOwnProperty.call(target, key)) return true;
+      checkWrite(meta);
       const oldValue = ownValue(target, key);
       if (!Reflect.deleteProperty(target, key)) return false;
       batch(() => {
@@ -272,6 +278,7 @@ function createProxy(source: object): object {
     parents: new Map(),
     frozen: null,
   };
+  created(meta);
   // Proxies that were already inside the source object.
   for (const key of Reflect.ownKeys(meta.target)) link(ownValue(meta.target, key), meta);
   return new Proxy(meta.target, handlers(meta));
@@ -300,12 +307,16 @@ class StateSignal<T> extends Signal<T> {
 
 /** A signal whose value is deeply reactive. */
 export function state<T>(value: T): Signal<T> {
-  return new StateSignal(value);
+  const signal = new StateSignal(value);
+  created(signal);
+  return signal;
 }
 
 /** A signal with no proxy: only assigning a new value notifies. */
 export function raw<T>(value: T): Signal<T> {
-  return signal(value);
+  const source = signal(value);
+  created(source);
+  return source;
 }
 
 /** A deep, mutable, plain copy. */
@@ -470,6 +481,7 @@ function instanceMeta(instance: object): Meta {
     frozen: null,
     fields: new Map(),
   };
+  created(meta);
   Object.defineProperty(instance, META, { value: meta });
   return meta;
 }
@@ -491,6 +503,7 @@ class FieldSignal<T> extends Signal<T> {
 
   override set(next: T): T {
     const value = this.deep ? proxy(unview(next) as T) : next;
+    checkWrite(this.meta);
     const previous = this.peek();
     if (Object.is(previous, value)) return next;
     batch(() => {

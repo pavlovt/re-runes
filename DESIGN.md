@@ -212,7 +212,6 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 **Known limits:**
 
 - State reached only through a `.tsx` or `.jsx` file, a package in `node_modules`, `import()` or `require()` is not seen: the component shows the first value and **never updates**. Nothing detects this.
-- Until M7, a Server Component that writes module state changes it **for every request**, without an error.
 - `next dev --webpack` gives `.ts` files no Fast Refresh signatures, so adding a hook to a custom hook in one breaks the page until a reload. Plain React hooks behave the same; naming the file `.tsx`, or Turbopack, avoids it.
 - Turbopack 16.5.1 drops a loader's source map for browser code, so production stack traces show the rewritten code. Line numbers stay right because the loader keeps each line in place ([upstream fix](https://github.com/vercel/next.js/pull/101159)).
 - With `"type": "commonjs"` in the app's `package.json`, Turbopack fails to build with a message about the module format.
@@ -270,6 +269,31 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - Creating state while rendering is refused when the factory or class is imported from shared state (also through a barrel) or declared in the same file. One that reaches a component another way, such as a prop, a context or a package, is not recognized if the component has no other runes: the state is then new on every render.
 - After a Fast Refresh edit, existing instances keep their old methods.
 
+### Decisions from M7
+
+**The leak guard** refuses a write to module state while a component renders on the server. It **throws in production too**, where the plan was to warn: a warning would still let one request's data reach another's page.
+
+- Module state is state created outside a render. State a component or its factory creates while rendering belongs to that render and can be changed there.
+- Two things say that a render is going on. In Server Components, React's `cache()` returns the same object twice only while it renders a request. In Client Components rendered on the server, `withRunes` counts the calls.
+- Not refused: module initialisation, Server Actions, route handlers and, though not tested, middleware and `after()`. Nothing is refused in the browser, and plain objects, `Map`s and variables are not state.
+- On the server, module state does not remember per-request state that holds it, which would keep that state alive after the request.
+
+**`re-runes` has a `react-server` build** too, in which `useFactory` calls the factory. There `$derived` is computed once, when first read.
+
+**Hydration.** Module state must be the same on the server and in the browser when the page is hydrated. Read `localStorage` and the like in `$effect`, not where the module is initialised.
+
+**Next.js keeps several copies of a module on the server.** What a Server Action or route handler changes never shows in the server-rendered HTML of Client Components. With webpack, an action that a Client Component imports has its own copy even next to Server Components: pass the action down from a Server Component instead (`examples/next/app/actions`). Route handlers may have a copy of their own too.
+
+**Server Actions** take `$state.snapshot(x)`. A live class instance is not refused when sent: Next.js sends a reference that the server cannot read.
+
+**Known limits:**
+
+- On the server these writes are **not** refused:
+  - by a Client Component that the transform did not rewrite, such as one from a package;
+  - by a render prop that another component calls;
+  - to state of a module first loaded while a component renders.
+- State that holds other state is retained by it until removed from the holder, in the browser too: `$state({ item })` in a component keeps that component's object alive as long as `item`.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
@@ -302,8 +326,8 @@ The prototype runs with React Compiler on from day one.
 ## Next.js
 
 - **Client Components:** full support. `useSyncExternalStore` with `getServerSnapshot` makes server-rendered HTML match the first client render.
-- **Server Components:** `package.json` exports a separate build of `re-runes/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed when read, and `$effect` does nothing. Shared code imports safely on both sides.
-- **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws in dev and logs a warning in production. Per-request stores (a provider or React `cache()`) are deferred until users ask for them.
+- **Server Components:** `package.json` exports a separate build of `re-runes/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed once, and `$effect` does nothing. Shared code imports safely on both sides.
+- **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws, in production too ("Decisions from M7"). Per-request stores (a provider or React `cache()`) are deferred until users ask for them.
 - **Server to client:** pass plain data as props and start client state from it (`let user = $state(props.user)`). Use `$state.snapshot` to send state the other way, e.g. to a Server Action.
 
 ## TypeScript
@@ -319,7 +343,7 @@ declare function $derived<T>(value: T): T;
 
 ## Package layout
 
-- `re-runes`: rune declarations and `useFactory`
+- `re-runes`: rune declarations and `useFactory`, with a `react-server` build
 - `re-runes/internal`: runtime used by generated code, with a `react-server` build
 - `re-runes/next`: `withReRunes`
 - `re-runes/vite` (and other bundlers): unplugin entries

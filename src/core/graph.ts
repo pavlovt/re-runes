@@ -1,6 +1,8 @@
 // A small push-pull reactive graph. Writes push "might be stale" marks down to
 // effects; values are pulled, and compared by version, only when someone reads.
 
+import { checkWrite } from './guard';
+
 export interface Subscriber {
   notify(): void;
 }
@@ -68,6 +70,7 @@ export class Signal<T> extends Source<T> {
 
   /** Returns `next`, so that a rewritten assignment keeps its value. */
   set(next: T): T {
+    checkWrite(this);
     if (!Object.is(this.value, next)) {
       this.value = next;
       this.version++;

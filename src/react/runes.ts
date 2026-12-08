@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Computed, Signal, Source, computed, enqueue, type Subscriber } from '../core/graph';
+import { inComponent } from '../core/guard';
 import {
   frozenSnapshot,
   Lazy,
@@ -74,7 +75,7 @@ const DEV = process.env.NODE_ENV !== 'production';
 export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (...args: A) => R {
   const outer = (...args: A): R => {
     try {
-      return inner(...args);
+      return inComponent(() => inner(...args));
     } catch (error) {
       endRender();
       throw error;
