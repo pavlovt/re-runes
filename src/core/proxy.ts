@@ -89,6 +89,9 @@ interface Meta {
   /** Proxies holding this one, with the number of properties that do. */
   parents: Map<Meta, number>;
   frozen: { version: number; value: object } | null;
+  /** The plain object this was made from, and the proxy that was made from the object around it. */
+  source?: WeakRef<object>;
+  up?: Meta;
   /** Set for an instance of a class with rune fields: its public ones. */
   fields?: Map<string, { peek(): unknown }>;
   /** Called after each change of this object or anything below it. */
@@ -198,7 +201,15 @@ function child(meta: Meta, key: PropertyKey): unknown {
   const value = descriptor.value;
   warnBuiltIn(value);
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
-  const wrapped = createProxy(value);
+  // An object that holds one of the objects around it, such as `start.pong.ping === start`:
+  // the proxy of that one, not a new one at each level, which would never end.
+  for (let above: Meta | undefined = meta; above; above = above.up) {
+    if (above.source?.deref() !== value) continue;
+    (meta.target as Record<PropertyKey, unknown>)[key] = above.self;
+    link(above.self, meta);
+    return above.self;
+  }
+  const wrapped = createProxy(value, meta);
   inherit(meta, metaOf(wrapped)!);
   (meta.target as Record<PropertyKey, unknown>)[key] = wrapped;
   link(wrapped, meta);
@@ -341,9 +352,11 @@ function handlers(meta: Meta): ProxyHandler<object> {
   };
 }
 
-function createProxy(source: object): object {
+function createProxy(source: object, up?: Meta): object {
   const target = copy(source);
   const meta: Meta = {
+    source: new WeakRef(source),
+    up,
     target,
     self: target,
     props: new Map(),

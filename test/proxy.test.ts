@@ -385,3 +385,46 @@ describe('frozenView', () => {
     expect(view.self).toBe(view);
   });
 });
+
+describe('an object that holds itself', () => {
+  type Ping = { pong: { ping: Ping; pang: string } };
+  const make = (): Ping => {
+    const start = {} as Ping;
+    start.pong = { ping: start, pang: 'hello!' };
+    return start;
+  };
+
+  test('reads as the same state at every level, and a change shows at every level', () => {
+    const ping = proxy(make());
+    expect(ping.pong.ping).toBe(ping);
+    expect(ping.pong.ping.pong.ping.pong.pang).toBe('hello!');
+    ping.pong.pang = 'bye';
+    expect(ping.pong.ping.pong.pang).toBe('bye');
+  });
+
+  test('has a snapshot and a frozen snapshot that hold themselves', () => {
+    const ping = proxy(make());
+    const copy = snapshot(ping);
+    expect(copy.pong.ping).toBe(copy);
+    const frozen = frozenSnapshot(ping);
+    expect(frozen.pong.ping).toBe(frozen);
+    expect(frozen.pong.pang).toBe('hello!');
+  });
+
+  test('is followed by an effect, and a change below reaches the top', () => {
+    const ping = proxy(make());
+    const seen: string[] = [];
+    const stop = effect(() => void seen.push(ping.pong.ping.pong.pang));
+    ping.pong.pang = 'bye';
+    expect(seen).toEqual(['hello!', 'bye']);
+    stop();
+  });
+
+  test('two states made of one such object are still independent', () => {
+    const start = make();
+    const a = proxy(start);
+    const b = proxy(start);
+    a.pong.pang = 'a';
+    expect(b.pong.pang).toBe('hello!');
+  });
+});

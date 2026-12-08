@@ -48,6 +48,15 @@ export function ProxyCyclical() {
   return <button onClick={() => (ping.pong!.pang = 'goodbye!')}>{pong.ping.pong.ping.pong.pang}</button>;
 }
 
+// An object that holds itself, given to `$state` as it is (it overflowed the stack once).
+export function ProxyCyclicalRaw() {
+  const start: { pong?: { ping: unknown; pang: string } } = {};
+  start.pong = { ping: start, pang: 'hello!' };
+  const ping = $state(start);
+  const pong = ping.pong as { ping: { pong: { ping: { pong: { pang: string } } } }; pang: string };
+  return <button onClick={() => (ping.pong!.pang = 'goodbye!')}>{pong.ping.pong.ping.pong.pang}</button>;
+}
+
 export function ProxyDeep() {
   const object = $state({ foo: { bar: { baz: 1 } } });
   return (

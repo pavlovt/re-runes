@@ -22,7 +22,6 @@ What re-runes does not do, or does differently from what you might expect. Items
 - In development, a write to shared state during render throws. A component's own state can still be written then.
 - A render prop that a component without runes calls on its own can get live state instead of a snapshot (**silent**).
 - If a child without runes suspends or throws, state can stay frozen until the next microtask, so a write made in that moment throws.
-- A plain object that holds itself, given to `$state` and then read while rendering, overflows the stack. Build the cycle through the state: `const ping = $state({}); ping.pong = { ping };`, outside render.
 - A value from render, such as `inner`, put into new state, such as `$state({ outer: { inner } })`, is a copy: later changes to `inner` do not reach it. Make both where the state is live, in a `*.rune` file, or put `inner` there.
 
 ## Rendering

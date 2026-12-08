@@ -40,6 +40,7 @@ import {
   Proxy,
   ProxyArray,
   ProxyCyclical,
+  ProxyCyclicalRaw,
   ProxyDeep,
   ProxyNested,
   ProxyNotShared,
@@ -92,6 +93,13 @@ test('proxy-array', () => {
 
 test('proxy-cyclical', () => {
   render(<ProxyCyclical />);
+  expect(buttons()).toEqual(['hello!']);
+  click(/hello/);
+  expect(buttons()).toEqual(['goodbye!']);
+});
+
+test('proxy-cyclical, with an object that holds itself given to $state', () => {
+  render(<ProxyCyclicalRaw />);
   expect(buttons()).toEqual(['hello!']);
   click(/hello/);
   expect(buttons()).toEqual(['goodbye!']);

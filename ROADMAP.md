@@ -294,7 +294,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 ### Conformance with Svelte's rune samples
 
-**Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Three differences are documented: a cleanup reads a `$derived` as it is now, a snapshot from render put into new state is a copy, and a raw object that holds itself overflows the stack when rendered (a bug, listed in `docs/limits.md`).
+**Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Two differences are documented: a cleanup reads a `$derived` as it is now, and a snapshot from render put into new state is a copy. The port also found a bug, fixed the same day: a plain object that holds itself, given to `$state` and rendered, overflowed the stack. Within one state tree, an object met again below itself now resolves to the proxy above it; two separate `$state` of one object stay independent.
 
 ### Not planned
 
