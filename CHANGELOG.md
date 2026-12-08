@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.4.2
+
+### Patch Changes
+
+- Use a full-width banner as the README header, so the npm page shows it. No code changes.
+
 ## 0.4.1
 
 ### Patch Changes
