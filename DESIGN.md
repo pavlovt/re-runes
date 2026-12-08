@@ -2,7 +2,7 @@
 
 Svelte 5 runes for React. Write `let count = $state(0); count++` and get a React component that re-renders.
 
-Status: signal core, React runtime and transform built (M0–M3); Next.js integration is next (2026-12-07).
+Status: M0–M11 and the "later" features of the roadmap are built; nothing is published (2026-12-08).
 
 ## Goals
 

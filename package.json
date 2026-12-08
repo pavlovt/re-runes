@@ -139,6 +139,16 @@
         "default": "./dist/rspack.cjs"
       }
     },
+    "./eslint": {
+      "import": {
+        "types": "./dist/eslint.d.ts",
+        "default": "./dist/eslint.js"
+      },
+      "require": {
+        "types": "./dist/eslint.d.cts",
+        "default": "./dist/eslint.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {
@@ -155,7 +165,8 @@
     "website": "node scripts/website.mjs"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^19",
+    "eslint": "^9 || ^10"
   },
   "devDependencies": {
     "@babel/core": "^7.29.17",
@@ -170,8 +181,10 @@
     "@types/babel__traverse": "^7.28.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "esbuild": "^0.27.7",
+    "eslint": "^10.16.0",
     "jsdom": "^29.1.1",
     "marked": "^18.4.1",
     "react": "^19.3.1",
@@ -190,5 +203,10 @@
     "@babel/traverse": "^7.29.17",
     "@babel/types": "^7.29.17",
     "unplugin": "^3.7.0"
+  },
+  "peerDependenciesMeta": {
+    "eslint": {
+      "optional": true
+    }
   }
 }

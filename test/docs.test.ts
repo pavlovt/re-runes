@@ -104,6 +104,7 @@ function typeCheck(): Map<string, string[]> {
     paths: {
       're-runes': ['src/index.ts'],
       're-runes/reactivity': ['src/reactivity.ts'],
+      're-runes/eslint': ['src/eslint.ts'],
       're-runes/next': ['src/next.ts'],
       're-runes/vite': ['src/vite.ts'],
     },

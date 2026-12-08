@@ -24,6 +24,7 @@ re-runes is **not released yet**.
 - [Shared modules](shared-modules.md)
 - [Server Components](server-components.md)
 - [React Compiler](react-compiler.md)
+- [ESLint plugin](eslint.md)
 - [Coming from Svelte](coming-from-svelte.md)
 - [Coming from Valtio or MobX](coming-from-valtio-mobx.md)
 

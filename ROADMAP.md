@@ -179,7 +179,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** `npm pack` contents reviewed, install from the packed tarball works in both examples, the user has approved publishing.
 
-**Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything. The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
+**Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything (6.9 kB after the later features, and 8.4 kB with `re-runes/reactivity`). The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
 
 ## Phase 3 — later
 
@@ -190,7 +190,7 @@ In rough priority order:
 3. `$effect.tracking`. **Done (2026-12-08):** true while an effect or a derived runs, false in a component's own render.
 4. Per-request stores for Next.js (provider or React `cache()`). **Done (2026-12-08):** `createContextStore(factory)` returns a provider and a hook; React `cache()` works for Server Components. Both are tested in the Next.js example with concurrent requests.
 5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value). **Done (2026-12-08):** variables declared with `let`, and class fields. In a component, a change of a prop that the derived uses resets it too.
-6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render).
+6. ESLint plugin (e.g. flag snapshot mutation, factory calls in render). **Done (2026-12-08):** `re-runes/eslint` with `no-factory-in-render`, `no-shared-call-in-render` and `no-snapshot-mutation`.
 
 ## Decisions
 

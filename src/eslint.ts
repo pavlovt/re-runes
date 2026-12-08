@@ -1,0 +1,329 @@
+// ESLint rules for mistakes that the compiler cannot see, because it reads one
+// file at a time and knows nothing of types.
+//
+//   import reRunes from 're-runes/eslint';
+//   export default [reRunes.configs.recommended];
+
+import type { ESLint, Linter, Rule, Scope } from 'eslint';
+
+// ESLint's node types leave out what TypeScript adds, so nodes are looked at loosely.
+type Node = any;
+
+const RUNE_SOURCE = /\.rune(\.[cm]?[jt]sx?)?$/;
+const COMPONENT_OR_HOOK = /^([A-Z]|use[A-Z0-9])/;
+const FACTORY_NAME = /^(create|make)[A-Z0-9]/;
+const ITERATORS = new Set([
+  'every',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'flatMap',
+  'forEach',
+  'map',
+  'reduce',
+  'reduceRight',
+  'some',
+]);
+const MUTATORS = new Set([
+  'copyWithin',
+  'fill',
+  'pop',
+  'push',
+  'reverse',
+  'shift',
+  'sort',
+  'splice',
+  'unshift',
+]);
+/** Array methods that give one of the items. */
+const PICKS = new Set(['at', 'find', 'findLast']);
+
+const isFunction = (node: Node) =>
+  node.type === 'FunctionDeclaration' ||
+  node.type === 'FunctionExpression' ||
+  node.type === 'ArrowFunctionExpression';
+
+/** Without the wrappers that mean nothing at run time. */
+function bare(node: Node): Node {
+  while (node && (node.type === 'ChainExpression' || /^TS(As|Satisfies|NonNull|TypeAssertion)/.test(node.type))) {
+    node = node.expression;
+  }
+  return node;
+}
+
+/** `$state`, `$state.raw`, `$derived.by` and so on, as written. */
+function calleeName(call: Node): string | null {
+  const callee = bare(call.callee);
+  if (callee.type === 'Identifier') return callee.name;
+  if (callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier') return null;
+  return callee.property.type === 'Identifier' ? `${callee.object.name}.${callee.property.name}` : null;
+}
+
+function methodName(call: Node): string | null {
+  const callee = bare(call.callee);
+  if (callee.type !== 'MemberExpression' || callee.computed) return null;
+  return callee.property.type === 'Identifier' ? callee.property.name : null;
+}
+
+/** The name a function is known by, also through `memo(…)` and `forwardRef(…)`. */
+function functionName(fn: Node): string | null {
+  if (fn.id) return fn.id.name;
+  let current = fn;
+  while (current.parent?.type === 'CallExpression') current = current.parent;
+  const holder = current.parent;
+  return holder?.type === 'VariableDeclarator' && holder.id.type === 'Identifier' ? holder.id.name : null;
+}
+
+function isComponentOrHook(fn: Node): boolean {
+  for (let p = fn.parent; p; p = p.parent) if (isFunction(p)) return false;
+  return COMPONENT_OR_HOOK.test(functionName(fn) ?? '');
+}
+
+/** A function that is called while the code around it runs. */
+function runsAtOnce(fn: Node, derivedToo: boolean): boolean {
+  const call = fn.parent;
+  if (call?.type !== 'CallExpression' || !call.arguments.includes(fn)) return false;
+  const name = calleeName(call);
+  if (name === 'useMemo' || (derivedToo && name === '$derived.by')) return true;
+  const method = methodName(call);
+  return method !== null && ITERATORS.has(method);
+}
+
+/** Whether `node` is evaluated while a component or custom hook renders. */
+function inRender(node: Node, derivedToo = true): boolean {
+  for (let p = node.parent; p; p = p.parent) {
+    if (!isFunction(p)) continue;
+    if (isComponentOrHook(p)) return true;
+    if (!runsAtOnce(p, derivedToo)) return false;
+  }
+  return false;
+}
+
+function inCallOf(node: Node, names: RegExp): boolean {
+  for (let p = node.parent; p && !isFunction(p); p = p.parent) {
+    if (p.type === 'CallExpression' && names.test(calleeName(p) ?? '')) return true;
+  }
+  return false;
+}
+
+function findVariable(context: Rule.RuleContext, at: Node, name: string): Scope.Variable | null {
+  for (let scope: Scope.Scope | null = context.sourceCode.getScope(at); scope; scope = scope.upper) {
+    const found = scope.set.get(name);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Where a variable is imported from, if it is imported. */
+function importedFrom(variable: Scope.Variable | null): string | null {
+  const definition: Node = variable?.defs[0];
+  return definition?.type === 'ImportBinding' ? String(definition.parent.source.value) : null;
+}
+
+/** The variable that `a.b[0].c`, or `a.find(…)`, starts from. */
+function rootOf(node: Node): Node | null {
+  node = bare(node);
+  if (!node) return null;
+  if (node.type === 'Identifier') return node;
+  if (node.type === 'MemberExpression') return rootOf(node.object);
+  if (node.type === 'CallExpression' && bare(node.callee).type === 'MemberExpression') {
+    return rootOf(bare(node.callee).object);
+  }
+  return null;
+}
+
+/** State as it is: declared by a rune, made by useFactory, or from a rune file. */
+function isState(variable: Scope.Variable): boolean {
+  const from = importedFrom(variable);
+  if (from !== null) return RUNE_SOURCE.test(from);
+  const definition: Node = variable.defs[0];
+  if (definition?.type !== 'Variable') return false;
+  const init = bare(definition.node.init);
+  if (init?.type !== 'CallExpression') return false;
+  return /^(\$state(\.raw)?|\$derived(\.by)?|useFactory)$/.test(calleeName(init) ?? '');
+}
+
+/** A part of state that was taken while rendering, which is a read-only copy. */
+function isSnapshot(
+  context: Rule.RuleContext,
+  variable: Scope.Variable,
+  seen = new Set<Scope.Variable>(),
+): boolean {
+  if (seen.has(variable)) return false;
+  seen.add(variable);
+  const definition: Node = variable.defs[0];
+  if (!definition) return false;
+
+  const comesFromState = (expression: Node): boolean => {
+    const root = rootOf(expression);
+    if (!root) return false;
+    const from = findVariable(context, root, root.name);
+    return from !== null && (isState(from) || isSnapshot(context, from, seen));
+  };
+
+  // The item given to `map` and its like.
+  if (definition.type === 'Parameter') {
+    const fn = definition.node;
+    const call = fn.parent;
+    if (call?.type !== 'CallExpression' || !runsAtOnce(fn, false) || !inRender(call)) return false;
+    const method = methodName(call);
+    if (method === null) return false;
+    const item = fn.params[method.startsWith('reduce') ? 1 : 0];
+    return contains(item, definition.name) && comesFromState(bare(call.callee).object);
+  }
+
+  // `const items = cart.items` in the body.
+  if (definition.type !== 'Variable' || !definition.node.init) return false;
+  if (!inRender(definition.node)) return false;
+  const init = bare(definition.node.init);
+  const picked = init.type === 'CallExpression' && PICKS.has(methodName(init) ?? '');
+  const destructured = definition.node.id.type !== 'Identifier';
+  if (init.type !== 'MemberExpression' && !picked && !(destructured && init.type === 'Identifier')) {
+    return false;
+  }
+  return comesFromState(init);
+}
+
+function contains(pattern: Node, name: Node): boolean {
+  if (!pattern) return false;
+  if (pattern === name) return true;
+  if (pattern.type === 'ObjectPattern') {
+    return pattern.properties.some((p: Node) => contains(p.value ?? p.argument, name));
+  }
+  if (pattern.type === 'ArrayPattern') return pattern.elements.some((e: Node) => contains(e, name));
+  if (pattern.type === 'AssignmentPattern') return contains(pattern.left, name);
+  if (pattern.type === 'RestElement') return contains(pattern.argument, name);
+  return false;
+}
+
+const noSnapshotMutation: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow writing to a part of state that was taken while rendering' },
+    messages: {
+      snapshot:
+        '`{{name}}` was taken while rendering, so it is a read-only snapshot and this write ' +
+        'throws. Change the state itself, for example `todos[index].done = true`.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: Node, target: Node) => {
+      const root = rootOf(target);
+      if (!root) return;
+      const variable = findVariable(context, root, root.name);
+      if (!variable || !isSnapshot(context, variable)) return;
+      context.report({ node, messageId: 'snapshot', data: { name: root.name } });
+    };
+    /** A property of something, as opposed to a variable. */
+    const property = (node: Node, target: Node) => {
+      if (bare(target).type === 'MemberExpression') check(node, target);
+    };
+    return {
+      AssignmentExpression: (node: Node) => property(node, node.left),
+      UpdateExpression: (node: Node) => property(node, node.argument),
+      UnaryExpression: (node: Node) => {
+        if (node.operator === 'delete') property(node, node.argument);
+      },
+      CallExpression: (node: Node) => {
+        if (MUTATORS.has(methodName(node) ?? '')) check(node, bare(node.callee).object);
+      },
+    };
+  },
+};
+
+const noFactoryInRender: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Disallow creating shared state while rendering' },
+    messages: {
+      call:
+        '`{{name}}()` creates state, so this makes new state on every render. Use ' +
+        '`useFactory({{name}})`, or call it at module level.',
+      construct:
+        '`new {{name}}()` creates state, so this makes new state on every render. Use ' +
+        '`useFactory(() => new {{name}}())`, or create it at module level.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const isStateSource = (name: Node) => {
+      const from = importedFrom(findVariable(context, name, name.name));
+      return from !== null && (RUNE_SOURCE.test(from) || from === 're-runes/reactivity');
+    };
+    // What a `$state` of a component starts with is made once.
+    const checked = (node: Node) => inRender(node) && !inCallOf(node, /^\$state(\.raw)?$/);
+    return {
+      NewExpression: (node: Node) => {
+        const callee = bare(node.callee);
+        if (callee.type !== 'Identifier' || !isStateSource(callee) || !checked(node)) return;
+        context.report({ node, messageId: 'construct', data: { name: callee.name } });
+      },
+      CallExpression: (node: Node) => {
+        const callee = bare(node.callee);
+        if (callee.type !== 'Identifier' || !FACTORY_NAME.test(callee.name)) return;
+        if (!isStateSource(callee) || !checked(node)) return;
+        context.report({ node, messageId: 'call', data: { name: callee.name } });
+      },
+    };
+  },
+};
+
+const noSharedCallInRender: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow calls into a rune file whose result a component would not keep up to date',
+    },
+    messages: {
+      unheard:
+        'A component does not hear of the state that `{{name}}()` reads, so what it shows can go ' +
+        'stale. Read the state here, export it as a getter or $derived, or wrap the call in ' +
+        '`$derived(…)`.',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression: (node: Node) => {
+        const callee = bare(node.callee);
+        if (callee.type !== 'Identifier') return;
+        // Hooks subscribe, and factories are the other rule's.
+        if (COMPONENT_OR_HOOK.test(callee.name) || FACTORY_NAME.test(callee.name)) return;
+        const from = importedFrom(findVariable(context, callee, callee.name));
+        if (from === null || !RUNE_SOURCE.test(from)) return;
+        // A $derived follows what its calls read.
+        if (!inRender(node, false) || inCallOf(node, /^(\$derived|\$state(\.raw)?)$/)) return;
+        context.report({ node, messageId: 'unheard', data: { name: callee.name } });
+      },
+    };
+  },
+};
+
+const rules = {
+  'no-factory-in-render': noFactoryInRender,
+  'no-shared-call-in-render': noSharedCallInRender,
+  'no-snapshot-mutation': noSnapshotMutation,
+};
+
+const recommended: Linter.Config = {
+  name: 're-runes/recommended',
+  rules: {
+    're-runes/no-factory-in-render': 'error',
+    // These two can be wrong: about a function that reads no state, and about a
+    // class instance, which may be written to.
+    're-runes/no-shared-call-in-render': 'warn',
+    're-runes/no-snapshot-mutation': 'warn',
+  },
+};
+
+const plugin: ESLint.Plugin & { configs: { recommended: Linter.Config } } = {
+  meta: { name: 're-runes' },
+  rules,
+  configs: { recommended },
+};
+recommended.plugins = { 're-runes': plugin };
+
+export default plugin;

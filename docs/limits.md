@@ -5,7 +5,6 @@ What re-runes does not do, or does differently from what you might expect. Items
 ## Not supported yet
 
 - `$inspect.trace`
-- an ESLint plugin
 
 ## Components that do not update (silent)
 

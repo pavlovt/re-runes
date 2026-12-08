@@ -39,6 +39,13 @@ export function CartButton() {
 
 No provider, no hook, no selector.
 
+## Also
+
+- `$inspect` for logging changes while developing.
+- [`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`](docs/reactivity.md) from `re-runes/reactivity`.
+- [A store per request](docs/server-components.md#a-store-per-request) with `createContextStore`.
+- [An ESLint plugin](docs/eslint.md), `re-runes/eslint`.
+
 ## Install
 
 ```powershell

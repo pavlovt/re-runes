@@ -47,7 +47,7 @@ No. Write a function component.
 
 ### How big is it?
 
-The runtime is about 4 kB gzipped for a component with state, and about 6 kB if you use everything, without React. The compiler is only used while building and adds nothing to what the browser downloads.
+The runtime is about 4 kB gzipped for a component with state and about 7 kB if you use all of re-runes, without React; the reactive Map, Set, Date and URL add about 1.5 kB. The compiler is only used while building and adds nothing to what the browser downloads.
 
 ### Is state kept during Fast Refresh?
 
