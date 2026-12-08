@@ -43,3 +43,27 @@ jobs:
         working-directory: examples/next
       - run: npx playwright test
         working-directory: examples/next
+
+  # The Vite example in the browser: dev server and production build.
+  vite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/vite/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built package.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/vite
+      - run: npx tsc
+        working-directory: examples/vite
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/vite
+      - run: npx playwright test
+        working-directory: examples/vite

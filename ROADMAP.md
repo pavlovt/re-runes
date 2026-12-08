@@ -137,6 +137,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** the Vite example builds and its Playwright tests pass (same behaviour tests as Next.js where they apply); each other bundler has a smoke test that builds a tiny fixture.
 
+**Result (2026-12-08):** done. Details and limits in DESIGN.md under "Decisions from M8".
+
 ### M9 — Developer experience and docs
 
 - Review every error and warning message: says what happened, where, and how to fix it.

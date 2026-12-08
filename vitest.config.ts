@@ -94,7 +94,7 @@ export default defineConfig({
         resolve: { alias: packageAliases },
         test: {
           name: 'core',
-          include: ['test/*.test.ts', 'test/{conformance,next,transform}/*.test.ts'],
+          include: ['test/*.test.ts', 'test/{bundlers,conformance,next,transform}/*.test.ts'],
           environment: 'node',
           // For the garbage collection tests.
           execArgv: ['--expose-gc'],

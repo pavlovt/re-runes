@@ -1,0 +1,50 @@
+import type { ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { CartButton } from '@/components/CartButton';
+import { CartTotal } from '@/components/CartTotal';
+import { ClassTodos, Draft } from '@/components/ClassTodos';
+import { Counter } from '@/components/Counter';
+import { Effects } from '@/components/Effects';
+import { Label } from '@/components/Label';
+import { LineCheck } from '@/components/LineCheck';
+import { Steps } from '@/components/Steps';
+import { TodoList } from '@/components/TodoList';
+
+// A page per path, without a router.
+const pages: Record<string, ReactNode> = {
+  '/': (
+    <>
+      <h1>re-runes with Vite</h1>
+      <Counter />
+      <Steps />
+      <CartButton />
+      <CartTotal />
+      <TodoList />
+      <Label />
+      <LineCheck />
+    </>
+  ),
+  '/effects': (
+    <>
+      <h1>Effects</h1>
+      <Effects />
+      <CartButton />
+    </>
+  ),
+  '/classes': (
+    <>
+      <h1>Classes</h1>
+      <ClassTodos />
+      <Draft />
+    </>
+  ),
+};
+
+createRoot(document.getElementById('root')!).render(
+  <>
+    <nav>
+      <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a>
+    </nav>
+    <main>{pages[location.pathname]}</main>
+  </>,
+);

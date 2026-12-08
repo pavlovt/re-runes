@@ -294,6 +294,21 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
   - to state of a module first loaded while a component renders.
 - State that holds other state is retained by it until removed from the holder, in the browser too: `$state({ item })` in a component keeps that component's object alive as long as `item`.
 
+### Decisions from M8
+
+**One plugin** (`src/unplugin.ts`) serves Vite, Rollup, esbuild, webpack and Rspack, as `re-runes/vite` and so on, each the default export. Next.js keeps its own setup, because Turbopack takes loaders only. Both follow imports to rune files with the same code (`src/follow.ts`), through each bundler's own resolver.
+
+**Vite** keeps what it has for a file when a barrel it imports changes, so the plugin invalidates the files whose rewrite depended on that barrel. It also has Vite prepare `re-runes/internal` up front, which only rewritten code imports.
+
+**React Compiler** with Vite runs through `@rolldown/plugin-babel`; `reRunes()` comes first in `plugins`.
+
+**Known limits:**
+
+- Vite's React plugin adds no Fast Refresh code to `.ts` files, so adding a hook to a custom hook in one breaks the page until a reload, with or without runes.
+- Vite 6 or later is needed for barrels to update while the dev server runs. Only Vite 8 is tested.
+- Rollup, esbuild, webpack and Rspack are tested by building a tiny app, not in a browser or in watch mode.
+- The plugins need Node.js 20.19 or later, which `unplugin` requires.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
@@ -310,7 +325,7 @@ export default withReRunes({ /* existing config */ });
 ```
 
 - `withReRunes` adds a webpack loader with `enforce: 'pre'` and a Turbopack rule (`turbopack.rules`) for `.js/.jsx/.ts/.tsx/.mjs/.mts`, the same pattern `@next/mdx` uses.
-- `re-runes/vite` and plugins for other bundlers come from one codebase via `unplugin`.
+- `re-runes/vite`, `/rollup`, `/esbuild`, `/webpack` and `/rspack` come from one codebase via `unplugin`.
 - Source maps are emitted, so errors point to the original code (one exception under "Decisions from M4").
 
 ### React Compiler
