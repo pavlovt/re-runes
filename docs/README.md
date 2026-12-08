@@ -22,11 +22,13 @@ re-runes brings Svelte 5's runes to React: `$state`, `$derived` and `$effect`, w
 - [Shared modules](shared-modules.md)
 - [Server Components](server-components.md)
 - [React Compiler](react-compiler.md)
+- [TanStack Query](tanstack-query.md)
 - [ESLint plugin](eslint.md)
 - [Coming from Svelte](coming-from-svelte.md)
 - [Coming from Valtio or MobX](coming-from-valtio-mobx.md)
 
 ## Reference
 
+- [Compared with other libraries](comparison.md)
 - [FAQ](faq.md)
 - [Known limits](limits.md)

@@ -75,6 +75,72 @@ declare module '@rolldown/plugin-babel' {
 declare module 'next/navigation' {
   export function useRouter(): { refresh(): void; push(url: string): void };
 }
+declare module '@tanstack/react-query' {
+  type QueryKey = readonly unknown[];
+  export interface QueryObserverResult<T> { data: T | undefined; isPending: boolean }
+  interface QueryOptions<T> { queryKey: QueryKey; queryFn: () => Promise<T> }
+  export class QueryClient {
+    invalidateQueries(filters: { queryKey: QueryKey }): Promise<void>;
+  }
+  export class QueryObserver<T> {
+    constructor(client: QueryClient, options: QueryOptions<T>);
+    getCurrentResult(): QueryObserverResult<T>;
+    subscribe(listener: (result: QueryObserverResult<T>) => void): () => void;
+    setOptions(options: QueryOptions<T>): void;
+  }
+  export function QueryClientProvider(props: { client: QueryClient; children: import('react').ReactNode }): import('react').ReactNode;
+  export function useQuery<T>(options: QueryOptions<T>): QueryObserverResult<T>;
+  export function useMutation<R, V = void>(options: {
+    mutationFn: (variables: V) => Promise<R>;
+    onSuccess?: () => unknown;
+  }): { mutate(variables: V): void; isPending: boolean };
+  export function useQueryClient(): QueryClient;
+}
+// The other libraries on the comparison page.
+declare module 'zustand' {
+  type Set<T> = (partial: Partial<T> | ((state: T) => Partial<T>)) => void;
+  export function create<T>(): (init: (set: Set<T>) => T) => <U>(selector: (state: T) => U) => U;
+}
+declare module 'jotai' {
+  export interface Atom<T> { init: T }
+  export function atom<T>(initial: T): Atom<T>;
+  export function useAtom<T>(atom: Atom<T>): [T, (update: T | ((value: T) => T)) => void];
+}
+declare module '@reduxjs/toolkit' {
+  export type PayloadAction<P> = { type: string; payload: P };
+  type Action = { type: string };
+  export function createSlice<S, R extends Record<string, (state: S, action: PayloadAction<any>) => void>>(options: {
+    name: string;
+    initialState: S;
+    reducers: R;
+  }): {
+    reducer: (state: S | undefined, action: Action) => S;
+    actions: { [K in keyof R]: R[K] extends (state: S, action: PayloadAction<infer P>) => void ? (payload: P) => PayloadAction<P> : never };
+  };
+  export function configureStore<M extends Record<string, (state: any, action: Action) => unknown>>(options: {
+    reducer: M;
+  }): { getState(): { [K in keyof M]: ReturnType<M[K]> }; dispatch(action: Action): void };
+}
+declare module 'react-redux' {
+  export function useSelector<S, U>(selector: (state: S) => U): U;
+  export function useDispatch(): (action: { type: string }) => void;
+}
+declare module 'mobx' {
+  export function makeAutoObservable<T extends object>(target: T): T;
+}
+declare module 'mobx-react-lite' {
+  export function observer<P extends object>(
+    component: (props: P) => import('react').ReactNode,
+  ): (props: P) => import('react').ReactNode;
+}
+declare module 'valtio' {
+  export function proxy<T extends object>(value: T): T;
+  export function useSnapshot<T extends object>(value: T): Readonly<T>;
+}
+declare module '@preact/signals-react' {
+  export interface Signal<T> { value: T }
+  export function signal<T>(value: T): Signal<T>;
+}
 `;
 
 function typeCheck(): Map<string, string[]> {
