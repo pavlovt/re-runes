@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+// searchParam: state in one parameter of the URL.
+import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { effect } from '../src/core/graph';
+import { SearchParam, searchParam } from '../src/reactivity';
+import { readParam, writeParam } from '../src/search-params';
+
+const url = () => window.location.pathname + window.location.search + window.location.hash;
+
+beforeEach(() => window.history.replaceState(null, '', '/list'));
+afterEach(() => vi.restoreAllMocks());
+
+test('reads and writes the parameter, leaving others alone', () => {
+  window.history.replaceState(null, '', '/list?sort=name&page=2#top');
+  const page = searchParam('page', { default: 1, parse: Number });
+  expect(page.current).toBe(2);
+  page.current = 3;
+  expect(url()).toBe('/list?sort=name&page=3#top');
+  expect(page.current).toBe(3);
+});
+
+test('a missing parameter is the default, and the default leaves the URL', () => {
+  const page = searchParam('page', { default: 1, parse: Number });
+  expect(page.current).toBe(1);
+  page.current = 4;
+  expect(url()).toBe('/list?page=4');
+  page.current = 1;
+  expect(url()).toBe('/list');
+});
+
+test('strings need no options', () => {
+  const sort = searchParam('sort');
+  expect(sort.current).toBe('');
+  sort.current = 'name';
+  expect(url()).toBe('/list?sort=name');
+  expectTypeOf(sort).toEqualTypeOf<SearchParam<string>>();
+});
+
+test('a parameter that cannot be parsed is the default', () => {
+  window.history.replaceState(null, '', '/list?on=maybe');
+  const on = searchParam('on', {
+    default: false,
+    parse: (text) => {
+      if (text !== 'true' && text !== 'false') throw new Error('bad');
+      return text === 'true';
+    },
+  });
+  expect(on.current).toBe(false);
+});
+
+test('serialize, and push for Back', () => {
+  const push = vi.spyOn(window.history, 'pushState');
+  const replace = vi.spyOn(window.history, 'replaceState');
+  const tags = searchParam('tags', {
+    default: [] as string[],
+    parse: (text) => text.split(','),
+    serialize: (value) => value.join(','),
+    history: 'push',
+  });
+  tags.current = ['a', 'b'];
+  expect(url()).toBe('/list?tags=a%2Cb');
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(replace).not.toHaveBeenCalled();
+  expect(tags.current).toEqual(['a', 'b']);
+  // The same value again adds no entry.
+  tags.current = ['a', 'b'];
+  expect(push).toHaveBeenCalledTimes(1);
+});
+
+test('instances, Back and Forward keep in step, listening only while read', () => {
+  const add = vi.spyOn(window, 'addEventListener');
+  const a = searchParam('q');
+  const b = searchParam('q');
+  expect(add).not.toHaveBeenCalledWith('popstate', expect.anything());
+  const seen: string[] = [];
+  const stop = effect(() => void seen.push(b.current));
+  a.current = 'x';
+  expect(seen).toEqual(['', 'x']);
+  window.history.replaceState(null, '', '/list?q=y');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  expect(seen).toEqual(['', 'x', 'y']);
+  stop();
+  const remove = vi.spyOn(window, 'removeEventListener');
+  effect(() => void a.current)();
+  expect(remove).toHaveBeenCalledWith('popstate', expect.any(Function));
+});
+
+test('helpers', () => {
+  expect(readParam('?a=1', 'a', { parse: Number })).toBe(1);
+  expect(writeParam('?a=1&b=2', 'a', 5)).toBe('?a=5&b=2');
+  expect(writeParam('?a=1', 'a', 0, { default: 0 })).toBe('');
+});

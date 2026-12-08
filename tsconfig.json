@@ -17,7 +17,8 @@
       "@re-runes/react/internal": ["./src/internal.ts"],
       "@re-runes/react/reactivity": ["./src/reactivity.ts"],
       "@re-runes/react/reactivity/window": ["./src/window.ts"],
-      "@re-runes/react/query": ["./src/query.ts"]
+      "@re-runes/react/query": ["./src/query.ts"],
+      "@re-runes/react/next/navigation": ["./src/next-navigation.ts"]
     }
   },
   "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],

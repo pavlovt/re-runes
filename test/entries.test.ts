@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { $derived, $state, untrack } from '../src/index';
 
 test('every public entry can be imported', async () => {
-  for (const entry of ['index', 'internal', 'reactivity', 'window', 'query', 'next', 'vite', 'rollup', 'esbuild', 'webpack', 'rspack', 'eslint']) {
+  for (const entry of ['index', 'internal', 'reactivity', 'window', 'query', 'next', 'next-navigation', 'vite', 'rollup', 'esbuild', 'webpack', 'rspack', 'eslint']) {
     await expect(import(`../src/${entry}.ts`)).resolves.toBeDefined();
   }
 });

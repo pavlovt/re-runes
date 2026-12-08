@@ -11,6 +11,7 @@ export default defineConfig({
     'src/query.ts',
     'src/next.ts',
     'src/next-loader.ts',
+    'src/next-navigation.ts',
     'src/vite.ts',
     'src/rollup.ts',
     'src/esbuild.ts',

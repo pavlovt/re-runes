@@ -357,6 +357,20 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **Components.** An effect is the same graph effect, so StrictMode's stop and start aborts the first run's signal. A component's `$derived` is a new computed whenever its non-state inputs change, and the old one is dropped; `useAbortReplaced` aborts it from an effect after the commit, so that a render React discards cancels nothing. It does not abort at unmount: StrictMode unmounts and remounts without ending the derived, and its cached result would then never arrive. Svelte aborts a derived when it is destroyed; this is the difference, and the docs say so.
 
+### Decisions from M16
+
+**Design question: a factory or a rune the transform knows?** A class, like `MediaQuery` and `persisted`: `searchParam(name, options)` makes an instance that works at module level and in `$state(...)` of a component, with no change to the transform. A new rune, or a hook the transform treats as state, would need rules for where it may be called and would not help React Compiler, which already accepts instances held in `$state`.
+
+**Two versions, because the URL has two owners.** On a page without a router (`@re-runes/react/reactivity`) `SearchParam` extends `ReactiveValue`: it reads `location.search`, listens to `popstate` and to its own event while something listens, and writes with `history.replaceState` or `pushState`. All instances of the page stay in step through that event. On the server and while hydrating it is `default`.
+
+In the Next.js App Router the router owns the URL, and a Server Component gets it as a prop; an instance outside React cannot see either, so state read there would differ between the server render and the first client render. So the Next.js version is a hook, `useSearchParam` from `@re-runes/react/next/navigation`, that wraps `useSearchParams`, `usePathname` and `useRouter`: server rendering and the browser read the same value, and a change goes through `router.replace` or `push` with `scroll: false`. It is not state of re-runes (React re-renders it through Next.js), so it needs nothing from the transform.
+
+**Its own entry.** `@re-runes/react/next` imports `node:url` for the loader path, which a Client Component cannot bundle. `next` is an optional peer dependency; the package builds against a small ambient declaration of the three hooks (`src/next-modules.d.ts`).
+
+**`set(value)`, not `current = value`, in the hook.** React Compiler rejects assignments to what a hook returns ("This value cannot be modified"), and the milestone's component tests ran with it. The hook returns `{ current, set }`.
+
+**URLs stay clean.** A value equal to `default` is removed from the URL, comparing the serialized text. A `parse` that throws gives `default`. Parameters other than its own, and the hash, are kept. The same value again changes no history entry.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
@@ -409,6 +423,7 @@ declare function $derived<T>(value: T): T;
 - `@re-runes/react`: rune declarations and `useFactory`, with a `react-server` build
 - `@re-runes/react/internal`: runtime used by generated code, with a `react-server` build
 - `@re-runes/react/next`: `withReRunes`
+- `@re-runes/react/next/navigation`: `useSearchParam`, for Client Components
 - `@re-runes/react/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
 

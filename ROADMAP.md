@@ -263,6 +263,8 @@ SvelteKit's advice is to keep state that should survive a reload or reach server
 
 **Done when:** Playwright tests in both examples: change, reload, back and forward, server-rendered value in Next.js with webpack and Turbopack.
 
+**Result (2026-12-08):** done. `searchParam` in `@re-runes/react/reactivity` for pages without a router, and `useSearchParam` in `@re-runes/react/next/navigation` for the App Router (a hook, with `set(value)`; the entry is separate because `@re-runes/react/next` imports Node modules). Playwright tests pass in the Vite example in dev and production and in all four Next.js modes, including the server-rendered HTML. Decisions in DESIGN.md under "Decisions from M16".
+
 ### M17 — State tied to a history entry (from SvelteKit snapshots)
 
 SvelteKit's `snapshot` keeps state, such as a form being filled in or an open panel, with the history entry, in `sessionStorage`, so Back restores it.

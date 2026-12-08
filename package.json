@@ -112,6 +112,16 @@
         "default": "./dist/next.cjs"
       }
     },
+    "./next/navigation": {
+      "import": {
+        "types": "./dist/next-navigation.d.ts",
+        "default": "./dist/next-navigation.js"
+      },
+      "require": {
+        "types": "./dist/next-navigation.d.cts",
+        "default": "./dist/next-navigation.cjs"
+      }
+    },
     "./vite": {
       "import": {
         "types": "./dist/vite.d.ts",
@@ -190,6 +200,7 @@
   "peerDependencies": {
     "@tanstack/react-query": "^5.1.0",
     "eslint": "^9 || ^10",
+    "next": "^15 || ^16",
     "react": "^19"
   },
   "devDependencies": {
@@ -234,6 +245,9 @@
       "optional": true
     },
     "@tanstack/react-query": {
+      "optional": true
+    },
+    "next": {
       "optional": true
     }
   }

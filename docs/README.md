@@ -14,7 +14,7 @@ re-runes brings Svelte 5's runes to React: `$state`, `$derived` and `$effect`, w
 - [`$derived`](derived.md)
 - [`$effect`](effect.md)
 - [`$inspect`](inspect.md)
-- [Reactive `Map`, `Set`, `Date`, `URL`, media queries, window values and persisted state](reactivity.md)
+- [Reactive `Map`, `Set`, `Date`, `URL`, media queries, window values, persisted state and state in the URL](reactivity.md)
 - [`$props`, `$bindable`, `$host`](props-bindable-host.md)
 
 ## Guides

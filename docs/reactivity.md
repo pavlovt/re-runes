@@ -183,3 +183,59 @@ In a component, wrap it as with the other classes: `$state(persisted('draft', ''
 
 - **Bad data does not break the page.** Text that cannot be read, a version without `migrate`, a full or blocked storage: you get a warning that names the key, and the value starts from `initial`. What is already stored is left alone until the value changes.
 - Keep `initial` and what you store plain: objects, arrays and primitives. Do not put secrets in it; anything in the page's script can read web storage.
+
+## State in the URL: `searchParam`
+
+State that should survive a reload, be linked to, or reach server rendering, such as a filter, a sort order or a page number, belongs in the URL's search parameters. `searchParam(name, options?)` makes one of them a variable.
+
+```ts file=filters.rune.ts
+import { searchParam } from '@re-runes/react/reactivity';
+
+export const page = searchParam('page', { default: 1, parse: Number, history: 'push' });
+export const sort = searchParam('sort', { default: 'name' });
+```
+
+```tsx file=filters.tsx
+import { page, sort } from './filters.rune';
+
+export function Filters() {
+  return (
+    <div>
+      <p>
+        page {page.current}, sorted by {sort.current}
+      </p>
+      <button onClick={() => (page.current += 1)}>Next page</button>
+    </div>
+  );
+}
+```
+
+On `/list?page=3`, `page.current` is `3`. Assigning changes the address bar without reloading the page, and every component that reads it updates, also after Back and Forward.
+
+| Option | Default | |
+| --- | --- | --- |
+| `default` | `''` | The value while the parameter is missing. Setting the default removes the parameter, so `?page=1` never appears. |
+| `parse` | none | Turns the text into the value, such as `Number`. If it throws, the value is `default`: a hand-edited URL does not break the page. |
+| `serialize` | `String` | Turns the value into text. |
+| `history` | `'replace'` | `'push'` adds a history entry for each change, so that Back goes to the previous value. |
+
+This version is for pages that the browser renders, such as a Vite app. On the server, and while hydrating, it is `default`, since the server has no address bar to read.
+
+### In Next.js
+
+The App Router owns the URL, and a Server Component gets it as a prop, so the Next.js version is a hook that goes through the router. It comes from its own entry, `@re-runes/react/next/navigation`, because `@re-runes/react/next` is for `next.config`.
+
+```tsx file=next-filters.tsx
+'use client';
+
+import { useSearchParam } from '@re-runes/react/next/navigation';
+
+export function Filters() {
+  const page = useSearchParam('page', { default: 1, parse: Number, history: 'push' });
+  return <button onClick={() => page.set(page.current + 1)}>page {page.current}</button>;
+}
+```
+
+It takes the same options. Read the value as `page.current` and change it with `page.set(value)`, which calls `router.replace` (or `router.push`) without scrolling. It is `set(...)` and not an assignment because React Compiler does not allow changing what a hook returns.
+
+Server rendering shows the real value. The Server Component of the page can read `searchParams` as usual, and gets the new value after a change. The page must be rendered per request (reading `searchParams` does that) or the component placed inside `<Suspense>`, as Next.js requires for `useSearchParams`.
