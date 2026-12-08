@@ -179,6 +179,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** `npm pack` contents reviewed, install from the packed tarball works in both examples, the user has approved publishing.
 
+**Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything. The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
+
 ## Phase 3 — later
 
 In rough priority order:
