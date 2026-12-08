@@ -15,7 +15,8 @@
     "paths": {
       "@re-runes/react": ["./src/index.ts"],
       "@re-runes/react/internal": ["./src/internal.ts"],
-      "@re-runes/react/reactivity": ["./src/reactivity.ts"]
+      "@re-runes/react/reactivity": ["./src/reactivity.ts"],
+      "@re-runes/react/query": ["./src/query.ts"]
     }
   },
   "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],

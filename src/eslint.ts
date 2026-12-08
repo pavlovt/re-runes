@@ -12,6 +12,8 @@ type Node = any;
 const RUNE_SOURCE = /\.rune(\.[cm]?[jt]sx?)?$/;
 const COMPONENT_OR_HOOK = /^([A-Z]|use[A-Z0-9])/;
 const FACTORY_NAME = /^(create|make)[A-Z0-9]/;
+/** Entries of this package whose classes and factories create state. */
+const STATE_ENTRIES = ['@re-runes/react/reactivity', '@re-runes/react/query'];
 const ITERATORS = new Set([
   'every',
   'filter',
@@ -252,7 +254,7 @@ const noFactoryInRender: Rule.RuleModule = {
   create(context) {
     const isStateSource = (name: Node) => {
       const from = importedFrom(findVariable(context, name, name.name));
-      return from !== null && (RUNE_SOURCE.test(from) || from === '@re-runes/react/reactivity');
+      return from !== null && (RUNE_SOURCE.test(from) || STATE_ENTRIES.includes(from));
     };
     // What a `$state` of a component starts with is made once.
     // What `useState(() => …)` creates is made while rendering too.

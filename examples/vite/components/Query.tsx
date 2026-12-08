@@ -1,9 +1,10 @@
-import { QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { $derived, $state } from '@re-runes/react';
-import { addTodo, fetchTodos, queryClient, renameTodo, type Todo } from '@/stores/api';
-import { filter, todosQuery } from '@/stores/todos-query.rune';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { $derived, $state, useFactory } from '@re-runes/react';
+import { createMutation, createQuery } from '@re-runes/react/query';
+import { addTodo, fetchTodos, queryClient, renameTodo, todosQuery, type Todo } from '@/stores/api';
+import { filter, todos } from '@/stores/todos-query.rune';
 
-// useQuery with a key from $state, and a $derived from its data.
+// TanStack Query's own hook, with a key from $state and a $derived from its data.
 function Todos() {
   const view = $state({ status: 'all' as 'all' | 'open' });
   const query = useQuery({ queryKey: ['todos', view.status], queryFn: () => fetchTodos(view.status) });
@@ -22,23 +23,24 @@ function Todos() {
   );
 }
 
-// useMutation with a draft in $state.
+// A mutation of one component: it gets the draft as it is, and invalidates the todos.
 function AddTodo() {
   const draft = $state({ title: '' });
-  const client = useQueryClient();
-  const add = useMutation({
-    mutationFn: addTodo,
-    onSuccess: () => {
-      draft.title = '';
-      return client.invalidateQueries({ queryKey: ['todos'] });
-    },
-  });
+  const add = useFactory(() =>
+    createMutation(() => ({
+      mutationFn: addTodo,
+      invalidates: [['todos']],
+      onSuccess: () => {
+        draft.title = '';
+      },
+    })),
+  );
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        add.mutate($state.snapshot(draft));
+        add.mutate(draft);
       }}
     >
       <input aria-label="New todo" value={draft.title} onChange={(event) => (draft.title = event.target.value)} />
@@ -50,11 +52,12 @@ function AddTodo() {
 // An editable copy of server data: state starts from the data, and `key` starts it over.
 function Rename({ todo }: { todo: Todo }) {
   const draft = $state({ title: todo.title });
-  const client = useQueryClient();
-  const rename = useMutation({
-    mutationFn: () => renameTodo(todo.id, draft.title),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['todos'] }),
-  });
+  const rename = useFactory(() =>
+    createMutation(() => ({
+      mutationFn: () => renameTodo(todo.id, draft.title),
+      invalidates: [['todos']],
+    })),
+  );
 
   return (
     <p>
@@ -65,17 +68,17 @@ function Rename({ todo }: { todo: Todo }) {
 }
 
 function First() {
-  const query = useQuery({ queryKey: ['todos', 'all'], queryFn: () => fetchTodos('all') });
-  const first = query.data?.[0];
+  const all = useFactory(() => createQuery(() => todosQuery('all')));
+  const first = all.data?.[0];
   return first ? <Rename key={first.id} todo={first} /> : null;
 }
 
-// The shared observer: no hook, read like any shared state.
+// The shared query: no hook, read like any shared state.
 function SharedCount() {
   return (
     <section data-testid="shared">
       <button onClick={() => (filter.status = filter.status === 'all' ? 'open' : 'all')}>shared {filter.status}</button>
-      <p data-testid="shared-count">{todosQuery.result.data?.length ?? '…'} todos</p>
+      <p data-testid="shared-count">{todos.data?.length ?? '…'} todos</p>
     </section>
   );
 }

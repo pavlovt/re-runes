@@ -6,6 +6,7 @@ import reRunes from '../src/eslint';
 
 const HEAD = `import { $derived, $state, useFactory } from '@re-runes/react';
 import { ReactiveSet } from '@re-runes/react/reactivity';
+import { createQuery } from '@re-runes/react/query';
 import { cart, createCounter, getTotal, Todo, useCart, total } from './cart.rune';
 import { format } from './format';
 `;
@@ -63,6 +64,7 @@ describe('no-factory-in-render', () => {
     ['a factory', component('const counter = createCounter();')],
     ['a class', component('const todo = new Todo();')],
     ['a reactive built-in', component('const ids = new ReactiveSet();')],
+    ['a query', component('const todos = createQuery(() => ({ queryKey: [1] }));')],
     ['in a useMemo', component('const todo = useMemo(() => new Todo(), []);')],
     ['in the initializer of a useState', component('const [c] = useState(() => createCounter());')],
     ['in a $derived', component('const todo = $derived(new Todo());')],

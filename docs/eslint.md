@@ -52,7 +52,7 @@ export function Counter() {
 }
 ```
 
-It looks at `new` of anything imported from a rune file or from `@re-runes/react/reactivity`, and at calls of imported functions named `create…` or `make…`.
+It looks at `new` of anything imported from a rune file, `@re-runes/react/reactivity` or `@re-runes/react/query`, and at calls of imported functions named `create…` or `make…`.
 
 ### `re-runes/no-shared-call-in-render` (warning)
 

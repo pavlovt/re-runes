@@ -9,6 +9,8 @@ import forRollup from '../src/rollup';
 import forRspack from '../src/rspack';
 import forVite from '../src/vite';
 import forWebpack from '../src/webpack';
+import { queryOptions } from '@tanstack/react-query';
+import { createMutation, createQuery } from '../src/query';
 
 function declarations() {
   let count = $state(0);
@@ -65,9 +67,38 @@ function setup() {
   }
 }
 
+function queries() {
+  const todos = createQuery(() => ({ queryKey: ['todos'], queryFn: () => Promise.resolve(['a']) }));
+  expectTypeOf(todos.data).toEqualTypeOf<string[] | undefined>();
+  if (todos.isSuccess) expectTypeOf(todos.data).toEqualTypeOf<string[]>();
+
+  const count = createQuery(() => ({
+    queryKey: ['todos'],
+    queryFn: () => Promise.resolve(['a']),
+    select: (data) => data.length,
+  }));
+  expectTypeOf(count.data).toEqualTypeOf<number | undefined>();
+
+  // TanStack Query's own option factories fit.
+  const shared = queryOptions({ queryKey: ['todo', 1], queryFn: () => Promise.resolve({ id: 1 }) });
+  expectTypeOf(createQuery(() => shared).data).toEqualTypeOf<{ id: number } | undefined>();
+
+  const add = createMutation(() => ({
+    mutationFn: (todo: { title: string }) => Promise.resolve(todo.title.length),
+    invalidates: (data, variables) => [['todos', data, variables.title]],
+  }));
+  add.mutate({ title: 'a' });
+  expectTypeOf(add.mutateAsync({ title: 'a' })).toEqualTypeOf<Promise<number>>();
+  // @ts-expect-error variables of another type
+  add.mutate({ name: 'a' });
+
+  const ping = createMutation(() => ({ mutationFn: () => Promise.resolve() }));
+  ping.mutate();
+}
+
 test('type tests', () => {
   // Both builds of `@re-runes/react` have the same types.
   expectTypeOf(server.useFactory).toEqualTypeOf<typeof useFactory>();
   expectTypeOf(server.$state).toEqualTypeOf<typeof $state>();
-  expectTypeOf([declarations, classes, setup]).toBeArray();
+  expectTypeOf([declarations, classes, setup, queries]).toBeArray();
 });

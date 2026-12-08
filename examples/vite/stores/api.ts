@@ -1,5 +1,6 @@
 // A server for the TanStack Query page, kept in memory, with a short delay.
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, queryOptions } from '@tanstack/react-query';
+import { setQueryClient } from '@re-runes/react/query';
 
 export type Todo = { id: number; title: string; done: boolean };
 
@@ -34,4 +35,9 @@ export function renameTodo(id: number, title: string): Promise<Todo> {
   return later(todo);
 }
 
+// A key and its fetch, written once.
+export const todosQuery = (status: 'all' | 'open') =>
+  queryOptions({ queryKey: ['todos', status], queryFn: () => fetchTodos(status) });
+
 export const queryClient = new QueryClient();
+setQueryClient(queryClient);

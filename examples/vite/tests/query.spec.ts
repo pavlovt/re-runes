@@ -1,4 +1,4 @@
-// TanStack Query beside runes, in every mode.
+// TanStack Query beside runes, and through @re-runes/react/query, in every mode.
 import type { Page } from '@playwright/test';
 import { expect, test } from './page';
 
@@ -39,7 +39,7 @@ test('state started from query data can be edited and saved', async ({ page }) =
   await expect(page.getByTestId('todos').getByRole('listitem').first()).toHaveText('Write more');
 });
 
-test('a QueryObserver in a rune file follows shared state, without a hook', async ({ page }) => {
+test('a createQuery in a rune file follows shared state, without a hook', async ({ page }) => {
   await open(page);
   const count = page.getByTestId('shared-count');
   await expect(count).toHaveText('2 todos');

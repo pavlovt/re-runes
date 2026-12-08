@@ -75,27 +75,6 @@ declare module '@rolldown/plugin-babel' {
 declare module 'next/navigation' {
   export function useRouter(): { refresh(): void; push(url: string): void };
 }
-declare module '@tanstack/react-query' {
-  type QueryKey = readonly unknown[];
-  export interface QueryObserverResult<T> { data: T | undefined; isPending: boolean }
-  interface QueryOptions<T> { queryKey: QueryKey; queryFn: () => Promise<T> }
-  export class QueryClient {
-    invalidateQueries(filters: { queryKey: QueryKey }): Promise<void>;
-  }
-  export class QueryObserver<T> {
-    constructor(client: QueryClient, options: QueryOptions<T>);
-    getCurrentResult(): QueryObserverResult<T>;
-    subscribe(listener: (result: QueryObserverResult<T>) => void): () => void;
-    setOptions(options: QueryOptions<T>): void;
-  }
-  export function QueryClientProvider(props: { client: QueryClient; children: import('react').ReactNode }): import('react').ReactNode;
-  export function useQuery<T>(options: QueryOptions<T>): QueryObserverResult<T>;
-  export function useMutation<R, V = void>(options: {
-    mutationFn: (variables: V) => Promise<R>;
-    onSuccess?: () => unknown;
-  }): { mutate(variables: V): void; isPending: boolean };
-  export function useQueryClient(): QueryClient;
-}
 // The other libraries on the comparison page.
 declare module 'zustand' {
   type Set<T> = (partial: Partial<T> | ((state: T) => Partial<T>)) => void;
@@ -170,6 +149,7 @@ function typeCheck(): Map<string, string[]> {
     paths: {
       '@re-runes/react': ['src/index.ts'],
       '@re-runes/react/reactivity': ['src/reactivity.ts'],
+      '@re-runes/react/query': ['src/query.ts'],
       '@re-runes/react/eslint': ['src/eslint.ts'],
       '@re-runes/react/next': ['src/next.ts'],
       '@re-runes/react/vite': ['src/vite.ts'],
