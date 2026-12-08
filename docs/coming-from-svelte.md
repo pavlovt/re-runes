@@ -56,6 +56,7 @@ export function Name() {
 | `$effect.pre` | runs after the DOM has changed, before paint |
 | effects under `$effect.root` | run synchronously after each write |
 | `$effect.tracking()` | `false` while a component renders |
+| `getAbortSignal()` from `svelte` | [the same name](effect.md#getabortsignal), from `@re-runes/react`. In a component's `$derived` it aborts when a prop it uses changes, and not at unmount |
 | `$inspect.trace` | the same, in development and in the browser; it logs the name and value of what changed |
 | `$inspect` | in a component, logs after the screen updates |
 | `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `@re-runes/react/reactivity`. In a component, wrap in `$state` |

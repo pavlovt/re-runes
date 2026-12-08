@@ -251,6 +251,8 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 
 **Done when:** unit tests for re-run, dispose and StrictMode; the effect page in the docs shows `fetch` with it; a type test.
 
+**Result (2026-12-08):** done. `getAbortSignal` from `@re-runes/react`, for `$effect`, `$effect.pre`, `$effect.root` and `$derived.by`. A component's `$derived` aborts when its inputs change, not at unmount. Decisions in DESIGN.md under "Decisions from M15".
+
 ### M16 — State in the URL (from SvelteKit)
 
 SvelteKit's advice is to keep state that should survive a reload or reach server rendering (filters, sort order, a page number) in the URL's search params. re-runes can make that a plain variable.

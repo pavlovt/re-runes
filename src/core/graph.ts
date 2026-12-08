@@ -25,6 +25,36 @@ interface Job {
   flush(): void;
 }
 
+/** The signal handed out for each running effect or derived. */
+const controllers = new WeakMap<object, AbortController>();
+
+/** Aborts the signal that `node` handed out, if any. */
+export function abort(node: object): void {
+  const controller = controllers.get(node);
+  if (!controller) return;
+  controllers.delete(node);
+  controller.abort();
+}
+
+/**
+ * An `AbortSignal` that aborts when the `$derived` or `$effect` that is running
+ * runs again, or when that effect is disposed. An effect's aborts before its
+ * cleanup runs.
+ */
+export function getAbortSignal(): AbortSignal {
+  const node = activeObserver;
+  if (!node) {
+    throw new Error(
+      're-runes: getAbortSignal() can only be called while a $derived, $derived.by, $effect or ' +
+        '$effect.pre is running, not in a component body, an event handler or after an await. ' +
+        'Call it at the top of the function and keep the signal.',
+    );
+  }
+  let controller = controllers.get(node);
+  if (!controller) controllers.set(node, (controller = new AbortController()));
+  return controller.signal;
+}
+
 export abstract class Source<T> {
   version = 0;
   readonly subs = new Set<Subscriber>();
@@ -201,6 +231,7 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
     const before = this.deps;
     const previousObserver = activeObserver;
     this.deps = new Map();
+    abort(this);
     activeObserver = this;
     this.running = true;
     try {
@@ -267,6 +298,7 @@ class EffectNode implements Observer, Subscriber, Job {
     this.ran = true;
 
     batch(() => {
+      abort(this);
       this.runCleanup();
       if (this.disposed) return;
 
@@ -297,6 +329,7 @@ class EffectNode implements Observer, Subscriber, Job {
   dispose = (): void => {
     if (this.disposed) return;
     this.disposed = true;
+    abort(this);
     for (const dep of this.deps.keys()) dep.unsubscribe(this);
     // Whoever keeps the dispose function must not keep what the effect used.
     this.deps.clear();

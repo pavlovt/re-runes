@@ -97,6 +97,35 @@ export function Search() {
 }
 ```
 
+## `getAbortSignal`
+
+`getAbortSignal()` returns an `AbortSignal` that aborts when the effect runs again or is disposed, so that a request that is out of date can be cancelled. Call it at the top of the effect, not after an `await`, and keep the signal.
+
+```tsx file=results.tsx
+import { $effect, $state, getAbortSignal } from '@re-runes/react';
+
+export function Results({ query }: { query: string }) {
+  let results = $state<string[]>([]);
+
+  $effect(() => {
+    const signal = getAbortSignal();
+    fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal })
+      .then((response) => response.json())
+      .then((found: string[]) => (results = found))
+      .catch((error) => {
+        if (!signal.aborted) throw error;
+      });
+  });
+
+  return <p>{results.length} results</p>;
+}
+```
+
+- The signal aborts **before** the cleanup function runs. In Strict Mode, the first run's signal is aborted when the effect starts again.
+- It works the same in `$effect.pre`, in effects in factories and in `$effect.root`. In a `$derived.by` it aborts when the derived is computed again; in a component, also when a prop that it uses changes. It does not abort when a component unmounts: use an effect for work that must stop then.
+- Anywhere else, in a component body, an event handler, a cleanup function or after an `await`, it throws and names where it can be called.
+- Aborting makes `fetch` reject with an `AbortError`, so check `signal.aborted` as above before treating a rejection as a failure.
+
 ## Writing state in an effect
 
 It works, and the component renders again. An effect that changes what it also reads runs again until the value settles; after 25 runs that set each other off, it throws.

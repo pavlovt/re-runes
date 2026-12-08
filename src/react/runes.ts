@@ -11,6 +11,7 @@ import {
   useInsertionEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -18,6 +19,7 @@ import {
   Computed,
   Signal,
   Source,
+  abort,
   computed,
   currentObserver,
   enqueue,
@@ -327,7 +329,21 @@ export function useDerivedRune<T>(scope: RuneScope, fn: () => T, inputs?: unknow
     const live = computed(fn);
     return { render: renderView(() => live.get()), live };
   }, deps);
+  useAbortReplaced(derived);
   return useDerived(scope, derived);
+}
+
+/**
+ * When a derived is replaced by one made for new inputs, aborts the signal that
+ * the old one handed out. After the commit, so that a render React drops aborts
+ * nothing; and not at unmount, since StrictMode's does not end the derived.
+ */
+function useAbortReplaced(derived: Derived<unknown>): void {
+  const previous = useRef<Derived<unknown>>(undefined);
+  useEffect(() => {
+    if (previous.current && previous.current !== derived) abort(previous.current.live);
+    previous.current = derived;
+  }, [derived]);
 }
 
 /**
@@ -345,6 +361,7 @@ export function useWritableDerivedRune<T>(
     const live = computed(fn);
     return { render: renderView(() => live.get()), live };
   }, deps);
+  useAbortReplaced(derived);
   return useDerived(scope, derived);
 }
 

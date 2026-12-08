@@ -349,6 +349,14 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **Versions.** With `version`, the stored form is `{ version, value }`. Data without that shape counts as version 0.
 
+### Decisions from M15
+
+**One controller per running observer.** `getAbortSignal()` reads the running effect or computed (`activeObserver`) and hands out the signal of a controller kept in a `WeakMap` under it. The controller is aborted, and forgotten so that the next run makes a new one, when the effect or computed is about to run again, and when an effect is disposed. In an effect the abort comes before its cleanup. A run that is skipped because nothing it read changed aborts nothing.
+
+**Anywhere else it throws**, also in a cleanup (those run untracked) and after an `await` (the observer is gone), with a message that says where it can be called.
+
+**Components.** An effect is the same graph effect, so StrictMode's stop and start aborts the first run's signal. A component's `$derived` is a new computed whenever its non-state inputs change, and the old one is dropped; `useAbortReplaced` aborts it from an effect after the commit, so that a render React discards cancels nothing. It does not abort at unmount: StrictMode unmounts and remounts without ending the derived, and its cached result would then never arrive. Svelte aborts a derived when it is destroyed; this is the difference, and the docs say so.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

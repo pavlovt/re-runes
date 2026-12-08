@@ -1,7 +1,8 @@
 // What only code with runes can express, so only the runes projects run these.
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, expect, test } from 'vitest';
-import { Greeting, Nested, Theme } from '../sources/effect-patterns';
+import { Doubled, Greeting, Nested, Search, Theme } from '../sources/effect-patterns';
 import { mirrored, settings } from '../sources/effect-patterns-store.rune';
 
 let lines: string[] = [];
@@ -46,4 +47,29 @@ test('$effect.root at module level runs at once, without a component', () => {
   settings.theme = 'dark';
   settings.theme = 'blue';
   expect(mirrored).toEqual(['dark', 'blue']);
+});
+
+test('getAbortSignal in an effect aborts on re-run and on unmount', () => {
+  const { unmount } = render(<Search log={log} />);
+  expect(taken()).toEqual(['start a']);
+  fireEvent.change(screen.getByLabelText('query'), { target: { value: 'b' } });
+  expect(taken()).toEqual(['abort a', 'start b']);
+  unmount();
+  expect(taken()).toEqual(['abort b']);
+});
+
+test('getAbortSignal in a StrictMode effect: the first run is aborted', () => {
+  render(
+    <StrictMode>
+      <Search log={log} />
+    </StrictMode>,
+  );
+  expect(taken()).toEqual(['start a', 'abort a', 'start a']);
+});
+
+test('getAbortSignal in a $derived.by of a component', () => {
+  const { rerender } = render(<Doubled n={1} log={log} />);
+  expect(taken()).toEqual([]);
+  rerender(<Doubled n={2} log={log} />);
+  expect(taken()).toEqual(['abort 1']);
 });

@@ -1,4 +1,4 @@
-import { $derived, $effect, $state, untrack } from '@re-runes/react';
+import { $derived, $effect, $state, getAbortSignal, untrack } from '@re-runes/react';
 import { settings } from './effect-patterns-store.rune';
 
 type Log = (line: string) => void;
@@ -35,4 +35,23 @@ export function Nested({ log }: { log: Log }) {
       <button onClick={() => inner++}>inner</button>
     </>
   );
+}
+
+export function Search({ log }: { log: (line: string) => void }) {
+  let query = $state('a');
+  $effect(() => {
+    const abort = getAbortSignal();
+    const value = query;
+    log(`start ${value}`);
+    abort.addEventListener('abort', () => log(`abort ${value}`));
+  });
+  return <input aria-label="query" value={query} onChange={(e) => (query = e.target.value)} />;
+}
+
+export function Doubled({ n, log }: { n: number; log: (line: string) => void }) {
+  const doubled = $derived.by(() => {
+    getAbortSignal().addEventListener('abort', () => log(`abort ${n}`));
+    return n * 2;
+  });
+  return <p>{doubled}</p>;
 }
