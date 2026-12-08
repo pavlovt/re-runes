@@ -4,7 +4,7 @@
 
 1. Check that the name `@re-runes/react` is free on npm.
 2. Make the GitHub repository public. Provenance, which `package.json` asks for, does not work from a private one.
-3. On npmjs.com, in the package's **Settings**, add a trusted publisher: GitHub Actions, user `pavlovt`, repository `re-runes`, workflow `publish.yml`, no environment, with **Allow npm publish** ticked. The workflow then publishes without a token, so the repository needs no `NPM_TOKEN` secret.
+3. On npmjs.com, in the package's **Settings**, add a trusted publisher: GitHub Actions, user `pavlovt`, repository `re-runes`, workflow `release.yml`, no environment, with **Allow npm publish** ticked. The workflow then publishes without a token, so the repository needs no `NPM_TOKEN` secret.
 4. Take "not released yet" out of `README.md`, `docs/` and `scripts/website.mjs` (`NOTICE`), and the install-from-a-clone note out of the two getting-started pages.
 
 ## Each release
