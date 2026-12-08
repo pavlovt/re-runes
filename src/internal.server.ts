@@ -2,8 +2,6 @@
 // renders once and React has no state hooks there, so state is a plain value.
 // Nothing here may use a React hook, or import ./react/runes.
 
-import { cache } from 'react';
-import { setServerRenderCheck } from './core/guard';
 import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
 import { Lazy } from './core/proxy';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
@@ -12,17 +10,6 @@ export type { DerivedRune, RuneScope, StateRune };
 export { computed, isTracking } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
-
-// React remembers a cached call only while it renders a request, so two calls give
-// the same object only then: not in a Server Action or route handler.
-const probe = cache(() => ({}));
-setServerRenderCheck(() => {
-  try {
-    return probe() === probe();
-  } catch {
-    return false;
-  }
-});
 
 export function useRuneScope(): RuneScope {
   return { seen: new Map() };
@@ -70,7 +57,10 @@ export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (..
 
 export function assertNotRendering(_name: string): void {}
 
-// Effects belong to the browser: nothing here runs them.
+// Effects belong to the browser: nothing here runs them, or compares what they use.
+export function fresh(value: unknown): unknown {
+  return value;
+}
 export function useInspectRune(_read: () => unknown[], _inputs: unknown[]): void {}
 export function inspect(_read: () => unknown[]): void {}
 export function useEffectRune(_fn: EffectFn, _inputs: unknown[]): void {}

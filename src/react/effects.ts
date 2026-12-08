@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import type { Cleanup, EffectFn, Scheduler } from '../core/graph';
 import { inspection, type Inspector } from '../core/inspect';
 import { deferred, effect } from '../core/owner';
+import { isPlain } from '../core/proxy';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -52,6 +53,57 @@ class CommitQueue {
   }
 }
 
+/** An input that is made while rendering, so that it can be a new object every time. */
+class Fresh {
+  constructor(readonly value: unknown) {}
+}
+
+export function fresh(value: unknown): unknown {
+  return new Fresh(value);
+}
+
+/**
+ * Whether two values hold the same. Plain data, dates, maps and sets are compared
+ * inside, and anything else, such as a function or a class instance, by identity.
+ */
+function sameContents(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true;
+  // The depth stops at data that contains itself.
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || depth > 20) return false;
+  const kind = Object.getPrototypeOf(a);
+  if (kind !== Object.getPrototypeOf(b)) return false;
+  if (kind === Date.prototype) return Object.is((a as Date).getTime(), (b as Date).getTime());
+  if (kind === Map.prototype || kind === Set.prototype) {
+    return sameContents([...(a as Set<unknown>)], [...(b as Set<unknown>)], depth + 1);
+  }
+  if (!isPlain(a)) return false;
+  const keys = Reflect.ownKeys(a);
+  return (
+    keys.length === Reflect.ownKeys(b).length &&
+    keys.every((key) => {
+      const left = Object.getOwnPropertyDescriptor(a, key)!;
+      const right = Object.getOwnPropertyDescriptor(b, key);
+      // A getter is not called, so an object with one counts as changed.
+      return (
+        !!right && 'value' in left && 'value' in right && sameContents(left.value, right.value, depth + 1)
+      );
+    })
+  );
+}
+
+/**
+ * The deps to give React: each fresh input stays what it was while what is in it
+ * does not change.
+ */
+export function useInputs(inputs: unknown[]): unknown[] {
+  const [kept] = useState(() => new Map<number, unknown>());
+  return inputs.map((input, i) => {
+    if (!(input instanceof Fresh)) return input;
+    if (!kept.has(i) || !sameContents(kept.get(i), input.value)) kept.set(i, input.value);
+    return kept.get(i);
+  });
+}
+
 /**
  * Starts effects after the commit, and again when `inputs` change. What they
  * read brings re-runs through the commit queue.
@@ -63,9 +115,10 @@ export function useStarted(
 ): void {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [queue] = useState(() => new CommitQueue(rerender));
+  const deps = useInputs(inputs);
   useAfter(() => queue.flush());
   // `start` is new on every render; `inputs` says when to take the new one.
-  useAfter(() => start(queue.schedule), inputs);
+  useAfter(() => start(queue.schedule), deps);
 }
 
 /**

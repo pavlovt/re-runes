@@ -39,6 +39,22 @@ describe('inputs of an effect', () => {
     expect(inputs(body, params)).toBe(expected);
   });
 
+  // What is built while rendering is a new object every time: its contents count.
+  test.each([
+    ['a local object', 'const o = { a: props.a };\n$effect(() => log(o));', '$$fresh(o)'],
+    ['a sorted copy', 'const s = [...props.items].sort();\n$effect(() => log(s));', '$$fresh(s)'],
+    ['a default for a missing value', 'const l = props.list ?? [];\n$effect(() => log(l));', '$$fresh(l)'],
+    ['a default in a pattern', 'const { list = [] } = props;\n$effect(() => log(list));', '$$fresh(list)'],
+    ['a default of a prop', '$effect(() => log(tags));', '$$fresh(tags)', '{ tags = [] }'],
+    ['the rest of the props', '$effect(() => log(rest));', '$$fresh(rest)', '{ a, ...rest }'],
+    ['not a part taken from props', 'const { user } = props;\n$effect(() => log(user));', 'user'],
+    ['not another name for a prop', 'const u = props.user ?? null;\n$effect(() => log(u));', 'u'],
+    ['not a primitive', 'const n = props.a + 1;\n$effect(() => log(n));', 'n'],
+    ['not what a hook returns', 'const m = useMemo(() => ({}), []);\n$effect(() => log(m));', 'm'],
+  ])('%s', (_, body, expected, params?) => {
+    expect(inputs(body, params)).toBe(expected);
+  });
+
   test('$effect.pre has them too', () => {
     const code = `${HEAD}export function C({ a }) { $effect.pre(() => log(a)); }`;
     expect(transform(code, 'a.tsx')!.code).toContain('usePreEffectRune(() => log(a), [a]);');

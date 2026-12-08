@@ -158,7 +158,7 @@ export function Like({ saved }: { saved: number }) {
 }
 ```
 
-- "Computed from" means the state it reads and, in a component, the props and other values it uses. A parent that passes a new object or array on every render resets a `$derived` that uses it every time.
+- "Computed from" means the state it reads and, in a component, the props and other values it uses. A parent that passes a new object or array on every render resets a `$derived` that uses it every time. One that the component builds itself, such as a sorted copy, resets it only when what is in it changes.
 - Declare it with `const` to rule out assignment.
 - What you assign is kept as it is. Like the computed value, it is not made deeply reactive.
 - A `$derived` field of a class can be assigned too.

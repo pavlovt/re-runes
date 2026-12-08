@@ -68,7 +68,7 @@ export function Logger() {
 }
 ```
 
-`ref.current`, `window` and other changeable things that are not state never run an effect again. A function prop that is new on every render runs the effect on every render.
+`ref.current`, `window` and other changeable things that are not state never run an effect again. An object or array that the component builds while rendering, such as `const options = { limit }`, a sorted copy or the default in `{ tags = [] }`, counts as changed only when what is in it changes. A prop, or what a hook returns, counts as changed when it is another object, as in React. A function that is new on every render, also one inside such an object, runs the effect on every render.
 
 Declare what an effect uses above it. An effect that uses a variable declared later is a compile error.
 
@@ -211,7 +211,7 @@ export function describeCaller() {
 }
 ```
 
-**This differs from Svelte:** in a component's own render it is `false`, although the component updates when the state it shows changes. Svelte gives `true` in the markup. In a Server Component it is always `false`.
+**This differs from Svelte:** in a component's own render it is `false`, although the component updates when the state it shows changes. Svelte gives `true` in the markup. In the body of a Server Component it is `false`.
 
 ## When not to use an effect
 

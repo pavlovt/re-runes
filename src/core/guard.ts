@@ -2,12 +2,27 @@
 // component renders there would show one user's data to another, so it is refused,
 // in production too. In the browser nothing here does anything.
 
+import { cache } from 'react';
+
 // Not `window`, which some servers define.
 export const SERVER = typeof document === 'undefined';
 
 /** How many components are being called. */
 let depth = 0;
-let alsoRendering: () => boolean = () => false;
+
+// A Server Component is not called through `inComponent`. React remembers a cached
+// call only while it renders a request, so two calls give the same object only then:
+// not in a Server Action or route handler, and never with the React that renders in
+// the browser or to HTML. This is not set up by whoever builds for the server: a
+// bundler may leave out a module that is only passed through, with what it would do.
+const probe = cache(() => ({}));
+let alsoRendering = (): boolean => {
+  try {
+    return probe() === probe();
+  } catch {
+    return false;
+  }
+};
 /** State that was not created during a render. */
 const shared = new WeakSet<object>();
 
@@ -23,7 +38,7 @@ export function inComponent<R>(render: () => R): R {
   }
 }
 
-/** Lets the Server Component build say that a request is being rendered. */
+/** Lets a test say that a request is being rendered. */
 export function setServerRenderCheck(check: () => boolean): void {
   alsoRendering = check;
 }

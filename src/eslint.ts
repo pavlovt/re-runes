@@ -82,21 +82,22 @@ function isComponentOrHook(fn: Node): boolean {
 }
 
 /** A function that is called while the code around it runs. */
-function runsAtOnce(fn: Node, derivedToo: boolean): boolean {
+function runsAtOnce(fn: Node, derivedToo: boolean, initialToo = false): boolean {
   const call = fn.parent;
   if (call?.type !== 'CallExpression' || !call.arguments.includes(fn)) return false;
   const name = calleeName(call);
   if (name === 'useMemo' || (derivedToo && name === '$derived.by')) return true;
+  if (initialToo && name === 'useState') return true;
   const method = methodName(call);
   return method !== null && ITERATORS.has(method);
 }
 
 /** Whether `node` is evaluated while a component or custom hook renders. */
-function inRender(node: Node, derivedToo = true): boolean {
+function inRender(node: Node, derivedToo = true, initialToo = false): boolean {
   for (let p = node.parent; p; p = p.parent) {
     if (!isFunction(p)) continue;
     if (isComponentOrHook(p)) return true;
-    if (!runsAtOnce(p, derivedToo)) return false;
+    if (!runsAtOnce(p, derivedToo, initialToo)) return false;
   }
   return false;
 }
@@ -254,7 +255,9 @@ const noFactoryInRender: Rule.RuleModule = {
       return from !== null && (RUNE_SOURCE.test(from) || from === 're-runes/reactivity');
     };
     // What a `$state` of a component starts with is made once.
-    const checked = (node: Node) => inRender(node) && !inCallOf(node, /^\$state(\.raw)?$/);
+    // What `useState(() => …)` creates is made while rendering too.
+    const checked = (node: Node) =>
+      inRender(node, true, true) && !inCallOf(node, /^\$state(\.raw)?$/);
     return {
       NewExpression: (node: Node) => {
         const callee = bare(node.callee);

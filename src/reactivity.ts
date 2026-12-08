@@ -30,6 +30,15 @@ class Keys<K> {
   bump(key: K): void {
     bump(this.signals.get(key));
   }
+
+  /**
+   * For a key that was removed: tells those that read it, which then ask again,
+   * and keeps nothing, so that keys which come and go do not pile up.
+   */
+  forget(key: K): void {
+    this.bump(key);
+    this.signals.delete(key);
+  }
 }
 
 type Native = Record<PropertyKey, (...args: unknown[]) => unknown>;
@@ -117,7 +126,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     batch(() => {
       this.#state.drop(super.get(held));
       super.delete(held);
-      this.#keys.bump(held);
+      this.#keys.forget(held);
       bump(this.#members);
       this.#state.changed();
     });
@@ -132,7 +141,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
       super.clear();
       for (const [key, value] of removed) {
         this.#state.drop(value);
-        this.#keys.bump(key);
+        this.#keys.forget(key);
       }
       bump(this.#members);
       this.#state.changed();
@@ -242,7 +251,7 @@ export class ReactiveSet<T> extends Set<T> {
     batch(() => {
       super.delete(held);
       this.#state.drop(held);
-      this.#keys.bump(held);
+      this.#keys.forget(held);
       bump(this.#members);
       this.#state.changed();
     });
@@ -257,7 +266,7 @@ export class ReactiveSet<T> extends Set<T> {
       super.clear();
       for (const value of removed) {
         this.#state.drop(value);
-        this.#keys.bump(value);
+        this.#keys.forget(value);
       }
       bump(this.#members);
       this.#state.changed();
@@ -323,6 +332,14 @@ export class ReactiveDate extends Date {
         },
       });
     }
+    // Libraries copy a date with `new date.constructor(+date)`, also while rendering.
+    // A copy is not state, so a date that has been made says that it is a Date.
+    Object.defineProperty(this.prototype, 'constructor', {
+      configurable: true,
+      get(this: object) {
+        return #state in this ? Date : ReactiveDate;
+      },
+    });
   }
 
   [COPY](_visit: unknown, keep: (copy: object) => void): Date {

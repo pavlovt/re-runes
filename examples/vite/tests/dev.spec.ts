@@ -24,6 +24,8 @@ test('Fast Refresh keeps state', async ({ page }) => {
   await whileEdited('components/Counter.tsx', 'Clicked ', 'Pressed ', async () => {
     await expect(page.getByText('Pressed 3 times')).toBeVisible();
   });
+  // Or the dev server may still serve the edited file to the tests that follow.
+  await expect(page.getByText('Clicked 3 times')).toBeVisible();
 });
 
 test('Fast Refresh keeps state, and an edited effect is what runs next', async ({ page }) => {

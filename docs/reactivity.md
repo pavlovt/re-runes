@@ -81,6 +81,7 @@ export class Library {
 - **What a collection holds is kept as it is**, as in Svelte. A plain object that you `set` or `add` is not made reactive. Instances of classes with runes stay reactive, and a change in one updates what shows the collection.
 - Effects and `$derived` values hear of the keys they read: `map.get('a')` does not run again when `'b'` changes. Components render again for any change.
 - `ReactiveURL` and its `searchParams` stay in step in both directions.
+- The `constructor` of a `ReactiveDate` is `Date`, so a library that copies one, such as a date formatter, gets a plain `Date`.
 - [`$state.snapshot`](state.md#statesnapshot) gives a plain `Map`, `Set`, `Date` or `URLSearchParams`, and a string for a URL.
 
 ## Keys that are objects

@@ -64,6 +64,7 @@ describe('no-factory-in-render', () => {
     ['a class', component('const todo = new Todo();')],
     ['a reactive built-in', component('const ids = new ReactiveSet();')],
     ['in a useMemo', component('const todo = useMemo(() => new Todo(), []);')],
+    ['in the initializer of a useState', component('const [c] = useState(() => createCounter());')],
     ['in a $derived', component('const todo = $derived(new Todo());')],
   ])('reports %s', (_, code) => {
     expect(complaints(code)).toEqual(['no-factory-in-render']);

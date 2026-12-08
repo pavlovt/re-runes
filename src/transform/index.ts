@@ -1010,6 +1010,9 @@ class Transform {
     );
 
     return kept.map(({ binding, names }) => {
+      // Called here, so that the import is added only when it is used.
+      const compared = (input: t.Expression) =>
+        madeInRender(binding) ? t.callExpression(this.helper('fresh'), [input]) : input;
       const { path, kind } = binding;
       if (kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!) {
         const name = binding.identifier.name;
@@ -1019,12 +1022,14 @@ class Transform {
           call.node,
         );
       }
-      return names
-        .slice(1)
-        .reduce<t.Expression>(
-          (object, name) => t.optionalMemberExpression(object, t.identifier(name), false, true),
-          t.identifier(names[0]!),
-        );
+      return compared(
+        names
+          .slice(1)
+          .reduce<t.Expression>(
+            (object, name) => t.optionalMemberExpression(object, t.identifier(name), false, true),
+            t.identifier(names[0]!),
+          ),
+      );
     });
   }
 
@@ -1860,6 +1865,51 @@ function localFunction(binding: Binding): NodePath | null {
   if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return null;
   const init = path.get('init') as NodePath;
   return init.isArrowFunctionExpression() || init.isFunctionExpression() ? init : null;
+}
+
+/**
+ * Whether the value of a name can be a new object on every render: it is built
+ * there, by a literal, a call, a rest element or a default. What a hook returns
+ * or a prop holds is compared as React compares it.
+ */
+function madeInRender(binding: Binding): boolean {
+  const { path } = binding;
+  const declarator = path.isVariableDeclarator() ? path.node : undefined;
+  const init = declarator?.init;
+  if (init && callsHook(init)) return false;
+  if (declarator && binding.constantViolations.length > 0) return true;
+  if (declarator && t.isIdentifier(declarator.id)) return !!init && makesNew(init);
+  // A pattern, of a declaration or a parameter.
+  let found = !!init && makesNew(init);
+  t.traverseFast(declarator ? declarator.id : path.node, (node) => {
+    if (t.isRestElement(node) && node.argument === binding.identifier) found = true;
+    if (t.isAssignmentPattern(node) && node.left === binding.identifier && makesNew(node.right)) found = true;
+  });
+  return found;
+}
+
+/** Not a name, a property of one, or an expression that gives a primitive. */
+function makesNew(node: t.Expression): boolean {
+  if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSSatisfiesExpression(node)) {
+    return makesNew(node.expression);
+  }
+  if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) return makesNew(node.object as t.Expression);
+  if (t.isIdentifier(node) || t.isThisExpression(node)) return false;
+  // `a ?? b` and `c ? a : b` give one of the two.
+  if (t.isLogicalExpression(node)) return makesNew(node.left) || makesNew(node.right);
+  if (t.isConditionalExpression(node)) return makesNew(node.consequent) || makesNew(node.alternate);
+  if (t.isUnaryExpression(node) || t.isBinaryExpression(node) || t.isTemplateLiteral(node)) return false;
+  return !t.isLiteral(node) || t.isRegExpLiteral(node);
+}
+
+function callsHook(node: t.Node): boolean {
+  let found = false;
+  t.traverseFast(node, (inner) => {
+    if (!t.isCallExpression(inner)) return;
+    const callee = t.isMemberExpression(inner.callee) ? inner.callee.property : inner.callee;
+    if (t.isIdentifier(callee) && (callee.name === 'use' || HOOK_NAME.test(callee.name))) found = true;
+  });
+  return found;
 }
 
 /**

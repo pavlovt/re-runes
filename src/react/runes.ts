@@ -31,7 +31,7 @@ import {
   withSnapshots,
 } from '../core/proxy';
 import { deferred } from '../core/owner';
-import { useStarted } from './effects';
+import { useInputs, useStarted } from './effects';
 
 export interface RuneScope {
   /** What this render depends on, with the versions it saw. */
@@ -285,10 +285,11 @@ export function useWritableDerivedRune<T>(
   fn: () => T,
   inputs: unknown[],
 ): StateRune<T> {
+  const deps = useInputs(inputs);
   const derived = useMemo<Derived<T>>(() => {
     const live = computed(fn);
     return { render: renderView(() => live.get()), live };
-  }, inputs);
+  }, deps);
   return useDerived(scope, derived);
 }
 
@@ -319,7 +320,11 @@ export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unk
   if ((typeof value !== 'object' || value === null) && typeof value !== 'function') {
     // One handle per value, so that React Compiler's cache can hit.
     let handle = primitives.get(value);
-    if (!handle) primitives.set(value, (handle = create()));
+    if (!handle) {
+      // A binding that keeps taking new values must not fill memory.
+      if (primitives.size >= 1000) primitives.clear();
+      primitives.set(value, (handle = create()));
+    }
     return handle;
   }
   return handleFor(value as object, 0, below, create);
