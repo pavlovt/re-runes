@@ -220,6 +220,8 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 
 **Done when:** a component reading `cart.owner` does not re-render when `cart.items` changes, and one reading `list.filter` does not when `list.items` changes, with and without React Compiler; every fallback case has a fixture and a behaviour test that it still updates; the Next.js and Vite examples pass; `limits.md` and `comparison.md` ("What re-renders") are updated.
 
+**Result (2026-12-08):** done, one key level, for proxies and for the `$state` fields of class instances. Not narrowed: what `useFactory` and context stores return, plain objects with getters, arrays, getters, methods, `$derived` fields and reactive built-ins, which follow the whole object as before. Reads in `on…` handlers do not count. Decisions in DESIGN.md under "Decisions from M12".
+
 ### M13 — `createSubscriber` and browser values (from `svelte/reactivity`)
 
 - `createSubscriber(start)` in `re-runes/reactivity`, as in Svelte: returns a function that, read in a derived, an effect or a component, starts `start(update)` while anything is listening and stops it after. It turns any outside source (an event, a WebSocket, another store) into something runes follow.
@@ -273,6 +275,8 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
 ### M19 — `$inspect.trace`
+
+**Result (2026-12-08):** done in another session, as part of "Lift known limits" (e20cad3), released in 0.2.0.
 
 - As in Svelte: in a component, effect or derived, logs which state caused it to run again. For components, which state caused the re-render, which is the main question when debugging React.
 

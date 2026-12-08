@@ -44,7 +44,7 @@ export function useWritableDerivedRune<T>(
 
 export function useModuleRune<T>(_scope: RuneScope, value: Signal<T>): StateRune<T>;
 export function useModuleRune<T>(_scope: RuneScope, value: Source<T>): DerivedRune<T>;
-export function useModuleRune<T>(_scope: RuneScope, value: T): DerivedRune<T>;
+export function useModuleRune<T>(_scope: RuneScope, value: T, _keys?: readonly string[]): DerivedRune<T>;
 export function useModuleRune(_scope: RuneScope, value: unknown): DerivedRune<unknown> {
   if (value instanceof Signal) return value;
   if (value instanceof Source) return value;

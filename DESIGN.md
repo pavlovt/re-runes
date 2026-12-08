@@ -173,7 +173,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - A component re-renders for state it declares but reads only in handlers.
 - State held inside a built-in `Map`, an instance of a class without runes or a `$state.raw` array is not frozen or tracked.
 - `re-runes/reactivity` (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`) subclasses the built-ins. Each carries the same record as an instance of a class with rune fields, so render gets a new view of it after a change and shared ones are covered by the server guard. Values held are not proxied, as in Svelte; during render they are given as snapshots. Made outside a component or hook, one has to be in a `*.rune` file.
-- Subscription is per state root: any change inside `cart` re-renders every component that uses `cart`. `memo` children still skip unchanged parts.
+- Subscription is per top-level key of a state root, when the transform can list the keys (see "Decisions from M12"); otherwise per state root. `memo` children still skip unchanged parts.
 - `===` with a snapshot from render is false. `indexOf`, `includes` and `lastIndexOf` of state arrays, and the keys of reactive `Map`s and `Set`s, map a snapshot back to its state.
 - A `$derived` in a component is kept between renders by the values it uses that are not state, as an assigned one is ("Decisions from M5"); one that uses a value declared below it, which those values cannot include, is recomputed on every render.
 - In development, a write during render to state created outside any component throws. A component's own state may be written, as `setState` during render may.
@@ -308,6 +308,18 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - Vite 6 or later is needed for barrels to update while the dev server runs. Only Vite 8 is tested.
 - Rollup, esbuild, webpack and Rspack are tested by building a tiny app, not in a browser or in watch mode.
 - The plugins need Node.js 20.19 or later, which `unplugin` requires.
+
+### Decisions from M12
+
+**The transform picks the keys.** Tracking reads at run time does not work, because React Compiler skips cached reads. So for each module binding a component reads, the transform lists the keys it reads while rendering and passes them to `useModuleRune` as a third argument. A key is `x.key`, `x?.key`, `x['key']`, `x[0]`, or a name in `const { key } = x`. Any other use (passed on, spread, a rest destructuring, `for…in`, a computed key, returned from a hook) means no list, so the component follows all of it. Reads inside a function given as an `on…` prop do not count, since an event handler does not run while rendering; reads in effects and in callbacks such as `.map`'s do. A component that reads the binding only in handlers gets an empty list.
+
+**The runtime decides whether the keys can be told apart** (`keySources`). For a proxy: each key's own signal, which a write to that key bumps, and the version of the proxy it holds, made a proxy at once so that a change inside it is heard. For a class instance: each `$state` field's signal and the version of its value. It gives up, and the component follows the whole version as before, for an array, an accessor or a method (either may read any key), an inherited key, a `$derived` field (whose sources are not known), and reactive built-ins (whose members are methods). A key that does not exist yet gets a signal, which defining it bumps.
+
+**What render gets does not change**: the frozen snapshot of the whole object, whose identity changes with any change. Only the subscription narrows. A component that renders for another reason gets the new snapshot, so React Compiler and `memo` stay correct.
+
+**Not narrowed:** what `useFactory` and context stores return, since the transform does not see how a hook's result is used; and plain objects with getters, which go through a stand-in.
+
+**Measured before building it** (the M12 spike in ROADMAP.md): in the examples and tests, every component that reads an exported object got a key list; but there every exported object had one key, so the gain is for stores with several keys and classes with several fields.
 
 ### Decisions from M13
 

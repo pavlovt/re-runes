@@ -27,7 +27,7 @@ describe('@re-runes/react/reactivity', () => {
 
   test('a component reads a shared one through a hook', () => {
     const code = 'const ids = new ReactiveSet();\nexport function C() { return ids.size; }';
-    expect(compile(code, 'a.rune.tsx')).toContain('useModuleRune($$scope, ids)');
+    expect(compile(code, 'a.rune.tsx')).toContain('useModuleRune($$scope, ids, ["size"])');
   });
 
   test('the classes themselves are not read through hooks', () => {

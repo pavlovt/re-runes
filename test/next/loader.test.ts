@@ -69,7 +69,7 @@ function run(source: string, resourcePath = '/app/pages/Page.tsx') {
 const page = (from: string) =>
   `import { cart } from '${from}';\nexport function Page() {\n  return <p>{cart.n}</p>;\n}`;
 
-const ROUTED = 'useModuleRune($$scope, cart)';
+const ROUTED = 'useModuleRune($$scope, cart, ["n"])';
 
 describe('finds shared state', () => {
   test.each([

@@ -162,7 +162,7 @@ export function CartButton() {
 
 | Library | A component renders again when |
 |---|---|
-| re-runes | state it declares changes, or anything inside a shared object it uses changes |
+| re-runes | state it declares changes, or anything inside a key of a shared object that it reads |
 | `useState` + context | its state changes, or any value of a context it uses |
 | Zustand | what its selector returns changes |
 | Jotai | an atom it uses changes |
@@ -171,7 +171,7 @@ export function CartButton() {
 | Valtio | a property it read from the snapshot changes |
 | Preact Signals | a signal it read changes; a signal put directly in JSX can update the text without a render |
 
-re-runes is coarser than the others here. For shared state the unit is the whole exported object: a change to `cart.items` renders every component that uses `cart`, even one that only shows `cart.owner`. `memo` children that get an unchanged part are skipped, and React Compiler skips unchanged parts of the output. When this matters, split the state into several exports. See [What re-renders](react-compiler.md#what-re-renders).
+For shared state the unit is a top-level key: a component that shows `cart.owner` does not render again when `cart.items` changes, but one that shows `cart.items.length` does when any item changes. The keys are found when the code is compiled, so a component that passes the whole object on, spreads it or reads a key it computes follows all of it. `memo` children that get an unchanged part are skipped. See [What re-renders](react-compiler.md#what-re-renders).
 
 ## Setup
 

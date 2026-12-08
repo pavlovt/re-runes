@@ -10,7 +10,9 @@ import { cart, count, reset } from './fixtures/store';
 
 beforeEach(reset);
 
-const readers = () => proxyVersion(cart)!.subs.size;
+// Hand-written components follow all of the cart; compiled ones only its `items`,
+// the one key they read.
+const readers = () => proxyVersion(cart)!.subs.size + proxyVersion(cart.items)!.subs.size;
 const text = (id: string) => screen.getByTestId(id).textContent?.trim();
 
 function deferred() {

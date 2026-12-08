@@ -28,9 +28,9 @@ function CartButton$({
 }) {
   const $$scope = useRuneScope();
   const _add = useModuleFunction($$scope, add);
-  const _cart = useModuleRune($$scope, cart);
+  const _cart = useModuleRune($$scope, cart, ["items", "updated"]);
   const _total = useModuleFunction($$scope, total);
-  const _styles = useModuleRune($$scope, styles);
+  const _styles = useModuleRune($$scope, styles, ["button"]);
   const _Theme = useModuleRune($$scope, Theme);
   const theme = useContext(_Theme.get());
   const [open] = useState(false);

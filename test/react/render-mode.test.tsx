@@ -20,7 +20,9 @@ import { ErrorBoundary } from './helpers';
 
 beforeEach(reset);
 
-const readers = () => proxyVersion(cart)!.subs.size;
+// Hand-written components follow all of the cart; compiled ones only its `items`,
+// the one key they read.
+const readers = () => proxyVersion(cart)!.subs.size + proxyVersion(cart.items)!.subs.size;
 
 /** No runes. Mutates state in a layout effect, as any component may. */
 function Writer() {

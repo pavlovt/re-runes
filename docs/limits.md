@@ -26,7 +26,7 @@ What re-runes does not do, or does differently from what you might expect. Items
 ## Rendering
 
 - A component re-renders for state it declares even if it only reads it in handlers.
-- A change anywhere inside a shared object re-renders every component that uses it. `memo` children skip unchanged parts.
+- A change anywhere inside a key of a shared object re-renders every component that reads that key; one that passes the object on, spreads it or reads a getter of it re-renders for any change. `memo` children skip unchanged parts.
 - A `$derived` in a component that uses a value declared below it is computed again on every render, unless it is assigned somewhere (then that is a compile error).
 
 ## Effects

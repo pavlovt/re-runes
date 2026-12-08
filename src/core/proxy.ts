@@ -510,6 +510,44 @@ export function proxyVersion(value: unknown): Signal<number> | undefined {
 }
 
 /**
+ * What changes when one of `keys` of `value` changes, or anything below it: the
+ * key's own signal and the version of what it holds. Null when that cannot be
+ * told, so that all of `value` has to be followed: an array, a getter or a
+ * method (which may read any key), a `$derived` field, a reactive built-in.
+ */
+export function keySources(value: unknown, keys: readonly string[]): Signal<unknown>[] | null {
+  const meta = metaOf(value);
+  if (!meta || Array.isArray(meta.target)) return null;
+  const out: Signal<unknown>[] = [];
+  const below = (held: unknown) => {
+    const version = metaOf(held)?.version;
+    if (version) out.push(version);
+  };
+  for (const key of keys) {
+    if (meta.fields) {
+      const source = meta.fields.get(key);
+      if (!(source instanceof FieldSignal)) return null;
+      out.push(source);
+      below(source.peek());
+      continue;
+    }
+    const descriptor = Reflect.getOwnPropertyDescriptor(meta.target, key);
+    if (descriptor ? !('value' in descriptor) || typeof descriptor.value === 'function' : key in meta.target) {
+      return null;
+    }
+    let s = meta.props.get(key);
+    if (!s) {
+      meta.props.set(key, (s = signal(0)));
+      nameSource(s, () => [key, snapshot(Reflect.get(meta.target, key))]);
+    }
+    out.push(s);
+    // Made a proxy now, so that a change inside it can be heard.
+    if (descriptor) below(child(meta, key));
+  }
+  return out;
+}
+
+/**
  * The immutable view of a proxy that components see during render. Unchanged
  * parts keep their reference. Reading it subscribes to any change below `value`.
  */

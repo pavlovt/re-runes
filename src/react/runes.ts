@@ -31,6 +31,7 @@ import {
   frozenView,
   isInstance,
   isProxy,
+  keySources,
   proxyVersion,
   raw,
   setRenderCheck,
@@ -350,11 +351,16 @@ export function useWritableDerivedRune<T>(
 /**
  * For state declared outside the component. React Compiler treats module-level
  * bindings as constants, so it has to reach the component through a hook.
+ * `keys`, when given, are all that the component reads of it while rendering.
  */
 export function useModuleRune<T>(scope: RuneScope, value: Signal<T>): StateRune<T>;
 export function useModuleRune<T>(scope: RuneScope, value: Source<T>): DerivedRune<T>;
-export function useModuleRune<T>(scope: RuneScope, value: T): DerivedRune<T>;
-export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unknown> {
+export function useModuleRune<T>(scope: RuneScope, value: T, keys?: readonly string[]): DerivedRune<T>;
+export function useModuleRune(
+  scope: RuneScope,
+  value: unknown,
+  keys?: readonly string[],
+): DerivedRune<unknown> {
   if (value instanceof Signal) return useSignal(scope, value);
   if (value instanceof Computed) {
     let derived = moduleDerived.get(value);
@@ -374,7 +380,17 @@ export function useModuleRune(scope: RuneScope, value: unknown): DerivedRune<unk
     if (standIn) return standIn;
   }
   const deep = proxyVersion(value);
-  const below = deep ? register(scope, deep) : -1;
+  let below = -1;
+  if (deep) {
+    // Only the keys it reads, when they can be told apart; otherwise all of it.
+    const sources = keys ? keySources(value, keys) : null;
+    if (sources) {
+      for (const source of sources) register(scope, source);
+      below = deep.version;
+    } else {
+      below = register(scope, deep);
+    }
+  }
   const create = () => new Handle<unknown>(null, value);
   if ((typeof value !== 'object' || value === null) && typeof value !== 'function') {
     // One handle per value, so that React Compiler's cache can hit.

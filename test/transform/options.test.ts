@@ -17,7 +17,7 @@ describe('a file the plugin found to reach shared state', () => {
   });
 
   test('is rewritten with it', () => {
-    expect(transform(code, 'A.tsx', { marked: true })!.code).toContain('useModuleRune($$scope, cart)');
+    expect(transform(code, 'A.tsx', { marked: true })!.code).toContain('useModuleRune($$scope, cart, ["n"])');
   });
 
   test('stays null when there is nothing to rewrite', () => {

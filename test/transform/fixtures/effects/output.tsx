@@ -16,7 +16,7 @@ function Title$({
   };
 }) {
   const $$scope = useRuneScope();
-  const _cart = useModuleRune($$scope, cart);
+  const _cart = useModuleRune($$scope, cart, ["items"]);
   const clicks = useStateRune($$scope, 0);
   const heading = useDerivedRune($$scope, () => `${title} (${clicks.get()})`, [title]);
   const input = useRef<HTMLInputElement>(null);

@@ -81,6 +81,11 @@ interface Unit {
   routed: Map<Binding, string>;
   /** Those of them that it calls. */
   called: Set<Binding>;
+  /**
+   * The keys it reads of each while rendering, or null when it may read any: it
+   * passes the value on, iterates it, or reads a key that is not written out.
+   */
+  keys: Map<Binding, Set<string> | null>;
   used: boolean;
 }
 
@@ -431,6 +436,7 @@ class Transform {
       scopeName: '$$scope',
       routed: new Map(),
       called: new Set(),
+      keys: new Map(),
       used: false,
     };
     this.units.push(unit);
@@ -1238,6 +1244,7 @@ class Transform {
         }
         const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
         if (route && path.key === 'callee') unit!.called.add(binding);
+        else if (route) addKeys(unit!, binding, path);
         reads.push({ path: path as NodePath<t.Identifier>, name });
       }
     };
@@ -1676,6 +1683,7 @@ class Transform {
             t.callExpression(this.hook(unit.called.has(binding) ? 'useModuleFunction' : 'useModuleRune'), [
               t.cloneNode(scope),
               t.identifier(binding.identifier.name),
+              ...keysArgument(unit, binding),
             ]),
           ),
         ]),
@@ -2122,6 +2130,71 @@ function returns(node: t.Node): boolean {
     const child = (node as unknown as Record<string, t.Node | t.Node[] | null>)[key];
     return Array.isArray(child) ? child.some((c) => c && returns(c)) : !!child && returns(child);
   });
+}
+
+/**
+ * Notes which keys of a module binding this reference reads. A read inside an
+ * event handler (`onClick={() => …}`) does not count: it is not part of rendering.
+ */
+function addKeys(unit: Unit, binding: Binding, path: NodePath): void {
+  if (inEventHandler(path, unit.fn)) return;
+  const read = keysRead(path);
+  const known = unit.keys.get(binding);
+  if (known === null) return;
+  if (read === null) {
+    unit.keys.set(binding, null);
+    return;
+  }
+  const keys = known ?? new Set<string>();
+  for (const key of read) keys.add(key);
+  unit.keys.set(binding, keys);
+}
+
+/** The keys a reference reads, or null when it may read any. */
+function keysRead(path: NodePath): string[] | null {
+  const parent = path.parentPath!;
+  if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && path.key === 'object') {
+    const { property, computed } = parent.node;
+    if (!computed && t.isIdentifier(property)) return [property.name];
+    if (t.isStringLiteral(property)) return [property.value];
+    if (t.isNumericLiteral(property)) return [String(property.value)];
+    return null;
+  }
+  if (parent.isVariableDeclarator() && path.key === 'init' && t.isObjectPattern(parent.node.id)) {
+    const keys: string[] = [];
+    for (const property of parent.node.id.properties) {
+      if (!t.isObjectProperty(property) || property.computed) return null;
+      if (t.isIdentifier(property.key)) keys.push(property.key.name);
+      else if (t.isStringLiteral(property.key)) keys.push(property.key.value);
+      else return null;
+    }
+    return keys;
+  }
+  return null;
+}
+
+/** Whether `path` is in a function given as an `on…` prop, inside `unit`. */
+function inEventHandler(path: NodePath, unit: NodePath): boolean {
+  for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
+    const attribute = p.parentPath.parentPath;
+    if (
+      p.parentPath.isJSXExpressionContainer() &&
+      attribute?.isJSXAttribute() &&
+      t.isJSXIdentifier(attribute.node.name) &&
+      /^on[A-Z]/.test(attribute.node.name.name)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** `useModuleRune`'s third argument: the keys the component reads, when known. */
+function keysArgument(unit: Unit, binding: Binding): t.Expression[] {
+  if (unit.called.has(binding)) return [];
+  const keys = unit.keys.get(binding);
+  if (keys === null) return [];
+  return [t.arrayExpression([...(keys ?? [])].sort().map((key) => t.stringLiteral(key)))];
 }
 
 /** Whether `path` is in a function given to a hook, inside `unit`. */
