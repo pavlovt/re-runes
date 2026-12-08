@@ -16,12 +16,6 @@ npm create vite@latest my-app -- --template react-ts
 npm install re-runes
 ```
 
-re-runes is **not released yet**, so this does not work today. Until it does, run `npm pack` in a clone of the repository (after `npm install` and `npm run build`) and install the file it prints:
-
-```powershell
-npm install ..\re-runes\re-runes-0.0.0.tgz
-```
-
 ## 3. Add the plugin
 
 In `vite.config.ts`, with `reRunes()` first, so that it sees your code as you wrote it:

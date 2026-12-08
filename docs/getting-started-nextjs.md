@@ -18,12 +18,6 @@ The default answers are fine. The files below go in the `app` folder, or in `src
 npm install re-runes
 ```
 
-re-runes is **not released yet**, so this does not work today. Until it does, run `npm pack` in a clone of the repository (after `npm install` and `npm run build`) and install the file it prints:
-
-```powershell
-npm install ..\re-runes\re-runes-0.0.0.tgz
-```
-
 ## 3. Add it to the Next.js config
 
 Wrap your config in `withReRunes`. In `next.config.ts`:

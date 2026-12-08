@@ -1,9 +1,5 @@
 # FAQ
 
-### Is it released?
-
-Not yet. See [Getting started](getting-started-nextjs.md#2-install) for how to try it from a clone.
-
 ### Which versions of React are supported?
 
 React 19 only.

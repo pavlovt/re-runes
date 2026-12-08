@@ -19,7 +19,9 @@ export function Counter() {
 
 Plain variables, plain mutation, no setters and no dependency arrays. A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler.
 
-**Not released yet.** Nothing is on npm, and the API can still change.
+```powershell
+npm install re-runes
+```
 
 ## Shared state
 

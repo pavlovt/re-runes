@@ -2,8 +2,6 @@
 
 re-runes brings Svelte 5's runes to React: `$state`, `$derived` and `$effect`, with plain reads and plain mutation.
 
-re-runes is **not released yet**.
-
 ## Getting started
 
 - [Next.js](getting-started-nextjs.md)
