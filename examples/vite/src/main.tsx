@@ -7,6 +7,7 @@ import { Counter } from '@/components/Counter';
 import { Effects } from '@/components/Effects';
 import { Label } from '@/components/Label';
 import { LineCheck } from '@/components/LineCheck';
+import { Query } from '@/components/Query';
 import { Steps } from '@/components/Steps';
 import { TodoList } from '@/components/TodoList';
 
@@ -38,12 +39,18 @@ const pages: Record<string, ReactNode> = {
       <Draft />
     </>
   ),
+  '/query': (
+    <>
+      <h1>TanStack Query</h1>
+      <Query />
+    </>
+  ),
 };
 
 createRoot(document.getElementById('root')!).render(
   <>
     <nav>
-      <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a>
+      <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a> <a href="/query">TanStack Query</a>
     </nav>
     <main>{pages[location.pathname]}</main>
   </>,
