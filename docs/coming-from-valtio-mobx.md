@@ -9,7 +9,7 @@ All three let you mutate state and have React follow. re-runes differs in being 
 | `proxy({ … })` | `$state({ … })` in a `.rune.ts` file |
 | `useSnapshot(state)` | nothing: reading in a component is enough |
 | mutate the proxy, read the snapshot | the same: handlers get live state, render gets a snapshot |
-| `proxyMap`, `proxySet` | not supported yet |
+| `proxyMap`, `proxySet` | [`ReactiveMap`, `ReactiveSet`](reactivity.md) |
 | `subscribe(state, fn)` | `$effect` inside `$effect.root` |
 | `ref(value)` | `$state.raw` |
 | `snapshot(state)` | `$state.snapshot(state)` |

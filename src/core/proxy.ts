@@ -75,7 +75,7 @@ function metaOf(value: unknown): Meta | undefined {
 }
 
 /** The instance itself, for a view of it: state never holds views. */
-function unview(value: unknown): unknown {
+export function unview(value: unknown): unknown {
   const meta = metaOf(value);
   return meta?.fields ? meta.target : value;
 }
@@ -319,6 +319,10 @@ export function raw<T>(value: T): Signal<T> {
   return source;
 }
 
+/** How `snapshot` copies a reactive built-in. `keep` is given the copy at once. */
+export const COPY = Symbol('re-runes.copy');
+type Copy = (visit: (value: unknown) => unknown, keep: (copy: object) => void) => unknown;
+
 /** A deep, mutable, plain copy. */
 export function snapshot<T>(value: T): T {
   const seen = new Map<object, object>();
@@ -346,6 +350,8 @@ export function snapshot<T>(value: T): T {
     const instance = target as Record<string, unknown>;
     const done = seen.get(instance);
     if (done) return done;
+    const copy = (target as { [COPY]?: Copy })[COPY];
+    if (copy) return copy.call(target, visit, (out) => seen.set(target, out));
     if (typeof instance.toJSON === 'function') return visit(instance.toJSON());
     const out: Record<string, unknown> = {};
     seen.set(instance, out);
@@ -484,6 +490,24 @@ function instanceMeta(instance: object): Meta {
   created(meta);
   Object.defineProperty(instance, META, { value: meta });
   return meta;
+}
+
+/**
+ * Makes a reactive built-in state, in the way a class with rune fields is: one
+ * version for every change, and a new view of it for render after each.
+ */
+export function reactiveInstance(instance: object) {
+  const meta = instanceMeta(instance);
+  return {
+    /** Makes what is running depend on every change. */
+    watch: () => void meta.version.get(),
+    /** Called before a change: throws where shared state must not change. */
+    check: () => checkWrite(meta),
+    /** Called after a change. */
+    changed: () => invalidate(meta),
+    hold: (value: unknown) => link(value, meta),
+    drop: (value: unknown) => unlink(value, meta),
+  };
 }
 
 class FieldSignal<T> extends Signal<T> {

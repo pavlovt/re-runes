@@ -16,6 +16,7 @@ re-runes is **not released yet**.
 - [`$derived`](derived.md)
 - [`$effect`](effect.md)
 - [`$inspect`](inspect.md)
+- [Reactive `Map`, `Set`, `Date`, `URL`](reactivity.md)
 - [`$props`, `$bindable`, `$host`](props-bindable-host.md)
 
 ## Guides

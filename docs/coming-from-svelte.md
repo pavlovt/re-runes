@@ -60,7 +60,7 @@ export function Name() {
 | effects under `$effect.root` | run synchronously after each write |
 | `$effect.tracking`, `$inspect.trace` | not supported yet |
 | `$inspect` | in a component, logs after the screen updates |
-| reactive `Map`, `Set`, `Date`, `URL` | not supported yet |
+| `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `re-runes/reactivity`. In a component, wrap in `$state` |
 | `$state.snapshot` of a class instance | keeps its rune fields |
 | `$derived` field of a class | reads only its own instance |
 | stores | not needed |

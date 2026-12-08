@@ -39,7 +39,7 @@ export const unplugin = createUnplugin(() => {
     vite: {
       // The transform adds an import of re-runes/internal, which Vite would
       // otherwise find only while serving, and then reload the page.
-      config: () => ({ optimizeDeps: { include: ['re-runes', 're-runes/internal'] } }),
+      config: () => ({ optimizeDeps: { include: ['re-runes', 're-runes/internal', 're-runes/reactivity'] } }),
       // When a barrel changes, Vite keeps what it has for the files that import it,
       // which would keep a component from being rewritten for the state it now gets.
       hotUpdate(this: any, { file }: { file: string }) {

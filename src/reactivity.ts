@@ -1,0 +1,514 @@
+// Reactive versions of built-ins, as in `svelte/reactivity`. Each one is state in
+// the way an instance of a class with rune fields is: a component hears of any
+// change to it, and effects and deriveds of the parts that they read.
+
+import { batch, isTracking, signal, type Signal } from './core/graph';
+import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, unview } from './core/proxy';
+
+/** What code sees of a value that is held: a snapshot of state, during render. */
+const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);
+
+function* each<T, R>(items: Iterable<T>, change: (item: T) => R): Generator<R> {
+  for (const item of items) yield change(item);
+}
+
+function bump(s: Signal<number> | undefined): void {
+  s?.set(s.peek() + 1);
+}
+
+/** A signal for each key that something tracked has asked about. */
+class Keys<K> {
+  private readonly signals = new Map<K, Signal<number>>();
+
+  track(key: K): void {
+    if (!isTracking()) return;
+    let s = this.signals.get(key);
+    if (!s) this.signals.set(key, (s = signal(0)));
+    s.get();
+  }
+
+  bump(key: K): void {
+    bump(this.signals.get(key));
+  }
+}
+
+type Native = Record<PropertyKey, (...args: unknown[]) => unknown>;
+
+/** Also found where an environment has put a subclass in place of the built-in. */
+function descriptorOf(prototype: object | null, key: string): PropertyDescriptor | undefined {
+  for (let p = prototype; p; p = Object.getPrototypeOf(p) as object | null) {
+    const found = Object.getOwnPropertyDescriptor(p, key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export class ReactiveMap<K, V> extends Map<K, V> {
+  readonly #state = reactiveInstance(this);
+  readonly #keys = new Keys<K>();
+  /** Changes when a key is added or removed. */
+  readonly #members = signal(0);
+
+  static {
+    // Newer engines have these, and they would not go through `set`.
+    for (const name of ['getOrInsert', 'getOrInsertComputed']) {
+      if (!(name in Map.prototype)) continue;
+      Object.defineProperty(this.prototype, name, {
+        configurable: true,
+        writable: true,
+        value(this: ReactiveMap<unknown, unknown>, key: unknown, other: unknown) {
+          if (!this.has(key)) {
+            this.set(key, name === 'getOrInsert' ? other : (other as (k: unknown) => unknown)(key));
+          }
+          return this.get(key);
+        },
+      });
+    }
+  }
+
+  constructor(entries?: Iterable<readonly [K, V]> | null) {
+    super();
+    for (const [key, value] of entries ?? []) {
+      const held = unview(value) as V;
+      super.set(unview(key) as K, held);
+      this.#state.hold(held);
+    }
+  }
+
+  override get size(): number {
+    this.#members.get();
+    return super.size;
+  }
+
+  override has(key: K): boolean {
+    const held = unview(key) as K;
+    this.#keys.track(held);
+    return super.has(held);
+  }
+
+  override get(key: K): V | undefined {
+    const held = unview(key) as K;
+    this.#keys.track(held);
+    return shown(super.get(held));
+  }
+
+  override set(key: K, value: V): this {
+    const k = unview(key) as K;
+    const next = unview(value) as V;
+    const had = super.has(k);
+    const previous = super.get(k);
+    if (had && Object.is(previous, next)) return this;
+    this.#state.check();
+    batch(() => {
+      super.set(k, next);
+      if (had) this.#state.drop(previous);
+      else bump(this.#members);
+      this.#state.hold(next);
+      this.#keys.bump(k);
+      this.#state.changed();
+    });
+    return this;
+  }
+
+  override delete(key: K): boolean {
+    const held = unview(key) as K;
+    if (!super.has(held)) return false;
+    this.#state.check();
+    batch(() => {
+      this.#state.drop(super.get(held));
+      super.delete(held);
+      this.#keys.bump(held);
+      bump(this.#members);
+      this.#state.changed();
+    });
+    return true;
+  }
+
+  override clear(): void {
+    if (super.size === 0) return;
+    this.#state.check();
+    batch(() => {
+      const removed = [...super.entries()];
+      super.clear();
+      for (const [key, value] of removed) {
+        this.#state.drop(value);
+        this.#keys.bump(key);
+      }
+      bump(this.#members);
+      this.#state.changed();
+    });
+  }
+
+  override keys(): MapIterator<K> {
+    this.#members.get();
+    return super.keys();
+  }
+
+  override values(): MapIterator<V> {
+    this.#state.watch();
+    return each(super.values(), shown) as MapIterator<V>;
+  }
+
+  override entries(): MapIterator<[K, V]> {
+    this.#state.watch();
+    return each(super.entries(), ([k, v]): [K, V] => [k, shown(v)]) as MapIterator<[K, V]>;
+  }
+
+  override [Symbol.iterator](): MapIterator<[K, V]> {
+    return this.entries();
+  }
+
+  override forEach(fn: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown): void {
+    this.#state.watch();
+    super.forEach((value, key) => fn.call(thisArg, shown(value), key, this));
+  }
+
+  [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Map<K, unknown> {
+    const out = new Map<K, unknown>();
+    keep(out);
+    super.forEach((value, key) => out.set(key, visit(value)));
+    return out;
+  }
+}
+
+export class ReactiveSet<T> extends Set<T> {
+  readonly #state = reactiveInstance(this);
+  readonly #keys = new Keys<T>();
+  readonly #members = signal(0);
+
+  static {
+    // These read the set without going through its methods.
+    const native = Set.prototype as unknown as Native;
+    for (const name of [
+      'difference',
+      'intersection',
+      'isDisjointFrom',
+      'isSubsetOf',
+      'isSupersetOf',
+      'symmetricDifference',
+      'union',
+    ]) {
+      const method = native[name];
+      if (!method) continue;
+      Object.defineProperty(this.prototype, name, {
+        configurable: true,
+        writable: true,
+        value(this: ReactiveSet<unknown>, ...args: unknown[]) {
+          this.#state.watch();
+          return method.apply(this, args);
+        },
+      });
+    }
+  }
+
+  constructor(values?: Iterable<T> | null) {
+    super();
+    for (const value of values ?? []) {
+      const held = unview(value) as T;
+      super.add(held);
+      this.#state.hold(held);
+    }
+  }
+
+  override get size(): number {
+    this.#members.get();
+    return super.size;
+  }
+
+  override has(value: T): boolean {
+    const held = unview(value) as T;
+    this.#keys.track(held);
+    return super.has(held);
+  }
+
+  override add(value: T): this {
+    const held = unview(value) as T;
+    if (super.has(held)) return this;
+    this.#state.check();
+    batch(() => {
+      super.add(held);
+      this.#state.hold(held);
+      this.#keys.bump(held);
+      bump(this.#members);
+      this.#state.changed();
+    });
+    return this;
+  }
+
+  override delete(value: T): boolean {
+    const held = unview(value) as T;
+    if (!super.has(held)) return false;
+    this.#state.check();
+    batch(() => {
+      super.delete(held);
+      this.#state.drop(held);
+      this.#keys.bump(held);
+      bump(this.#members);
+      this.#state.changed();
+    });
+    return true;
+  }
+
+  override clear(): void {
+    if (super.size === 0) return;
+    this.#state.check();
+    batch(() => {
+      const removed = [...super.values()];
+      super.clear();
+      for (const value of removed) {
+        this.#state.drop(value);
+        this.#keys.bump(value);
+      }
+      bump(this.#members);
+      this.#state.changed();
+    });
+  }
+
+  override values(): SetIterator<T> {
+    this.#state.watch();
+    return each(super.values(), shown) as SetIterator<T>;
+  }
+
+  override keys(): SetIterator<T> {
+    return this.values();
+  }
+
+  override entries(): SetIterator<[T, T]> {
+    return each(this.values(), (v): [T, T] => [v, v]) as SetIterator<[T, T]>;
+  }
+
+  override [Symbol.iterator](): SetIterator<T> {
+    return this.values();
+  }
+
+  override forEach(fn: (value: T, again: T, set: Set<T>) => void, thisArg?: unknown): void {
+    this.#state.watch();
+    super.forEach((value) => {
+      const seen = shown(value);
+      fn.call(thisArg, seen, seen, this);
+    });
+  }
+
+  [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Set<unknown> {
+    const out = new Set<unknown>();
+    keep(out);
+    super.forEach((value) => out.add(visit(value)));
+    return out;
+  }
+}
+
+export class ReactiveDate extends Date {
+  readonly #state = reactiveInstance(this);
+
+  static {
+    const native = Date.prototype as unknown as Native;
+    const time = Date.prototype.getTime;
+    for (const key of [...Object.getOwnPropertyNames(native), Symbol.toPrimitive]) {
+      if (key === 'constructor') continue;
+      const method = native[key as string]!;
+      const writes = typeof key === 'string' && key.startsWith('set');
+      Object.defineProperty(this.prototype, key, {
+        configurable: true,
+        writable: true,
+        value(this: ReactiveDate, ...args: unknown[]) {
+          if (!writes) {
+            this.#state.watch();
+            return method.apply(this, args);
+          }
+          this.#state.check();
+          const before = time.call(this);
+          const result = method.apply(this, args);
+          if (!Object.is(time.call(this), before)) batch(() => this.#state.changed());
+          return result;
+        },
+      });
+    }
+  }
+
+  [COPY](_visit: unknown, keep: (copy: object) => void): Date {
+    const out = new Date(Date.prototype.getTime.call(this));
+    keep(out);
+    return out;
+  }
+}
+
+export class ReactiveURLSearchParams extends URLSearchParams {
+  readonly #state = reactiveInstance(this);
+  /** Writes these back to the URL they are part of. */
+  #write: (() => void) | null = null;
+
+  /** Makes them the query of a URL, which `write` updates. */
+  static attach(params: ReactiveURLSearchParams, write: () => void): void {
+    params.#write = write;
+  }
+
+  /** Takes the new query of that URL, without writing it back. */
+  static follow(params: ReactiveURLSearchParams, search: string): void {
+    const native = URLSearchParams.prototype;
+    const next = new URLSearchParams(search);
+    if (next.toString() === native.toString.call(params)) return;
+    const old: string[] = [];
+    native.forEach.call(params, (_value, key) => void old.push(key));
+    for (const key of old) native.delete.call(params, key);
+    next.forEach((value, key) => native.append.call(params, key, value));
+    params.#state.changed();
+  }
+
+  #change(change: () => void): void {
+    this.#state.check();
+    const before = super.toString();
+    change();
+    if (super.toString() === before) return;
+    batch(() => {
+      this.#write?.();
+      this.#state.changed();
+    });
+  }
+
+  override append(name: string, value: string): void {
+    this.#change(() => super.append(name, value));
+  }
+
+  override delete(name: string, value?: string): void {
+    this.#change(() =>
+      value === undefined ? super.delete(name) : super.delete(name, value),
+    );
+  }
+
+  override set(name: string, value: string): void {
+    this.#change(() => super.set(name, value));
+  }
+
+  override sort(): void {
+    this.#change(() => super.sort());
+  }
+
+  override get size(): number {
+    this.#state.watch();
+    return super.size;
+  }
+
+  override get(name: string): string | null {
+    this.#state.watch();
+    return super.get(name);
+  }
+
+  override getAll(name: string): string[] {
+    this.#state.watch();
+    return super.getAll(name);
+  }
+
+  override has(name: string, value?: string): boolean {
+    this.#state.watch();
+    return value === undefined ? super.has(name) : super.has(name, value);
+  }
+
+  override toString(): string {
+    this.#state.watch();
+    return super.toString();
+  }
+
+  override entries(): ReturnType<URLSearchParams['entries']> {
+    this.#state.watch();
+    return super.entries();
+  }
+
+  override keys(): ReturnType<URLSearchParams['keys']> {
+    this.#state.watch();
+    return super.keys();
+  }
+
+  override values(): ReturnType<URLSearchParams['values']> {
+    this.#state.watch();
+    return super.values();
+  }
+
+  override [Symbol.iterator](): ReturnType<URLSearchParams['entries']> {
+    return this.entries();
+  }
+
+  override forEach(
+    fn: (value: string, key: string, parent: URLSearchParams) => void,
+    thisArg?: unknown,
+  ): void {
+    this.#state.watch();
+    super.forEach((value, key) => fn.call(thisArg, value, key, this));
+  }
+
+  [COPY](_visit: unknown, keep: (copy: object) => void): URLSearchParams {
+    const out = new URLSearchParams(super.toString());
+    keep(out);
+    return out;
+  }
+}
+
+export class ReactiveURL extends URL {
+  readonly #state = reactiveInstance(this);
+  readonly #params = new ReactiveURLSearchParams(super.search);
+
+  static {
+    for (const key of [
+      'hash',
+      'host',
+      'hostname',
+      'href',
+      'origin',
+      'password',
+      'pathname',
+      'port',
+      'protocol',
+      'search',
+      'username',
+    ]) {
+      const native = descriptorOf(URL.prototype, key);
+      if (!native) continue;
+      Object.defineProperty(this.prototype, key, {
+        configurable: true,
+        enumerable: true,
+        get(this: ReactiveURL) {
+          this.#state.watch();
+          return native.get!.call(this);
+        },
+        set:
+          native.set &&
+          function (this: ReactiveURL, value: unknown) {
+            this.#change(() => native.set!.call(this, value));
+          },
+      });
+    }
+  }
+
+  constructor(url: string | URL, base?: string | URL) {
+    super(url, base);
+    // A change of the parameters is a change of the URL.
+    this.#state.hold(this.#params);
+    ReactiveURLSearchParams.attach(this.#params, () => {
+      super.search = URLSearchParams.prototype.toString.call(this.#params);
+    });
+  }
+
+  #change(change: () => void): void {
+    this.#state.check();
+    const before = super.href;
+    change();
+    if (super.href === before) return;
+    batch(() => {
+      ReactiveURLSearchParams.follow(this.#params, super.search);
+      this.#state.changed();
+    });
+  }
+
+  override get searchParams(): ReactiveURLSearchParams {
+    // Always the same object, which is heard of by itself.
+    return shown(this.#params);
+  }
+
+  override toString(): string {
+    this.#state.watch();
+    return super.href;
+  }
+
+  override toJSON(): string {
+    return this.toString();
+  }
+}

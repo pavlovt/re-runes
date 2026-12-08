@@ -9,6 +9,7 @@ const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$/;
 const packageAliases = [
   { find: /^re-runes$/, replacement: '/src/index.ts' },
   { find: /^re-runes\/internal$/, replacement: '/src/internal.ts' },
+  { find: /^re-runes\/reactivity$/, replacement: '/src/reactivity.ts' },
 ];
 
 // Rewrites the runes in test/react/sources, as the bundler plugin will.

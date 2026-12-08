@@ -69,6 +69,16 @@
         "default": "./dist/internal.cjs"
       }
     },
+    "./reactivity": {
+      "import": {
+        "types": "./dist/reactivity.d.ts",
+        "default": "./dist/reactivity.js"
+      },
+      "require": {
+        "types": "./dist/reactivity.d.cts",
+        "default": "./dist/reactivity.cjs"
+      }
+    },
     "./next": {
       "import": {
         "types": "./dist/next.d.ts",

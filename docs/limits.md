@@ -6,7 +6,6 @@ What re-runes does not do, or does differently from what you might expect. Items
 
 - `$inspect.trace`
 - `$effect.tracking`
-- reactive `Map`, `Set`, `Date` and `URL`
 - assigning a `$derived`
 - state per request on the server
 - an ESLint plugin
@@ -16,7 +15,9 @@ What re-runes does not do, or does differently from what you might expect. Items
 - A plain call that reads shared state: `{getTotal()}`, or a method such as `{counter.count()}`. Use getters.
 - State reached only through a `.tsx` or `.jsx` file, a package, `import()` or `require()`.
 - An array of state objects exported as is, or a getter nested more than one object deep.
-- State inside a `Map`, a `Set`, a `$state.raw` value or an instance of a class without runes.
+- State inside a built-in `Map` or `Set` (use the [reactive ones](reactivity.md)), a `$state.raw` value or an instance of a class without runes.
+- A plain object held in a reactive `Map` or `Set` and changed inside.
+- A reactive `Map`, `Set` and the like in a plain field of a class: declare the field with `$state`.
 - A component that is not declared at the top level of its file and reads shared state.
 - A getter, or a `$derived` field going through a function, that reads state outside its instance.
 - An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes.

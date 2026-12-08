@@ -186,7 +186,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 In rough priority order:
 
 1. `$inspect` (dev-only). **Done (2026-12-08):** `$inspect(…)` and `.with(fn)`; `$inspect.trace` is not included. In a component it logs when an effect would run, so that values from props and from state are never mixed; elsewhere right after the write.
-2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`).
+2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`). **Done (2026-12-08):** `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL` and `ReactiveURLSearchParams` from `re-runes/reactivity`.
 3. `$effect.tracking`.
 4. Per-request stores for Next.js (provider or React `cache()`).
 5. Writable `$derived` (Svelte 5.25+ allows overriding a derived value).

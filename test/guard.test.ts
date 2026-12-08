@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { inComponent, setServerRenderCheck } from '../src/core/guard';
 import { field, proxy, proxyVersion, raw, state } from '../src/core/proxy';
+import { ReactiveDate, ReactiveMap, ReactiveSet, ReactiveURL } from '../src/reactivity';
 
 const MESSAGE = 'while rendering on the server';
 
@@ -40,6 +41,26 @@ describe('module state', () => {
     ['a class field', () => {
       const a = new Counter();
       return [() => a.count.set(1), () => a.count.get()];
+    }],
+    ['a ReactiveMap', () => {
+      const a = new ReactiveMap<string, number>();
+      return [() => a.set('n', 1), () => a.size];
+    }],
+    ['a ReactiveSet', () => {
+      const a = new ReactiveSet<number>();
+      return [() => a.add(1), () => a.size];
+    }],
+    ['a ReactiveDate', () => {
+      const a = new ReactiveDate(0);
+      return [() => a.setTime(5), () => a.getTime()];
+    }],
+    ['a ReactiveURL', () => {
+      const a = new ReactiveURL('https://example.com/');
+      return [() => (a.pathname = '/x'), () => a.href];
+    }],
+    ['the parameters of a ReactiveURL', () => {
+      const a = new ReactiveURL('https://example.com/');
+      return [() => a.searchParams.set('q', '1'), () => a.href];
     }],
   ])('cannot be written during a render: %s', (_, make) => {
     const [write, read] = make();

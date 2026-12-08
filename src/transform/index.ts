@@ -37,6 +37,7 @@ const isRuneName = (name: string): name is (typeof RUNES)[number] =>
   (RUNES as readonly string[]).includes(name);
 const PACKAGE = 're-runes';
 const INTERNAL = 're-runes/internal';
+const REACTIVITY = 're-runes/reactivity';
 /** An import of a file that holds shared state. */
 export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */
@@ -190,7 +191,7 @@ function refuseReExports(body: t.Statement[], code: string, filename: string): v
 function marksTheFile(statement: t.Statement): boolean {
   if (!t.isImportDeclaration(statement) || statement.importKind === 'type') return false;
   const source = statement.source.value;
-  if (source !== PACKAGE && !RUNE_IMPORT.test(source)) return false;
+  if (source !== PACKAGE && source !== REACTIVITY && !RUNE_IMPORT.test(source)) return false;
   return (
     statement.specifiers.length === 0 ||
     statement.specifiers.some((s) => !t.isImportSpecifier(s) || s.importKind !== 'type')
@@ -260,6 +261,7 @@ class Transform {
   apply(): boolean {
     this.findUnits();
     this.findRunes();
+    this.checkReactive();
     this.checkExports();
     const reads: { path: NodePath<t.Identifier>; name: string }[] = [];
     const writes: Write[] = [];
@@ -624,6 +626,26 @@ class Transform {
     const file = this.filename.split(/[\\/]/).pop()!;
     const renamed = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
     this.fail(`${what} must be in a *.rune file: rename ${file} to ${renamed}`, node);
+  }
+
+  /**
+   * A reactive built-in made outside a component or hook is state that may be
+   * shared, so like other such state it has to be in a *.rune file.
+   */
+  private checkReactive(): void {
+    for (const binding of Object.values(this.program.scope.bindings)) {
+      if (binding.kind !== 'module') continue;
+      if ((binding.path.parent as t.ImportDeclaration).source.value !== REACTIVITY) continue;
+      for (const path of binding.referencePaths) {
+        if (path.key !== 'callee' || !path.parentPath!.isNewExpression()) continue;
+        if (this.unitAround(path)) continue;
+        const name = binding.identifier.name;
+        this.requireRuneFile(
+          path.node,
+          `a ${name} made outside a component or custom hook can be shared between files, so it`,
+        );
+      }
+    }
   }
 
   // Class fields
@@ -1134,7 +1156,7 @@ class Transform {
 
     if (binding.kind === 'module') {
       const source = (binding.path.parent as t.ImportDeclaration).source.value;
-      if (source === PACKAGE || REACT_PACKAGE.test(source)) return false;
+      if (source === PACKAGE || source === REACTIVITY || REACT_PACKAGE.test(source)) return false;
     } else if (isPlainlyConstant(binding)) {
       return false;
     }
@@ -1245,7 +1267,7 @@ class Transform {
   private isSharedImport(binding: Binding): boolean {
     if (binding.kind !== 'module') return false;
     const source = (binding.path.parent as t.ImportDeclaration).source.value;
-    return RUNE_IMPORT.test(source) || this.shared.has(source);
+    return source === REACTIVITY || RUNE_IMPORT.test(source) || this.shared.has(source);
   }
 
   /**

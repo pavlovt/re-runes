@@ -58,7 +58,7 @@ export function Basket() {
 Only plain objects and arrays are deep. These are kept as they are, and changing them inside notifies nobody:
 
 - instances of classes without runes (see [Classes](#classes));
-- `Map`, `Set`, `Date`, `URL` and other built-ins: reactive versions are **not supported yet**. Assign a new one instead: `seen = new Set([...seen, id])`.
+- `Map`, `Set`, `Date`, `URL` and other built-ins. Use the [reactive versions](reactivity.md).
 
 ### State is read-only while rendering
 
@@ -249,4 +249,4 @@ export function Single() {
 - During render, state is a read-only snapshot.
 - `$state` and `$derived` cannot be destructured.
 - A component renders again as a whole; there are no fine-grained DOM updates.
-- Reactive `Map`, `Set`, `Date` and `URL` are not supported yet.
+- The reactive `Map`, `Set`, `Date` and `URL` are named [`ReactiveMap` and so on](reactivity.md).
