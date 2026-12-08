@@ -1,0 +1,283 @@
+// Generates the re-runes section of the website from docs/ and README.md:
+//
+//   npm run website -- <folder of pavlovt.github.io>
+//
+// It writes projects/re-runes/ there: a landing page, and a page per file in
+// docs/. The header, with the site's navigation, is taken from the site's home
+// page. It fails if a link in what it wrote leads nowhere. It publishes nothing.
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Marked } from 'marked';
+import { createHighlighter } from 'shiki';
+
+const GITHUB = 'https://github.com/pavlovt/re-runes';
+const NPM = 'https://www.npmjs.com/package/re-runes';
+// Until the first release.
+const NOTICE = 're-runes is <strong>not released yet</strong>: the npm package and the GitHub repository are not public.';
+const COVER = 're-runes.png?v=1';
+
+const repo = fileURLToPath(new URL('../', import.meta.url));
+if (!process.argv[2]) throw new Error('Usage: npm run website -- <folder of pavlovt.github.io>');
+const site = resolve(process.argv[2]);
+const home = readFileSync(join(site, 'index.html'), 'utf8');
+
+const read = (file) => readFileSync(join(repo, file), 'utf8').replaceAll('\r\n', '\n');
+const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const plain = (markdown) => markdown.replaceAll('`', '');
+
+const highlighter = await createHighlighter({
+  themes: ['github-light', 'github-dark'],
+  langs: ['ts', 'tsx', 'js', 'jsx', 'powershell'],
+});
+
+function highlight(code, info) {
+  const [language] = info.split(' ');
+  const file = /\bfile=(\S+)/.exec(info)?.[1];
+  const html = highlighter.codeToHtml(code.replace(/\n$/, ''), {
+    lang: language || 'text',
+    themes: { light: 'github-light', dark: 'github-dark' },
+    defaultColor: 'light-dark()',
+  });
+  return file ? `<figure class="sample"><figcaption>${escape(file)}</figcaption>${html}</figure>\n` : `${html}\n`;
+}
+
+/** The ids that GitHub gives headings, so that links work in both places. */
+const anchor = (title) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-');
+
+/** Where a link written in a docs page leads on the site, seen from that page. */
+function rewrite(href, page) {
+  const found = /^([\w-]+)\.md(#.*)?$/i.exec(href);
+  if (!found) return href;
+  const [, name, hash = ''] = found;
+  const up = page === 'README' ? '' : '../';
+  return `${up}${name === 'README' ? '' : `${name}/`}${hash}` || './';
+}
+
+function render(markdown, page) {
+  const marked = new Marked({
+    renderer: {
+      code: ({ text, lang }) => highlight(`${text}\n`, lang ?? ''),
+      heading({ tokens, depth, text }) {
+        return `<h${depth} id="${anchor(text)}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+      },
+      link({ href, tokens }) {
+        return `<a href="${escape(rewrite(href, page))}">${this.parser.parseInline(tokens)}</a>`;
+      },
+    },
+  });
+  return marked
+    .parse(markdown)
+    .replaceAll('<table>', '<div class="table-scroll"><table>')
+    .replaceAll('</table>', '</table></div>');
+}
+
+/** The site's header, seen from `depth` folders down, with re-runes current. */
+function header(depth) {
+  const found = /<header class="site-header">[\s\S]*?<\/header>/.exec(home);
+  if (!found) throw new Error('no header in the home page of the site');
+  const up = '../'.repeat(depth);
+  const html = found[0]
+    .replaceAll(' aria-current="page"', '')
+    .replace(/href="(?![a-z]+:|#)([^"]*)"/g, (_, href) => `href="${up}${href.replace(/^\.\//, '')}"`);
+  const current = `href="${up}projects/re-runes/"`;
+  if (!html.includes(current)) throw new Error('the home page navigation has no link to projects/re-runes/');
+  return html.replace(current, `${current} aria-current="page"`);
+}
+
+function document_(depth, title, description, body) {
+  const up = '../'.repeat(depth);
+  const style = /href="(style\.css[^"]*)"/.exec(home)?.[1] ?? 'style.css';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark'; } catch {}</script>
+<title>${escape(title)} · pavlovt</title>
+<meta name="description" content="${escape(description)}">
+<link rel="stylesheet" href="${up}${style}">
+<link rel="stylesheet" href="${up}projects/re-runes/docs.css">
+<script src="${up}theme.js" defer></script>
+</head>
+<body>
+${header(depth)}
+
+${body}
+
+<footer class="site-footer">
+  <div class="wrap"><a href="${up}">← All projects</a></div>
+</footer>
+</body>
+</html>
+`;
+}
+
+// The sidebar is the index of docs/: its sections and their lists of pages.
+const sections = [];
+for (const line of read('docs/README.md').split('\n')) {
+  const section = /^## (.+)$/.exec(line)?.[1];
+  const entry = /^- \[(.+)\]\(([\w-]+)\.md\)$/.exec(line);
+  if (section) sections.push({ title: section, pages: [] });
+  else if (entry) sections.at(-1).pages.push({ title: entry[1], name: entry[2] });
+}
+const pages = sections.flatMap((section) => section.pages);
+
+function sidebar(current) {
+  const up = current === 'README' ? '' : '../';
+  return sections
+    .map(
+      (section) =>
+        `<p>${section.title}</p>\n<ul>\n${section.pages
+          .map(
+            ({ title, name }) =>
+              `<li><a href="${up}${name}/"${name === current ? ' aria-current="page"' : ''}>${escape(plain(title))}</a></li>`,
+          )
+          .join('\n')}\n</ul>`,
+    )
+    .join('\n');
+}
+
+function docsPage(name) {
+  const markdown = read(`docs/${name}.md`);
+  const title = plain(/^# (.+)$/m.exec(markdown)?.[1] ?? name);
+  const index = pages.findIndex((page) => page.name === name);
+  const turn = (page, label) =>
+    page ? `<a href="../${page.name}/">${label} ${escape(plain(page.title))}</a>` : '<span></span>';
+  const turns =
+    index < 0 ? '' : `<nav class="turns">${turn(pages[index - 1], '←')}${turn(pages[index + 1], 'Next:')}</nav>`;
+  const depth = name === 'README' ? 3 : 4;
+  return document_(
+    depth,
+    name === 'README' ? 're-runes documentation' : `${title} · re-runes`,
+    `re-runes documentation: ${title}.`,
+    `<div class="wrap docs">
+<details class="docs-menu">
+<summary>Documentation pages</summary>
+${sidebar(name)}
+</details>
+<nav class="docs-side" aria-label="Documentation">
+${sidebar(name)}
+</nav>
+<main>
+<p class="notice">${NOTICE}</p>
+${render(markdown, name)}${turns}
+</main>
+</div>`,
+  );
+}
+
+function landing() {
+  const samples = [...read('README.md').matchAll(/^```(\w+) ?(.*)\n([\s\S]*?)^```/gm)].map(
+    ([, language, info, code]) => ({ language, info, code }),
+  );
+  const sample = (file) => {
+    const found = samples.find((s) => s.info === `file=${file}`);
+    if (!found) throw new Error(`README.md has no sample ${file}`);
+    return highlight(found.code, `${found.language} ${found.info}`);
+  };
+  return document_(
+    2,
+    're-runes',
+    "re-runes brings Svelte 5's runes to React and Next.js: $state, $derived and $effect, with plain reads and plain mutation.",
+    `<main class="wrap">
+  <div class="hero">
+    <div>
+    <h1>re-runes</h1>
+    <p class="lead"><strong>Svelte 5 runes for React.</strong> <code>$state</code>, <code>$derived</code> and <code>$effect</code> in React and Next.js: plain variables, plain mutation, no setters and no dependency arrays. MIT licensed.</p>
+    <p class="notice">${NOTICE}</p>
+    <div class="actions">
+      <a class="button" href="docs/">Documentation</a>
+      <a class="button secondary" href="docs/getting-started-nextjs/">Get started</a>
+      <a class="button secondary" href="${NPM}">Package on npm</a>
+      <a class="button secondary" href="${GITHUB}">Source on GitHub</a>
+    </div>
+    </div>
+    <img class="hero-cover" src="../../covers/${COVER}" width="300" height="450" alt="">
+  </div>
+
+  <h2>State is a variable</h2>
+  <p>A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler.</p>
+${sample('counter.tsx')}
+  <h2>Shared without a provider</h2>
+  <p>State in a <code>.rune.ts</code> file is shared by every component that imports it.</p>
+${sample('cart.rune.ts')}${sample('cart-button.tsx')}
+  <h2>Install</h2>
+${highlight('npm install re-runes\n', 'powershell')}
+  <p>Then add it to your <a href="docs/getting-started-nextjs/">Next.js config</a> or your <a href="docs/getting-started-vite/">Vite config</a>. Rollup, esbuild, webpack and Rspack have a plugin too.</p>
+
+  <h2>What you get</h2>
+  <ul class="features">
+    <li><strong>Deep state:</strong> push to an array or set a nested property, and the screen follows.</li>
+    <li><strong>Derived values and effects</strong> that find their own dependencies.</li>
+    <li><strong>Classes</strong> with <code>$state</code> fields.</li>
+    <li><strong>Server rendering</strong> and Server Components, with a guard against leaking state between requests.</li>
+    <li><strong>Errors that say how to fix them,</strong> at compile time where possible.</li>
+  </ul>
+  <p>Read the <a href="docs/limits/">known limits</a> before relying on it.</p>
+</main>`,
+  );
+}
+
+const STYLE = `/* Generated by re-runes/scripts/website.mjs. */
+.notice { border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 0.5rem 0.9rem; font-size: 0.95rem; }
+.shiki { background: var(--code-bg) !important; }
+.docs h1 code, .docs h2 code, .docs h3 code { font-size: inherit; background: none; padding: 0; }
+.sample { margin: 1rem 0; }
+.sample figcaption { font: 0.8rem/1.4 ui-monospace, Consolas, monospace; color: var(--muted); padding: 0.3rem 1rem; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; }
+.sample pre { margin: 0; border-radius: 0 0 8px 8px; }
+
+.wrap.docs { max-width: 76rem; display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+.docs main { min-width: 0; overflow-wrap: break-word; }
+.docs-side { padding-block: 2.5rem 2rem; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; font-size: 0.95rem; }
+.docs-side p, .docs-menu p { margin: 1.1rem 0 0.3rem; font-weight: 600; }
+.docs-side p:first-child { margin-top: 0; }
+.docs-side ul, .docs-menu ul { list-style: none; margin: 0; padding: 0; }
+.docs-side a, .docs-menu a { display: block; padding: 0.15rem 0; color: var(--muted); text-decoration: none; }
+.docs-side a:hover, .docs-menu a:hover, .docs-side a[aria-current="page"], .docs-menu a[aria-current="page"] { color: var(--text); }
+.docs-side a[aria-current="page"], .docs-menu a[aria-current="page"] { font-weight: 600; }
+.docs-menu { display: none; }
+.docs .turns { display: flex; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+
+@media (width < 52rem) {
+  .wrap.docs { display: block; }
+  .docs-side { display: none; }
+  .docs-menu { display: block; margin-top: 1rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.9rem; }
+  .docs-menu summary { cursor: pointer; font-weight: 600; }
+  .docs main { padding-top: 1.25rem; }
+}
+`;
+
+const written = new Map();
+function write(file, text) {
+  const path = join(site, 'projects', 're-runes', file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  written.set(path, text);
+}
+
+write('docs.css', STYLE);
+write('index.html', landing());
+write('docs/index.html', docsPage('README'));
+for (const { name } of pages) write(`docs/${name}/index.html`, docsPage(name));
+
+// Every link and image that stays on the site must lead somewhere.
+const broken = [];
+for (const [file, text] of written) {
+  if (!file.endsWith('.html')) continue;
+  const markup = text.replace(/<pre[\s\S]*?<\/pre>/g, '');
+  for (const [, target] of markup.matchAll(/(?:href|src)="([^"]*)"/g)) {
+    if (/^([a-z]+:|\/\/)/.test(target)) continue;
+    const [path, hash] = target.split('#');
+    let found = path ? resolve(dirname(file), path.split('?')[0]) : file;
+    if (path.endsWith('/') || path === '' || path === '.') found = path ? join(found, 'index.html') : found;
+    if (!existsSync(found)) broken.push(`${file}: ${target}`);
+    else if (hash && !readFileSync(found, 'utf8').includes(`id="${hash}"`)) {
+      broken.push(`${file}: no #${hash} in ${target}`);
+    }
+  }
+}
+if (broken.length) throw new Error(`broken links:\n${broken.join('\n')}`);
+console.log(`${written.size} files in ${join(site, 'projects', 're-runes')}, no broken links`);

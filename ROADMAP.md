@@ -168,6 +168,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** the generated site, previewed locally, has every page from `docs/` with no broken links and is readable on a phone-sized screen; the user has approved it and it is live. npm and GitHub links work only after M11, so until then the site says "not released yet".
 
+**Result (2026-12-08):** built and previewed, **not live**. `npm run website -- <folder of pavlovt.github.io>` writes the section; the home-page card, navigation links and cover were added there by hand and left uncommitted. Waiting for the user to approve, commit and push.
+
 ### M11 — Release 0.1
 
 - `package.json` metadata, `files`, `sideEffects`, provenance.
