@@ -337,6 +337,18 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 - A `$derived` that reads a browser value, read in a handler while nothing listens to that value, keeps the result it had: nothing tells it that the browser changed.
 
+### Decisions from M14
+
+**`persisted` is a class instance, like `MediaQuery`.** `Persisted<T>` is made with `reactiveInstance(this, start, onChange)`, so it is state in the same ways as the reactive built-ins: inside `$state` and class fields, and covered by the server guard. `current` is a deep proxy, so `prefs.current.theme = 'dark'` works. The new `onChange` hook of a `Meta` runs on every change below the object, and schedules one write in a microtask, so several changes make one `setItem`.
+
+**Storage events.** Listening to `storage` starts with the first reader (`WatchedSignal`), reads storage once at that time (another tab may have written meanwhile), and stops with the last. A key of `null` is `clear()`. The text last read or written is remembered, so a change that came from another tab is not written back. It is read with `window.localStorage`, since Node 26 defines a `localStorage` global of its own that hides jsdom's in tests.
+
+**Hydration** is as for `MediaQuery`: `initial` on the server and while hydrating, the stored value after. The page says that the first paint shows `initial`. The value is also read in the constructor, in the browser, so without server rendering it is right from the first render.
+
+**Bad data.** Unreadable text, a version without `migrate`, a failing `serialize`, a full or blocked storage: a `console.warn` naming the key, and `initial` (or the unchanged value). Text that could not be read is kept in storage until the value really changes, so that a newer version of the app does not lose data a user still has.
+
+**Versions.** With `version`, the stored form is `{ version, value }`. Data without that shape counts as version 0.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

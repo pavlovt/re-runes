@@ -242,6 +242,8 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 
 **Done when:** unit tests for write, read, other tabs, bad stored data and migration; Playwright tests in both examples covering a reload and a second tab.
 
+**Result (2026-12-08):** done. `persisted`, `Persisted` and `PersistedOptions` in `@re-runes/react/reactivity`. Playwright tests (reload and a second tab) pass in the Vite example in dev and production and in all four Next.js modes. Decisions in DESIGN.md under "Decisions from M14".
+
 ### M15 — `getAbortSignal` (from Svelte 5.35)
 
 - `getAbortSignal()` from `@re-runes/react`, called inside a `$derived` or `$effect`: an `AbortSignal` that aborts when that derived or effect runs again or is disposed. Elsewhere it throws, naming where it can be called.

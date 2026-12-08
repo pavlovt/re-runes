@@ -531,3 +531,4 @@ export class ReactiveURL extends URL {
 }
 
 export { createSubscriber, MediaQuery } from './subscriber';
+export { Persisted, persisted, type PersistedOptions } from './persisted';

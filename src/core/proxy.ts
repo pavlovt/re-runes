@@ -91,6 +91,8 @@ interface Meta {
   frozen: { version: number; value: object } | null;
   /** Set for an instance of a class with rune fields: its public ones. */
   fields?: Map<string, { peek(): unknown }>;
+  /** Called after each change of this object or anything below it. */
+  onChange?: () => void;
 }
 
 function metaOf(value: unknown): Meta | undefined {
@@ -153,6 +155,7 @@ function invalidate(meta: Meta, seen = new Set<Meta>()): void {
   if (seen.has(meta)) return;
   seen.add(meta);
   bump(meta.version);
+  meta.onChange?.();
   for (const parent of meta.parents.keys()) invalidate(parent, seen);
 }
 
@@ -611,8 +614,13 @@ function instanceMeta(instance: object): Meta {
  * Makes a reactive built-in state, in the way a class with rune fields is: one
  * version for every change, and a new view of it for render after each.
  */
-export function reactiveInstance(instance: object, start?: (update: () => void) => Cleanup | void) {
+export function reactiveInstance(
+  instance: object,
+  start?: (update: () => void) => Cleanup | void,
+  onChange?: () => void,
+) {
   const meta = instanceMeta(instance);
+  meta.onChange = onChange;
   // A value from outside, followed only while something listens to the instance.
   if (start) meta.version = new WatchedSignal(() => start(() => batch(() => invalidate(meta))));
   return {

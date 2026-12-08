@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+// persisted: state kept in web storage, written on change and read from other tabs.
+import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { effect } from '../src/core/graph';
+import { Persisted, persisted } from '../src/reactivity';
+
+/** What another tab does: writes storage, and this tab hears of it. */
+function otherTab(key: string | null, value: string | null, storage: Storage = window.localStorage) {
+  if (key !== null) {
+    if (value === null) storage.removeItem(key);
+    else storage.setItem(key, value);
+  } else storage.clear();
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: value, storageArea: storage }));
+}
+
+// Node 26 has its own localStorage global, which hides jsdom's.
+declare const jsdom: { window: Window };
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  Object.defineProperty(globalThis, name, { configurable: true, value: jsdom.window[name] });
+}
+
+const tick = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+test('starts from initial, and writes each change once', async () => {
+  const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  const prefs = persisted('prefs', { theme: 'light', sizes: [1] });
+  expect(prefs.current).toEqual({ theme: 'light', sizes: [1] });
+  // Nothing changed, so nothing is written.
+  await tick();
+  expect(setItem).not.toHaveBeenCalled();
+
+  prefs.current.theme = 'dark';
+  prefs.current.sizes.push(2);
+  await tick();
+  expect(setItem).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(window.localStorage.getItem('prefs')!)).toEqual({ theme: 'dark', sizes: [1, 2] });
+
+  prefs.current = { theme: 'blue', sizes: [] };
+  await tick();
+  expect(JSON.parse(window.localStorage.getItem('prefs')!)).toEqual({ theme: 'blue', sizes: [] });
+});
+
+test('reads what was stored', () => {
+  window.localStorage.setItem('count', '5');
+  const count = persisted('count', 0);
+  expect(count.current).toBe(5);
+});
+
+test('initial is copied, not changed', async () => {
+  const initial = { n: 1 };
+  const a = persisted('a', initial);
+  a.current.n = 2;
+  await tick();
+  expect(initial).toEqual({ n: 1 });
+  // Removed in another tab: back to initial.
+  const seen: number[] = [];
+  const stop = effect(() => void seen.push(a.current.n));
+  otherTab('a', null);
+  expect(a.current).toEqual({ n: 1 });
+  expect(seen).toEqual([2, 1]);
+  stop();
+});
+
+test('follows other tabs while something listens', () => {
+  const add = vi.spyOn(window, 'addEventListener');
+  const count = persisted('count', 0);
+  expect(add).not.toHaveBeenCalledWith('storage', expect.anything());
+
+  const seen: number[] = [];
+  const stop = effect(() => void seen.push(count.current));
+  expect(add).toHaveBeenCalledWith('storage', expect.any(Function));
+  otherTab('count', '3');
+  expect(seen).toEqual([0, 3]);
+  // Another key, or the same key in the other storage, is not ours.
+  otherTab('other', '4');
+  otherTab('count', '9', window.sessionStorage);
+  expect(seen).toEqual([0, 3]);
+  // clear() in another tab.
+  otherTab(null, null);
+  expect(seen).toEqual([0, 3, 0]);
+  stop();
+
+  // Written while nothing listened: read when listening starts again.
+  window.localStorage.setItem('count', '7');
+  const again: number[] = [];
+  const stopAgain = effect(() => void again.push(count.current));
+  expect(again.at(-1)).toBe(7);
+  stopAgain();
+});
+
+test('a change from another tab is not written back', async () => {
+  const count = persisted('count', 0);
+  const stop = effect(() => void count.current);
+  otherTab('count', '3');
+  const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  await tick();
+  expect(setItem).not.toHaveBeenCalled();
+  stop();
+});
+
+test('sessionStorage', async () => {
+  const draft = persisted('draft', '', { storage: 'session' });
+  draft.current = 'hello';
+  await tick();
+  expect(window.sessionStorage.getItem('draft')).toBe('"hello"');
+  expect(window.localStorage.getItem('draft')).toBeNull();
+});
+
+test('serialize and deserialize', async () => {
+  window.localStorage.setItem('when', '1000');
+  const when = persisted('when', new Date(0), {
+    serialize: (date) => String((date as Date).getTime()),
+    deserialize: (text) => new Date(Number(text)),
+  });
+  expect(when.current.getTime()).toBe(1000);
+  when.current = new Date(2000);
+  await tick();
+  expect(window.localStorage.getItem('when')).toBe('2000');
+});
+
+test('bad stored data gives initial, with a warning', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  window.localStorage.setItem('broken', '{not json');
+  const broken = persisted('broken', { ok: true });
+  expect(broken.current).toEqual({ ok: true });
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/re-runes: persisted state "broken" could not be read/));
+  // Left alone until the next change.
+  await tick();
+  expect(window.localStorage.getItem('broken')).toBe('{not json');
+  broken.current.ok = false;
+  await tick();
+  expect(window.localStorage.getItem('broken')).toBe('{"ok":false}');
+});
+
+test('a full storage warns and keeps the value', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('QuotaExceededError');
+  });
+  const big = persisted('big', 0);
+  big.current = 1;
+  await tick();
+  expect(big.current).toBe(1);
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"big" could not be stored/));
+});
+
+test('a version is stored with the value, and older ones migrated', async () => {
+  // Stored before versions were used: version 0.
+  window.localStorage.setItem('user', '"Ann"');
+  const user = persisted('user', { name: '' }, {
+    version: 1,
+    migrate: (value, version) => {
+      expect(version).toBe(0);
+      return { name: value as string };
+    },
+  });
+  expect(user.current).toEqual({ name: 'Ann' });
+  // The migrated value is stored with its version.
+  await tick();
+  expect(JSON.parse(window.localStorage.getItem('user')!)).toEqual({ version: 1, value: { name: 'Ann' } });
+
+  // The same version is read as it is.
+  const again = persisted('user', { name: '' }, { version: 1 });
+  expect(again.current).toEqual({ name: 'Ann' });
+});
+
+test('another version without migrate gives initial, with a warning', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  window.localStorage.setItem('user', JSON.stringify({ version: 1, value: 'Ann' }));
+  const user = persisted('user', 'nobody', { version: 2 });
+  expect(user.current).toBe('nobody');
+  expect(warn).toHaveBeenCalledWith(expect.stringMatching(/version 1, and there is no migrate to version 2/));
+  // What another version of the app stored is kept until the value changes.
+  await tick();
+  expect(window.localStorage.getItem('user')).toBe(JSON.stringify({ version: 1, value: 'Ann' }));
+});
+
+test('types', () => {
+  expectTypeOf(persisted('n', 0)).toEqualTypeOf<Persisted<number>>();
+  expectTypeOf(persisted('n', 0).current).toEqualTypeOf<number>();
+  expectTypeOf(new Persisted('t', { a: [''] }).current.a).toEqualTypeOf<string[]>();
+  // @ts-expect-error not a storage
+  persisted('n', 0, { storage: 'cookie' });
+});

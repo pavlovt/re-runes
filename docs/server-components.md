@@ -156,7 +156,7 @@ Every Server Component that calls `getSeen()` while rendering one request gets t
 
 ## Hydration
 
-The browser must start with the same module state as the server used, or React reports a hydration mismatch. Do not read `localStorage` or `window` where a module is initialised. Read them in an effect:
+The browser must start with the same module state as the server used, or React reports a hydration mismatch. Do not read `localStorage` or `window` where a module is initialised. Read them in an effect, or use [`persisted`](reactivity.md#kept-in-the-browser-persisted), which does that for web storage:
 
 ```tsx file=preference.tsx
 'use client';

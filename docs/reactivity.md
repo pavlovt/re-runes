@@ -146,3 +146,40 @@ export function Status() {
 ```
 
 Call `subscribe` where a component can follow it: a getter or a function exported from a rune file, as in [What a component can read](shared-modules.md#what-a-component-can-read), or inside a `$derived` or an `$effect`.
+
+## Kept in the browser: `persisted`
+
+`persisted(key, initial, options?)` is `$state` that is kept in `localStorage`. Read and change it through `current`, deeply, as with `$state`. Each change is written once, after the code that made it has finished. When another tab writes the same key, this one updates.
+
+```ts file=prefs.rune.ts
+import { persisted } from '@re-runes/react/reactivity';
+
+export const prefs = persisted('prefs', { theme: 'light', visits: 0 });
+```
+
+```tsx file=prefs.tsx
+import { prefs } from './prefs.rune';
+
+export function Theme() {
+  return (
+    <button onClick={() => (prefs.current.theme = prefs.current.theme === 'light' ? 'dark' : 'light')}>
+      {prefs.current.theme}
+    </button>
+  );
+}
+```
+
+In a component, wrap it as with the other classes: `$state(persisted('draft', '', { storage: 'session' }))`.
+
+- **The first paint shows `initial`.** The server cannot read the browser's storage, and hydration must match the server's HTML. So on the server and while hydrating, `current` is `initial`; the stored value follows right after hydration. If that flash is a problem for a value such as a theme, store it in a cookie too and read it on the server, or hide the part until it is known.
+- **It listens to other tabs only while something reads it,** like the other browser values.
+- **Options:**
+
+| Option | Default | |
+| --- | --- | --- |
+| `storage` | `'local'` | `'session'` keeps it for the tab only. |
+| `serialize`, `deserialize` | `JSON.stringify`, `JSON.parse` | For values that JSON cannot hold, such as a `Date`. |
+| `version`, `migrate` | none | With a `version`, the value is stored as `{ version, value }`. Data stored with another version goes through `migrate(value, storedVersion)` (`0` for data stored before versions were used). Without `migrate` it is ignored. |
+
+- **Bad data does not break the page.** Text that cannot be read, a version without `migrate`, a full or blocked storage: you get a warning that names the key, and the value starts from `initial`. What is already stored is left alone until the value changes.
+- Keep `initial` and what you store plain: objects, arrays and primitives. Do not put secrets in it; anything in the page's script can read web storage.
