@@ -1,8 +1,8 @@
 name: Publish
 
 # Started by hand, from the Actions tab, after `npx changeset version` has been
-# committed and pushed. It needs the NPM_TOKEN repository secret, and the
-# repository has to be public for provenance. See RELEASING.md.
+# committed and pushed. npm trusts this workflow (trusted publishing), so it
+# needs no token, and the repository has to be public. See RELEASING.md.
 on:
   workflow_dispatch:
 
@@ -11,7 +11,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      # To push the version tag, and to sign where the package was built.
+      # To push the version tag, and to publish without a token (OIDC).
       contents: write
       id-token: write
     steps:
@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: npm
           registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 comes with npm 10.
+      - run: npm install -g npm@latest
       - name: Refuse to publish before a version is set
         run: node -e "if (require('./package.json').version === '0.0.0') { console.error('Run npx changeset version first.'); process.exit(1); }"
       - run: npm ci
@@ -28,6 +30,4 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npx changeset publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: git push --tags
