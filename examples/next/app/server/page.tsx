@@ -1,6 +1,6 @@
 // A Server Component with runes. It renders once, so state is an ordinary value:
 // its own can be changed while rendering, module state cannot.
-import { $derived, $state, useFactory } from 're-runes';
+import { $derived, $state, useFactory } from '@re-runes/react';
 import { createSum, tally } from '@/stores/server.rune';
 
 export default function Page() {

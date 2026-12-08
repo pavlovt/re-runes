@@ -13,7 +13,7 @@ import { Marked } from 'marked';
 import { createHighlighter } from 'shiki';
 
 const GITHUB = 'https://github.com/pavlovt/re-runes';
-const NPM = 'https://www.npmjs.com/package/re-runes';
+const NPM = 'https://www.npmjs.com/package/@re-runes/react';
 const COVER = 're-runes.png?v=1';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));

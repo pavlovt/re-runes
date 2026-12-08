@@ -1,4 +1,4 @@
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export const settings = $state({ theme: 'light' });
 

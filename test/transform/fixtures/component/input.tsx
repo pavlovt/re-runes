@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 type Todo = { title: string; done: boolean };
 

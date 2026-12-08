@@ -1,4 +1,4 @@
-import { $effect, $state, createContextStore } from 're-runes';
+import { $effect, $state, createContextStore } from '@re-runes/react';
 
 export const log: string[] = [];
 

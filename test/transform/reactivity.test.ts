@@ -1,11 +1,11 @@
-// What an import from re-runes/reactivity means to the transform.
+// What an import from @re-runes/react/reactivity means to the transform.
 import { describe, expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
-const HEAD = "import { ReactiveSet } from 're-runes/reactivity';\n";
+const HEAD = "import { ReactiveSet } from '@re-runes/react/reactivity';\n";
 const compile = (code: string, file: string) => transform(HEAD + code, file)?.code;
 
-describe('re-runes/reactivity', () => {
+describe('@re-runes/react/reactivity', () => {
   test.each([
     ['at module level', 'export const ids = new ReactiveSet();'],
     ['in a function', 'export const make = () => new ReactiveSet();'],

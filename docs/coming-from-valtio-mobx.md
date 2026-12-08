@@ -16,7 +16,7 @@ All three let you mutate state and have React follow. re-runes differs in being 
 | derived getters | getters, or `$derived` |
 
 ```ts file=store.rune.ts
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export const store = $state({
   items: [] as string[],
@@ -54,7 +54,7 @@ The difference to watch: with Valtio you write to `state` and read from `snap`, 
 | `toJS` | `$state.snapshot` |
 
 ```ts file=todo.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export class Todos {
   items = $state<{ title: string; done: boolean }[]>([]);

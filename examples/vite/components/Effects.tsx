@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { $effect, $state, useFactory } from 're-runes';
+import { $effect, $state, useFactory } from '@re-runes/react';
 import { createClock } from '@/stores/clock.rune';
 import '@/stores/mirror.rune';
 import { Catch } from './Catch';

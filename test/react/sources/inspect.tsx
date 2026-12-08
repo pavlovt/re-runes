@@ -1,4 +1,4 @@
-import { $derived, $inspect, $state, useFactory } from 're-runes';
+import { $derived, $inspect, $state, useFactory } from '@re-runes/react';
 import { createGauge, record, Task } from './inspect-store.rune';
 
 export function Form({ title }: { title: string }) {

@@ -3,7 +3,7 @@
 State that several components use lives outside them, in a **rune file**: a file whose name ends in `.rune.ts`, `.rune.js`, `.rune.tsx` or `.rune.jsx`. Runes outside a component or hook are allowed only there.
 
 ```ts file=cart.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export const cart = $state({ items: [{ name: 'apple', price: 2 }] });
 
@@ -55,7 +55,7 @@ export function Size() {
 It does **not** follow `.tsx` or `.jsx` files, packages in `node_modules`, `import()` or `require()`. State reached only that way shows its first value and never updates. (A `.tsx` file that re-exports from a rune file is a compile error, to catch the most likely mistake.) When you must reach state some other way, mark the file by hand:
 
 ```tsx
-import 're-runes';
+import '@re-runes/react';
 ```
 
 ## What you can export
@@ -72,7 +72,7 @@ import 're-runes';
 For the last two, wrap the value:
 
 ```ts file=counter.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 let count = $state(0);
 const double = $derived(count * 2);
@@ -95,7 +95,7 @@ export const counter = {
 A component updates for state it reaches through a property or a getter. **A plain function call never updates**: nothing records what it read.
 
 ```ts file=names.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 const names = $state(['ada']);
 
@@ -136,7 +136,7 @@ Inside a component, an exported object with getters is a stand-in with the same 
 A factory makes a new piece of state each time it is called.
 
 ```ts file=toggle.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function createToggle(initial = false) {
   let on = $state(initial);
@@ -159,7 +159,7 @@ export const sidebar = createToggle(true);
 A component that wants its own instance uses `useFactory`. It calls the factory once per component and keeps the result.
 
 ```tsx file=panel.tsx
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createToggle } from './toggle.rune';
 
 export function Panel() {

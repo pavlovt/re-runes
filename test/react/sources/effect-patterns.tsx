@@ -1,4 +1,4 @@
-import { $derived, $effect, $state, untrack } from 're-runes';
+import { $derived, $effect, $state, untrack } from '@re-runes/react';
 import { settings } from './effect-patterns-store.rune';
 
 type Log = (line: string) => void;

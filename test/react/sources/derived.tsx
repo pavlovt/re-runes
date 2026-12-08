@@ -1,6 +1,6 @@
 // The components of fixtures/derived.tsx, written with runes.
 import { memo, useLayoutEffect } from 'react';
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 import { useRenderCount } from '../helpers';
 import { lists } from './derived-store.rune';
 import { cart, counter, setCount } from './store.rune';

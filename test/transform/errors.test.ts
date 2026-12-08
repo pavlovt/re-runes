@@ -2,7 +2,7 @@ import { parse } from '@babel/parser';
 import { describe, expect, test } from 'vitest';
 import { RuneError, transform } from '../../src/transform';
 
-const RUNES = `import { $derived, $effect, $state } from 're-runes';\n`;
+const RUNES = `import { $derived, $effect, $state } from '@re-runes/react';\n`;
 const inComponent = (body: string) => `${RUNES}export function C({ on }) {\n${body}\n}`;
 const inModule = (body: string) => `${RUNES}${body}`;
 
@@ -50,7 +50,7 @@ const cases: Case[] = [
   ['without a call', inComponent('const make = $state;'), 'can only be called', '$state;'],
   ['by an unknown name', inComponent('const a = $state.frozen(0);'), 'unknown rune $state.frozen', '$state.frozen'],
   ['$derived without an expression', inComponent('const a = $derived();'), '$derived needs an expression', '$derived()'],
-  ['a namespace import', `import * as R from 're-runes';\n`, 'import the runes by name', '* as R'],
+  ['a namespace import', `import * as R from '@re-runes/react';\n`, 'import the runes by name', '* as R'],
 
   // Effects
   ['$effect in a condition', inComponent('if (on) $effect(() => on());'), 'top level of the component', '$effect(()'],

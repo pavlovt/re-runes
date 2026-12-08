@@ -5,7 +5,7 @@ import { isTracking } from '../../src/internal';
 import { transform } from '../../src/transform';
 
 const compile = (code: string, file = 'a.tsx') =>
-  transform("import { $effect } from 're-runes';\n" + code, file)!.code;
+  transform("import { $effect } from '@re-runes/react';\n" + code, file)!.code;
 
 describe('$effect.tracking', () => {
   test.each([

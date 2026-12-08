@@ -1,4 +1,4 @@
-import { withReRunes } from 're-runes/next';
+import { withReRunes } from '@re-runes/react/next';
 
 export default withReRunes({
   reactCompiler: true,

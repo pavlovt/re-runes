@@ -1,5 +1,5 @@
 // Shared state as classes.
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export class Todo {
   done = $state(false);

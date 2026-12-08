@@ -1,4 +1,4 @@
-import { update as $$update, useStateRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
+import { update as $$update, useStateRune, useRuneScope, withRunes as $$withRunes } from "@re-runes/react/internal";
 const useShadow$ = Shadow$;
 export const Shadow = $$withRunes(function Shadow(...$$args) {
   return useShadow$(...$$args);

@@ -1,4 +1,4 @@
-import { useStateRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
+import { useStateRune, useRuneScope, withRunes as $$withRunes } from "@re-runes/react/internal";
 import * as React from 'react';
 import { forwardRef, memo } from 'react';
 import { withTitle } from './with-title';

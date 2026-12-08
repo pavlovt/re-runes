@@ -1,5 +1,5 @@
 // Classes and components in one file.
-import { $effect, $state, useFactory } from 're-runes';
+import { $effect, $state, useFactory } from '@re-runes/react';
 
 type Log = (line: string) => void;
 

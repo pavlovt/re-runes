@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { forwardRef, memo } from 'react';
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { withTitle } from './with-title';
 
 export const registry = [Plain];

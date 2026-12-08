@@ -1,6 +1,6 @@
 // The components of fixtures/effects.tsx, written with runes.
 import { useEffect } from 'react';
-import { $effect, $state, useFactory } from 're-runes';
+import { $effect, $state, useFactory } from '@re-runes/react';
 import { createTicker as ticker } from './effects-ticker.rune';
 
 type Log = (line: string) => void;

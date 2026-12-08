@@ -1,5 +1,5 @@
 // Effects and assigned deriveds that use objects a component makes while rendering.
-import { $derived, $effect, $state } from 're-runes';
+import { $derived, $effect, $state } from '@re-runes/react';
 
 type Log = (line: string) => void;
 

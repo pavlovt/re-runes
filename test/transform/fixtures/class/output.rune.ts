@@ -1,4 +1,4 @@
-import { update as $$update, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect } from "re-runes/internal";
+import { update as $$update, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect } from "@re-runes/react/internal";
 const created = $$state(0);
 export class Todo {
   #done_ = $$field(this, "done", false);

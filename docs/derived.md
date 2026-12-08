@@ -3,7 +3,7 @@
 `$derived` declares a value computed from state, props or other values. It is always up to date, and there is no dependency array.
 
 ```tsx file=basics.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Price({ unit }: { unit: number }) {
   let quantity = $state(1);
@@ -26,7 +26,7 @@ Declare the state first: a `$derived` above the `$state` it reads throws, as any
 When one expression is not enough, give a function.
 
 ```tsx file=by.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Total() {
   const lines = $state([{ price: 2 }, { price: 3 }]);
@@ -47,7 +47,7 @@ export function Total() {
 Whatever state is read while the value is computed is a dependency. This is decided each time it runs, so a branch not taken is not watched:
 
 ```ts file=tracking.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 const settings = $state({ metric: true, km: 10, miles: 6 });
 const distance = $derived(settings.metric ? settings.km : settings.miles);
@@ -66,7 +66,7 @@ While `metric` is true, changing `miles` recomputes nothing. To read state witho
 A derived value is computed when it is read, not when its dependencies change, and is remembered until they do. Reading it right after a write gives the new value:
 
 ```tsx file=propagation.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Doubler() {
   let count = $state(1);
@@ -94,7 +94,7 @@ In a component without React Compiler, a `$derived` is computed again on every r
 `const { a, b } = $derived(…)` is a compile error. Derive each value, or derive the object and read its properties:
 
 ```tsx file=destructuring.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Name() {
   const person = $state({ full: 'Ada Lovelace' });
@@ -110,7 +110,7 @@ export function Name() {
 A `$derived` cannot be exported, because an importer could not tell that it has to read it. Export an object with a getter:
 
 ```ts file=cart.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export const cart = $state({ items: [{ price: 5 }] });
 
@@ -138,7 +138,7 @@ A getter inside an exported `$state` object works too. A plain function does not
 A `$derived` declared with `let` can be assigned, as in Svelte. The value you give it stays until something it is computed from changes; then it is computed again. This suits showing the result of an action before the server has confirmed it:
 
 ```tsx file=override.tsx
-import { $derived } from 're-runes';
+import { $derived } from '@re-runes/react';
 
 declare function like(): Promise<void>;
 

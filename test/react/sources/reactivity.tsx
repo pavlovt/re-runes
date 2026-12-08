@@ -1,5 +1,5 @@
-import { $derived, $effect, $state, useFactory } from 're-runes';
-import { ReactiveDate, ReactiveMap, ReactiveSet } from 're-runes/reactivity';
+import { $derived, $effect, $state, useFactory } from '@re-runes/react';
+import { ReactiveDate, ReactiveMap, ReactiveSet } from '@re-runes/react/reactivity';
 import { memo } from 'react';
 import { selected, store, Task, tasks, url } from './reactivity-store.rune';
 

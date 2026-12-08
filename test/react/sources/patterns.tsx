@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { $derived, $state, useFactory } from 're-runes';
+import { $derived, $state, useFactory } from '@re-runes/react';
 import {
   counter,
   createCounter,

@@ -1,6 +1,6 @@
 // The components of fixtures/shared.tsx, written with runes.
 import { memo } from 'react';
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { useRenderCount } from '../helpers';
 import { cart, counter } from './store.rune';
 

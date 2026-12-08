@@ -3,7 +3,7 @@
 `$effect` runs code after the screen has updated, to keep something outside React in step: the document title, a subscription, a canvas, storage. It has no dependency array.
 
 ```tsx file=title.tsx
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -21,7 +21,7 @@ export function Counter() {
 An effect in a component runs after the component mounts, and again after something it depends on changes. Return a function to clean up: it runs before the next run, and when the component unmounts.
 
 ```tsx file=chat.tsx
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function Chat({ room }: { room: string }) {
   const messages = $state<string[]>([]);
@@ -48,7 +48,7 @@ An effect runs again when either of these changes:
 What is read after an `await`, or in a callback that runs later (such as `socket.onmessage` above), is not tracked, as in Svelte.
 
 ```tsx file=conditional.tsx
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function Logger() {
   let enabled = $state(false);
@@ -77,7 +77,7 @@ Declare what an effect uses above it. An effect that uses a variable declared la
 `untrack` reads state without depending on it.
 
 ```tsx file=untrack.tsx
-import { $effect, $state, untrack } from 're-runes';
+import { $effect, $state, untrack } from '@re-runes/react';
 
 export function Search() {
   let query = $state('');
@@ -102,7 +102,7 @@ export function Search() {
 It works, and the component renders again. An effect that changes what it also reads runs again until the value settles; after 25 runs that set each other off, it throws.
 
 ```tsx file=clamp.tsx
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function Volume() {
   let volume = $state(5);
@@ -120,7 +120,7 @@ export function Volume() {
 Like `$effect`, but runs before the browser paints (it is built on `useLayoutEffect`).
 
 ```tsx file=pre.tsx
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 import { useRef } from 'react';
 
 export function Log() {
@@ -147,7 +147,7 @@ export function Log() {
 Effects need an owner that can stop them. In a component, the component is the owner. Elsewhere, `$effect.root` makes one: it runs its function at once and returns a function that stops every effect created inside.
 
 ```ts file=theme.rune.ts
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export const theme = $state({ dark: false });
 
@@ -171,7 +171,7 @@ Under `$effect.root`, effects run **immediately** after each write, not later as
 A factory in a rune file can create effects. [`useFactory`](shared-modules.md#usefactory) starts them when the component mounts and stops them when it unmounts.
 
 ```ts file=clock.rune.ts
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function createClock(ms: number) {
   let ticks = $state(0);
@@ -188,7 +188,7 @@ export function createClock(ms: number) {
 ```
 
 ```tsx file=clock.tsx
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createClock } from './clock.rune';
 
 export function Clock() {
@@ -204,7 +204,7 @@ Calling such a factory with no owner throws. Create it inside `$effect.root` if 
 `$effect.tracking()` says whether state read at this point is being followed. It is `true` while an effect or a `$derived` runs, and `false` elsewhere, also inside `untrack`.
 
 ```ts file=tracking.rune.ts
-import { $effect } from 're-runes';
+import { $effect } from '@re-runes/react';
 
 export function describeCaller() {
   return $effect.tracking() ? 'followed' : 'read once';

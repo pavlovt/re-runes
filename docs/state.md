@@ -3,7 +3,7 @@
 `$state` declares state. Read it like any variable and assign to it like any variable.
 
 ```tsx file=counter.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -22,7 +22,7 @@ Declare it with `let` if you assign to it, and with `const` if you only change w
 Without an initial value, the state starts as `undefined`:
 
 ```tsx file=empty.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Picker() {
   let chosen = $state<string>();
@@ -37,7 +37,7 @@ As with `useState`, the initial value is used once per component. A call in it, 
 Plain objects and arrays become deeply reactive. Change them the ordinary way.
 
 ```tsx file=basket.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Basket() {
   const basket = $state({ items: ['apple'], note: { text: '' } });
@@ -65,7 +65,7 @@ Only plain objects and arrays are deep. These are kept as they are, and changing
 What a component reads during render is a frozen snapshot. A part that did not change keeps its identity, so `memo` and React Compiler skip it. Writing to a snapshot throws.
 
 ```tsx file=snapshots.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Cart() {
   const cart = $state({ items: [] as string[] });
@@ -90,7 +90,7 @@ For the same reason `todos.indexOf(todo)` can be `-1` when `todo` came from rend
 `$state.raw` is not deep. Only assigning a new value counts. Use it for large data that you replace rather than change, or for objects that must stay exactly as they are.
 
 ```tsx file=raw.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Table() {
   let rows = $state.raw<number[]>([]);
@@ -105,7 +105,7 @@ export function Table() {
 State is made of proxies. `$state.snapshot` gives a plain, deep copy, for code that should not see them: `structuredClone`, a Server Action, a library that stores what you pass it, or `console.log`.
 
 ```tsx file=save.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Draft() {
   const draft = $state({ title: 'Hello', tags: ['new'] });
@@ -131,7 +131,7 @@ export function report(count: number) {
 To let a function see later changes, pass an object that is state, or a function that reads the variable:
 
 ```tsx file=live.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 function later(read: () => number) {
   setTimeout(() => console.log(read()), 1000);
@@ -152,7 +152,7 @@ Destructuring copies the value at that moment, as in plain JavaScript, so the co
 State declared at module level belongs in a file named `*.rune.ts` or `*.rune.js`. Every component that imports it shares it.
 
 ```ts file=session.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const session = $state({ user: '', visits: 0 });
 
@@ -173,7 +173,7 @@ export function Header() {
 You cannot export a variable that is assigned to, because the importer would only get a copy. Put it in an object:
 
 ```ts file=wrong-export.rune.ts error="so it cannot be exported"
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export let count = $state(0);
 
@@ -187,7 +187,7 @@ export const increment = () => count++;
 `$state`, `$state.raw`, `$derived` and `$derived.by` can be class fields, or be assigned by a top-level statement of the constructor. The class is declared at the top level of a rune file.
 
 ```ts file=todo.rune.ts
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export class Todo {
   done = $state(false);
@@ -205,7 +205,7 @@ export class Todo {
 ```
 
 ```tsx file=todo-list.tsx
-import { useFactory, $state } from 're-runes';
+import { useFactory, $state } from '@re-runes/react';
 import { Todo } from './todo.rune';
 
 export function TodoList() {

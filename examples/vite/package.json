@@ -6,11 +6,11 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of ['node_modules/re-runes', 'node_modules/.vite']) fs.rmSync(d, { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of ['node_modules/@re-runes/react', 'node_modules/.vite']) fs.rmSync(d, { recursive: true, force: true })\" && npm install --no-audit --no-fund",
     "test": "npm run refresh && tsc && playwright test"
   },
   "dependencies": {
-    "re-runes": "file:../..",
+    "@re-runes/react": "file:../..",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -1,5 +1,5 @@
 // A factory and components that call it while rendering, in one file.
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function createCounter() {
   let count = $state(0);

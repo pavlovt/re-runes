@@ -1,6 +1,6 @@
 # Reactive `Map`, `Set`, `Date` and `URL`
 
-`$state` makes plain objects and arrays deeply reactive, but not built-in classes: changing a `Map` held in `$state` shows nothing. `re-runes/reactivity` has versions that do, as `svelte/reactivity` does:
+`$state` makes plain objects and arrays deeply reactive, but not built-in classes: changing a `Map` held in `$state` shows nothing. `@re-runes/react/reactivity` has versions that do, as `svelte/reactivity` does:
 
 | Class | Version of |
 | --- | --- |
@@ -17,7 +17,7 @@ Each is a subclass of the built-in, so it works wherever the built-in does.
 Make one in a rune file and import it. Components that show it update when it changes.
 
 ```ts file=selection.rune.ts
-import { ReactiveSet } from 're-runes/reactivity';
+import { ReactiveSet } from '@re-runes/react/reactivity';
 
 export const selected = new ReactiveSet<string>();
 ```
@@ -46,8 +46,8 @@ Outside a component or custom hook they can only be made in a `*.rune` file, lik
 Wrap it in `$state`, so that it is made once and not on every render. Making one while rendering throws.
 
 ```tsx file=picker.tsx
-import { $derived, $state } from 're-runes';
-import { ReactiveMap } from 're-runes/reactivity';
+import { $derived, $state } from '@re-runes/react';
+import { ReactiveMap } from '@re-runes/react/reactivity';
 
 export function Basket() {
   const amounts = $state(new ReactiveMap<string, number>());
@@ -66,8 +66,8 @@ export function Basket() {
 They can be held in `$state` objects and arrays. In a class, declare the field with `$state`; a plain field would go unnoticed.
 
 ```ts file=library.rune.ts
-import { $state } from 're-runes';
-import { ReactiveDate, ReactiveMap, ReactiveSet } from 're-runes/reactivity';
+import { $state } from '@re-runes/react';
+import { ReactiveDate, ReactiveMap, ReactiveSet } from '@re-runes/react/reactivity';
 
 export const filters = $state({ tags: new ReactiveSet<string>(), since: new ReactiveDate(0) });
 

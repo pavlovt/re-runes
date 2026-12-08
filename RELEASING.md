@@ -2,7 +2,7 @@
 
 ## Before the first release
 
-1. Check that the name `re-runes` is free on npm.
+1. Check that the name `@re-runes/react` is free on npm.
 2. Make the GitHub repository public. Provenance, which `package.json` asks for, does not work from a private one.
 3. Create an npm access token that may publish, and add it to the repository as the secret `NPM_TOKEN`.
 4. Take "not released yet" out of `README.md`, `docs/` and `scripts/website.mjs` (`NOTICE`), and the install-from-a-clone note out of the two getting-started pages.

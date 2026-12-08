@@ -1,6 +1,6 @@
 // The components of fixtures/classes.tsx, written with runes.
 import { memo } from 'react';
-import { $state, useFactory } from 're-runes';
+import { $state, useFactory } from '@re-runes/react';
 import { useRenderCount } from '../helpers';
 import { list, Todo } from './class-store.rune';
 

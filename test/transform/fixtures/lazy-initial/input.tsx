@@ -1,5 +1,5 @@
 import { use } from 'react';
-import { $state, useFactory } from 're-runes';
+import { $state, useFactory } from '@re-runes/react';
 import { createList, Todo } from './todo.rune';
 
 export function Todos({ initial, config }: { initial: string[]; config: Promise<number> }) {

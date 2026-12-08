@@ -1,4 +1,4 @@
-import { $derived, $effect, $state } from 're-runes';
+import { $derived, $effect, $state } from '@re-runes/react';
 
 let created = $state(0);
 

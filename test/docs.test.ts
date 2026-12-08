@@ -102,11 +102,11 @@ function typeCheck(): Map<string, string[]> {
     types: [],
     baseUrl: ROOT,
     paths: {
-      're-runes': ['src/index.ts'],
-      're-runes/reactivity': ['src/reactivity.ts'],
-      're-runes/eslint': ['src/eslint.ts'],
-      're-runes/next': ['src/next.ts'],
-      're-runes/vite': ['src/vite.ts'],
+      '@re-runes/react': ['src/index.ts'],
+      '@re-runes/react/reactivity': ['src/reactivity.ts'],
+      '@re-runes/react/eslint': ['src/eslint.ts'],
+      '@re-runes/react/next': ['src/next.ts'],
+      '@re-runes/react/vite': ['src/vite.ts'],
     },
   };
   const host = ts.createCompilerHost(options);

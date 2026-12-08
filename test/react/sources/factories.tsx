@@ -1,6 +1,6 @@
 // The components of fixtures/factories.tsx, written with runes.
 import { memo, useState } from 'react';
-import { $state, useFactory } from 're-runes';
+import { $state, useFactory } from '@re-runes/react';
 import { useRenderCount } from '../helpers';
 import { createCounter, createList, stats } from './factory-store.rune';
 import { cart } from './store.rune';

@@ -1,7 +1,7 @@
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
-import reRunes from 're-runes/vite';
+import reRunes from '@re-runes/react/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({

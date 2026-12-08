@@ -1,5 +1,5 @@
 // The factory of fixtures/effects.tsx, written with runes.
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function createTicker(log: (line: string) => void) {
   let count = $state(0);

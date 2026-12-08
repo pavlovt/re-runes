@@ -1,4 +1,4 @@
-import { $derived } from 're-runes';
+import { $derived } from '@re-runes/react';
 import { cart } from './store.rune';
 
 const firstTwo = $derived(cart.items.slice(0, 2));

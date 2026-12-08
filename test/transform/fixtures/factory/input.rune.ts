@@ -1,4 +1,4 @@
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function createCounter(start = 0) {
   let count = $state(start);

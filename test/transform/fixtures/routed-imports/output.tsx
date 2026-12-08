@@ -1,6 +1,6 @@
 'use client';
 
-import { useRuneScope, useModuleRune, withRunes as $$withRunes } from "re-runes/internal";
+import { useRuneScope, useModuleRune, withRunes as $$withRunes } from "@re-runes/react/internal";
 import * as React from 'react';
 import { createContext, useContext, useState } from 'react';
 import * as hooks from './hooks';

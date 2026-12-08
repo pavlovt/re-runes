@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef } from 'react';
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { Todo, todoList } from '@/stores/todo-classes.rune';
 
 // Counts its renders on the element, so that a test can see which rows rendered.

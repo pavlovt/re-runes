@@ -1,4 +1,4 @@
-import { $state as signal } from 're-runes';
+import { $state as signal } from '@re-runes/react';
 
 function lookalike($state: (v: number) => number) {
   return $state(1);

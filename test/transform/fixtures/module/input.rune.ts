@@ -1,4 +1,4 @@
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 interface Item {
   name: string;

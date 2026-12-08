@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { $derived, $effect, $state, untrack } from 're-runes';
+import { $derived, $effect, $state, untrack } from '@re-runes/react';
 import { cart } from './cart.rune';
 
 export function Title({ title, user }: { title: string; user?: { name: string } }) {

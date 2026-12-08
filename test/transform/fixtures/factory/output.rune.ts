@@ -1,4 +1,4 @@
-import { state as $$state, proxy as $$proxy, computed as $$computed, assertNotRendering as $$assertNotRendering } from "re-runes/internal";
+import { state as $$state, proxy as $$proxy, computed as $$computed, assertNotRendering as $$assertNotRendering } from "@re-runes/react/internal";
 export function createCounter(start = 0) {
   $$assertNotRendering("createCounter");
   const count = $$state(start);

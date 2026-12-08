@@ -4,7 +4,7 @@ import { computed, effect, signal } from '../../src/core/graph';
 import { transform } from '../../src/transform';
 
 const compile = (code: string, file = 'a.tsx') =>
-  transform("import { $derived, $state } from 're-runes';\n" + code, file)!.code;
+  transform("import { $derived, $state } from '@re-runes/react';\n" + code, file)!.code;
 
 describe('an assigned computed', () => {
   test('keeps the value until a dependency changes, watched or not', () => {

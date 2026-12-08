@@ -66,7 +66,7 @@ function setup() {
 }
 
 test('type tests', () => {
-  // Both builds of `re-runes` have the same types.
+  // Both builds of `@re-runes/react` have the same types.
   expectTypeOf(server.useFactory).toEqualTypeOf<typeof useFactory>();
   expectTypeOf(server.$state).toEqualTypeOf<typeof $state>();
   expectTypeOf([declarations, classes, setup]).toBeArray();

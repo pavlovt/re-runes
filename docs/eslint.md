@@ -1,13 +1,13 @@
 # ESLint plugin
 
-The compiler reads one file at a time and knows nothing of types, so some mistakes only show up when the code runs, or not at all. `re-runes/eslint` points at the common ones while you write.
+The compiler reads one file at a time and knows nothing of types, so some mistakes only show up when the code runs, or not at all. `@re-runes/react/eslint` points at the common ones while you write.
 
 ## Setup
 
 It needs ESLint's flat config. In `eslint.config.js`:
 
 ```js file=eslint.config.js
-import reRunes from 're-runes/eslint';
+import reRunes from '@re-runes/react/eslint';
 
 export default [reRunes.configs.recommended];
 ```
@@ -19,7 +19,7 @@ For TypeScript files, add it after the configuration that parses them, such as t
 The samples below use this rune file:
 
 ```ts file=shop.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const cart = $state({ prices: [] as number[] });
 
@@ -42,7 +42,7 @@ export function createCounter() {
 A factory or class of shared state, called while a component renders, makes new state on every render.
 
 ```tsx file=factory.tsx
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createCounter } from './shop.rune';
 
 export function Counter() {
@@ -52,14 +52,14 @@ export function Counter() {
 }
 ```
 
-It looks at `new` of anything imported from a rune file or from `re-runes/reactivity`, and at calls of imported functions named `create…` or `make…`.
+It looks at `new` of anything imported from a rune file or from `@re-runes/react/reactivity`, and at calls of imported functions named `create…` or `make…`.
 
 ### `re-runes/no-shared-call-in-render` (warning)
 
 A component does not hear of the state that a plain function reads, so what it shows goes stale, with no error.
 
 ```tsx file=total.tsx
-import { $derived } from 're-runes';
+import { $derived } from '@re-runes/react';
 import { getTotal } from './shop.rune';
 
 export function Total() {
@@ -79,7 +79,7 @@ It can be wrong about a function that reads no state. Move such a function to a 
 What a component takes out of state while rendering is a read-only snapshot, and writing to it throws.
 
 ```tsx file=todos.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Todos() {
   const todos = $state([{ done: false }]);

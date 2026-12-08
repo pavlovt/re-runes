@@ -1,11 +1,11 @@
-// The rules of re-runes/eslint, on the TypeScript and JSX that users write.
+// The rules of @re-runes/react/eslint, on the TypeScript and JSX that users write.
 import * as parser from '@typescript-eslint/parser';
 import { Linter } from 'eslint';
 import { describe, expect, test } from 'vitest';
 import reRunes from '../src/eslint';
 
-const HEAD = `import { $derived, $state, useFactory } from 're-runes';
-import { ReactiveSet } from 're-runes/reactivity';
+const HEAD = `import { $derived, $state, useFactory } from '@re-runes/react';
+import { ReactiveSet } from '@re-runes/react/reactivity';
 import { cart, createCounter, getTotal, Todo, useCart, total } from './cart.rune';
 import { format } from './format';
 `;

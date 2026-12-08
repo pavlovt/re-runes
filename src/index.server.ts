@@ -1,4 +1,4 @@
-// `re-runes` under the `react-server` condition. A Server Component renders once,
+// `@re-runes/react` under the `react-server` condition. A Server Component renders once,
 // so a factory is simply called.
 import type { ReactNode } from 'react';
 import type { StoreProviderProps } from './react/runes';

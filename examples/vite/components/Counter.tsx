@@ -1,4 +1,4 @@
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);

@@ -1,7 +1,7 @@
 // The components of fixtures/render-mode.tsx, written with runes.
 import { memo, use, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { useSlowRender } from '../helpers';
 import { cart, counter } from './store.rune';
 

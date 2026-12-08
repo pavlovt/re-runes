@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
-const HEAD = "import { $effect, $inspect, $state } from 're-runes';\n";
+const HEAD = "import { $effect, $inspect, $state } from '@re-runes/react';\n";
 const compile = (code: string, file = 'a.tsx') => transform(HEAD + code, file)!.code;
 
 describe('$inspect', () => {

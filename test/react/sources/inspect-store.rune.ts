@@ -1,4 +1,4 @@
-import { $effect, $inspect, $state } from 're-runes';
+import { $effect, $inspect, $state } from '@re-runes/react';
 
 export const seen: unknown[][] = [];
 export const record = (...values: unknown[]) => void seen.push(values);

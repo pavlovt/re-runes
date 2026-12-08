@@ -7,7 +7,7 @@ re-runes does not provide these. Svelte needs them for its own component model; 
 Props are the function's argument. Defaults and rest props are ordinary JavaScript.
 
 ```tsx file=button.tsx
-import { $derived } from 're-runes';
+import { $derived } from '@re-runes/react';
 import type { ButtonHTMLAttributes } from 'react';
 
 export function Button({ label = 'OK', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label?: string }) {
@@ -21,7 +21,7 @@ A `$derived` or `$effect` that uses a prop follows it.
 To start state from a prop, pass it to `$state`. As with `useState`, later changes to the prop are ignored:
 
 ```tsx file=initial.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Editor({ initialTitle }: { initialTitle: string }) {
   let title = $state(initialTitle);
@@ -34,7 +34,7 @@ export function Editor({ initialTitle }: { initialTitle: string }) {
 React data flows one way. Pass the value down and a callback up:
 
 ```tsx file=binding.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 function NameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return <input value={value} onChange={(event) => onChange(event.target.value)} />;

@@ -3,7 +3,7 @@
 `$inspect` is for finding out what your state does while you develop. It logs the values you give it, and logs them again when anything in them changes.
 
 ```tsx file=log.tsx
-import { $inspect, $state } from 're-runes';
+import { $inspect, $state } from '@re-runes/react';
 
 export function Form() {
   const form = $state({ name: '', tags: [] as string[] });
@@ -23,7 +23,7 @@ In production builds it does nothing, and its arguments are not even evaluated. 
 `$inspect(...).with(fn)` calls your function instead of `console.log`, with `'init'` or `'update'` followed by the values.
 
 ```ts file=cart.rune.ts
-import { $inspect, $state } from 're-runes';
+import { $inspect, $state } from '@re-runes/react';
 
 export const cart = $state({ items: [] as string[] });
 

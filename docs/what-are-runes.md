@@ -3,7 +3,7 @@
 A rune is a function whose name starts with `$` and that tells the compiler something about your code. `$state` says "this variable is state", `$derived` says "this value follows from state", `$effect` says "run this when state changes".
 
 ```tsx file=counter.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -26,7 +26,7 @@ The bundler plugin rewrites each file that uses runes into ordinary React hooks,
 Runes are imported, not globals as in Svelte:
 
 ```ts
-import { $derived, $effect, $state } from 're-runes';
+import { $derived, $effect, $state } from '@re-runes/react';
 ```
 
 For TypeScript they are identity functions, so `let count = $state(0)` is a `number`. No editor plugin is needed.
@@ -49,7 +49,7 @@ While a component renders, state it reads is a **read-only snapshot**. React nee
 The consequence: do not keep a piece of state in a variable during render and write to it later.
 
 ```tsx file=todos.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Todos() {
   const todos = $state([{ title: 'Write', done: false }]);
@@ -86,4 +86,4 @@ export function Todos() {
 | `$inspect(…)` | logs values when they change, in development | [`$inspect`](inspect.md) |
 | `$props`, `$bindable`, `$host` | not provided: React has its own | [what to write instead](props-bindable-host.md) |
 
-Besides runes, `re-runes` exports [`useFactory`](shared-modules.md#usefactory), [`createContextStore`](server-components.md#a-store-per-request) and [`untrack`](effect.md#untrack).
+Besides runes, `@re-runes/react` exports [`useFactory`](shared-modules.md#usefactory), [`createContextStore`](server-components.md#a-store-per-request) and [`untrack`](effect.md#untrack).

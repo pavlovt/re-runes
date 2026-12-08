@@ -1,6 +1,6 @@
-import { update as $$update, useStateRune, useDerivedRune, useEffectRune, usePreEffectRune, effect as $$effect, useRuneScope, useModuleRune, withRunes as $$withRunes } from "re-runes/internal";
+import { update as $$update, useStateRune, useDerivedRune, useEffectRune, usePreEffectRune, effect as $$effect, useRuneScope, useModuleRune, withRunes as $$withRunes } from "@re-runes/react/internal";
 import { useRef } from 'react';
-import { untrack } from 're-runes';
+import { untrack } from '@re-runes/react';
 import { cart } from './cart.rune';
 const useTitle$ = Title$;
 export const Title = $$withRunes(function Title(...$$args) {

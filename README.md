@@ -3,7 +3,7 @@
 Svelte 5 runes (`$state`, `$derived`, `$effect`) for React and Next.js.
 
 ```tsx file=counter.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -20,13 +20,13 @@ export function Counter() {
 Plain variables, plain mutation, no setters and no dependency arrays. A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler.
 
 ```powershell
-npm install re-runes
+npm install @re-runes/react
 ```
 
 ## Shared state
 
 ```ts file=cart.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const cart = $state({ items: [] as string[] });
 ```
@@ -44,20 +44,20 @@ No provider, no hook, no selector.
 ## Also
 
 - `$inspect` for logging changes while developing.
-- [`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`](docs/reactivity.md) from `re-runes/reactivity`.
+- [`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`](docs/reactivity.md) from `@re-runes/react/reactivity`.
 - [A store per request](docs/server-components.md#a-store-per-request) with `createContextStore`.
-- [An ESLint plugin](docs/eslint.md), `re-runes/eslint`.
+- [An ESLint plugin](docs/eslint.md), `@re-runes/react/eslint`.
 
 ## Install
 
 ```powershell
-npm install re-runes
+npm install @re-runes/react
 ```
 
 Next.js, in `next.config.ts`:
 
 ```ts file=next.config.ts
-import { withReRunes } from 're-runes/next';
+import { withReRunes } from '@re-runes/react/next';
 
 export default withReRunes({});
 ```
@@ -66,7 +66,7 @@ Vite, in `vite.config.ts`:
 
 ```ts file=vite.config.ts
 import react from '@vitejs/plugin-react';
-import reRunes from 're-runes/vite';
+import reRunes from '@re-runes/react/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -74,7 +74,7 @@ export default defineConfig({
 });
 ```
 
-Also: `re-runes/rollup`, `re-runes/esbuild`, `re-runes/webpack`, `re-runes/rspack`.
+Also: `@re-runes/react/rollup`, `@re-runes/react/esbuild`, `@re-runes/react/webpack`, `@re-runes/react/rspack`.
 
 Needs React 19.
 

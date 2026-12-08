@@ -7,7 +7,7 @@ In Next.js, code with runes can run in three places: Client Components, which ar
 A Server Component renders once, so state there is an ordinary value. `$state` is the value, `$derived` is computed once, and `$effect` does nothing. This lets shared code be imported on both sides.
 
 ```tsx file=page.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export default function Page() {
   const items = $state(['apple']);
@@ -27,7 +27,7 @@ Pass plain data as props, and start client state from it:
 ```tsx file=editor.tsx
 'use client';
 
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Editor({ initial }: { initial: { title: string } }) {
   const todo = $state(initial);
@@ -50,7 +50,7 @@ export async function save(todo: { title: string }) {
 ```tsx file=save-button.tsx
 'use client';
 
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { save } from './actions';
 
 export function SaveButton() {
@@ -66,7 +66,7 @@ A server process evaluates a rune file once. Whatever is in it is seen by every 
 So **changing module state while a component renders on the server throws**, in development and in production: one visitor's data would reach another's page.
 
 ```ts file=visits.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const visits = $state({ names: [] as string[] });
 ```
@@ -99,7 +99,7 @@ For data that belongs to one request, pass it as props, keep it in `$state` of a
 ```ts file=cart-store.rune.ts
 'use client';
 
-import { $state, createContextStore } from 're-runes';
+import { $state, createContextStore } from '@re-runes/react';
 
 export const [CartProvider, useCart] = createContextStore((initial: string[]) => {
   const items = $state([...initial]);
@@ -143,7 +143,7 @@ export function CartButton() {
 Server Components have no context. React's `cache` makes a value once per request:
 
 ```ts file=seen.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { cache } from 'react';
 
 export const getSeen = cache(function seen() {
@@ -161,7 +161,7 @@ The browser must start with the same module state as the server used, or React r
 ```tsx file=preference.tsx
 'use client';
 
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 export function Preference() {
   let size = $state('medium');

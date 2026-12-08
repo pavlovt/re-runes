@@ -1,5 +1,5 @@
 // The components of fixtures/inputs.tsx, written with runes.
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 import { profile } from './store.rune';
 
 export function Inputs() {

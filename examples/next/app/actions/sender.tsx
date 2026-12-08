@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { $effect, $state, useFactory } from 're-runes';
+import { $effect, $state, useFactory } from '@re-runes/react';
 import { Tally } from '@/stores/server.rune';
 import { echo } from './actions';
 

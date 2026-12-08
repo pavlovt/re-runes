@@ -1,4 +1,4 @@
-// Rewrites runes into the runtime in `re-runes/internal`. One file at a time:
+// Rewrites runes into the runtime in `@re-runes/react/internal`. One file at a time:
 // everything is decided from the file itself and its name. All checks run before
 // the first change to the syntax tree.
 
@@ -32,9 +32,9 @@ export interface TransformResult {
 const RUNES = ['$state', '$derived', '$effect', '$inspect'] as const;
 const isRuneName = (name: string): name is (typeof RUNES)[number] =>
   (RUNES as readonly string[]).includes(name);
-const PACKAGE = 're-runes';
-const INTERNAL = 're-runes/internal';
-const REACTIVITY = 're-runes/reactivity';
+const PACKAGE = '@re-runes/react';
+const INTERNAL = '@re-runes/react/internal';
+const REACTIVITY = '@re-runes/react/reactivity';
 /** An import of a file that holds shared state. */
 export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */

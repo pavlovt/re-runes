@@ -14,7 +14,7 @@ import forWebpack from '../../src/webpack';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const entry = path('./fixture/main.js');
-const external = ['react', 're-runes', 're-runes/internal'];
+const external = ['react', '@re-runes/react', '@re-runes/react/internal'];
 
 async function withEsbuild() {
   const result = await esbuild.build({

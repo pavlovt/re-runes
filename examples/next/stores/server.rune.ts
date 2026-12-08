@@ -1,6 +1,6 @@
 // Module state used by Server Components, Server Actions and route handlers. On
 // the server there is one copy of it for every request.
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export class Tally {
   count = $state(1);

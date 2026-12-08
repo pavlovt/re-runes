@@ -2,7 +2,7 @@ import { TraceMap, originalPositionFor, type SourceMapInput } from '@jridgewell/
 import { expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
-const code = `import { $derived, $state } from 're-runes';
+const code = `import { $derived, $state } from '@re-runes/react';
 
 export function Counter({ step }) {
   let count = $state(0);

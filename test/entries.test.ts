@@ -8,7 +8,7 @@ test('every public entry can be imported', async () => {
 });
 
 test('a rune that was not compiled says how to fix it', () => {
-  expect(() => $state(1)).toThrow(/\$state ran without being compiled.*withReRunes.*re-runes\/vite/);
+  expect(() => $state(1)).toThrow(/\$state ran without being compiled.*withReRunes.*@re-runes\/react\/vite/);
   expect(() => $state.raw(1)).toThrow('$state.raw ran without being compiled');
   expect(() => $derived.by(() => 1)).toThrow('$derived.by ran without being compiled');
 });

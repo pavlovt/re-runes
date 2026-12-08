@@ -1,4 +1,4 @@
-import { updatePre as $$updatePre, update as $$update, snapshot as $$snapshot, proxy as $$proxy, state as $$state, raw as $$raw, computed as $$computed } from "re-runes/internal";
+import { updatePre as $$updatePre, update as $$update, snapshot as $$snapshot, proxy as $$proxy, state as $$state, raw as $$raw, computed as $$computed } from "@re-runes/react/internal";
 interface Item {
   name: string;
   price: number;

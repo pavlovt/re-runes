@@ -1,5 +1,5 @@
 // The ways a module can share state, derived values and factories.
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export const todos = $state({
   items: [] as { done: boolean }[],

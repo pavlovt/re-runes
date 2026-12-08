@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
-const HEAD = `import { $derived, $effect, $state } from 're-runes';
+const HEAD = `import { $derived, $effect, $state } from '@re-runes/react';
 import { cart } from './cart.rune';
 `;
 

@@ -7,9 +7,9 @@ const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$/;
 
 // What generated code, and code with runes, imports. A leading `/` is the project root.
 const packageAliases = [
-  { find: /^re-runes$/, replacement: '/src/index.ts' },
-  { find: /^re-runes\/internal$/, replacement: '/src/internal.ts' },
-  { find: /^re-runes\/reactivity$/, replacement: '/src/reactivity.ts' },
+  { find: /^@re-runes\/react$/, replacement: '/src/index.ts' },
+  { find: /^@re-runes\/react\/internal$/, replacement: '/src/internal.ts' },
+  { find: /^@re-runes\/react\/reactivity$/, replacement: '/src/reactivity.ts' },
 ];
 
 // Rewrites the runes in test/react/sources, as the bundler plugin will.

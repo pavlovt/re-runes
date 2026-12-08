@@ -6,7 +6,7 @@ The runes are the same ideas with the same names. React is a different machine u
 
 | Svelte | re-runes |
 |---|---|
-| runes are globals | imported: `import { $state } from 're-runes'` |
+| runes are globals | imported: `import { $state } from '@re-runes/react'` |
 | `.svelte` components | `.tsx` or `.jsx` files, under any name |
 | `.svelte.ts` modules | `.rune.ts` modules |
 
@@ -15,7 +15,7 @@ The runes are the same ideas with the same names. React is a different machine u
 **State is read-only during render.** In Svelte, `todo.done = true` in a handler inside `{#each}` is normal. Here `todo` came from render and is a frozen snapshot, so that throws. Write through the state, or use a [class](state.md#classes):
 
 ```tsx file=each.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Todos() {
   const todos = $state([{ title: 'Write', done: false }]);
@@ -37,7 +37,7 @@ export function Todos() {
 **There is no `bind:`.** Give an input a `value` and an `onChange`:
 
 ```tsx file=bind.tsx
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function Name() {
   let name = $state('');
@@ -60,7 +60,7 @@ export function Name() {
 | `$effect.tracking()` | `false` while a component renders |
 | `$inspect.trace` | not supported yet |
 | `$inspect` | in a component, logs after the screen updates |
-| `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `re-runes/reactivity`. In a component, wrap in `$state` |
+| `SvelteMap`, `SvelteSet`, … from `svelte/reactivity` | [`ReactiveMap`, `ReactiveSet`, …](reactivity.md) from `@re-runes/react/reactivity`. In a component, wrap in `$state` |
 | `$state.snapshot` of a class instance | keeps its rune fields |
 | `$derived` field of a class | reads only its own instance |
 | stores | not needed |

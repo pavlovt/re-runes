@@ -1,4 +1,4 @@
-// `re-runes/internal` under the `react-server` condition. A Server Component
+// `@re-runes/react/internal` under the `react-server` condition. A Server Component
 // renders once and React has no state hooks there, so state is a plain value.
 // Nothing here may use a React hook, or import ./react/runes.
 

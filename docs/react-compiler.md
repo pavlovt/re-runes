@@ -12,7 +12,7 @@ npm install -D babel-plugin-react-compiler
 
 ```ts file=next.config.ts
 import type { NextConfig } from 'next';
-import { withReRunes } from 're-runes/next';
+import { withReRunes } from '@re-runes/react/next';
 
 const nextConfig: NextConfig = { reactCompiler: true };
 
@@ -30,7 +30,7 @@ npm install -D @rolldown/plugin-babel @babel/core babel-plugin-react-compiler
 ```ts file=vite.config.ts
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import reRunes from 're-runes/vite';
+import reRunes from '@re-runes/react/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -48,7 +48,7 @@ React Compiler leaves a component alone when it breaks one of React's rules. The
 Calling a method does not:
 
 ```ts file=counter.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export function createCounter() {
   let count = $state(0);
@@ -64,7 +64,7 @@ export function createCounter() {
 ```
 
 ```tsx file=counter.tsx
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createCounter } from './counter.rune';
 
 export function Counter() {
@@ -79,7 +79,7 @@ A component renders again when state it declares or reads changes. For shared st
 
 ```tsx file=rows.tsx
 import { memo } from 'react';
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 const Row = memo(function Row({ todo }: { todo: { title: string } }) {
   return <li>{todo.title}</li>;

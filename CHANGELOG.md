@@ -1,4 +1,4 @@
-# re-runes
+# @re-runes/react
 
 ## 0.1.0
 

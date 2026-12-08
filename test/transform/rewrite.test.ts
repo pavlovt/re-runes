@@ -3,7 +3,7 @@ import { parse } from '@babel/parser';
 import { expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
-const RUNES = `import { $state } from 're-runes';\n`;
+const RUNES = `import { $state } from '@re-runes/react';\n`;
 
 function rewrite(code: string, filename = 'a.tsx'): string {
   const out = transform(code, filename)!.code;

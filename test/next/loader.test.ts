@@ -118,7 +118,7 @@ test('keeps lines where they were', async () => {
 });
 
 test('passes on a compile error', async () => {
-  const source = "import { $state } from 're-runes';\nconst a = $state(0);";
+  const source = "import { $state } from '@re-runes/react';\nconst a = $state(0);";
   await expect(run(source, '/app/pages/a.ts')).rejects.toThrow('must be in a *.rune file');
 });
 

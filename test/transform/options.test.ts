@@ -27,7 +27,7 @@ describe('a file the plugin found to reach shared state', () => {
 
 test('retainLines keeps statements on their lines', () => {
   const code = [
-    "import { $state } from 're-runes';",
+    "import { $state } from '@re-runes/react';",
     '',
     'export function A({ fail }) {',
     '  let count = $state(0);',

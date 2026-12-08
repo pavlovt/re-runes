@@ -1,4 +1,4 @@
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 import { cart } from './store.rune';
 
 export function createCounter() {

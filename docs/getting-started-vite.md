@@ -13,7 +13,7 @@ npm create vite@latest my-app -- --template react-ts
 ## 2. Install
 
 ```powershell
-npm install re-runes
+npm install @re-runes/react
 ```
 
 ## 3. Add the plugin
@@ -22,7 +22,7 @@ In `vite.config.ts`, with `reRunes()` first, so that it sees your code as you wr
 
 ```ts file=vite.config.ts
 import react from '@vitejs/plugin-react';
-import reRunes from 're-runes/vite';
+import reRunes from '@re-runes/react/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -37,7 +37,7 @@ To use React Compiler too, see [React Compiler](react-compiler.md#vite).
 Create `src/Counter.tsx`:
 
 ```tsx file=src/Counter.tsx
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -56,7 +56,7 @@ export function Counter() {
 State outside a component goes in a file whose name ends in `.rune.ts`. Create `src/cart.rune.ts`:
 
 ```ts file=src/cart.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const cart = $state({ items: [] as string[] });
 
@@ -99,7 +99,7 @@ npm run dev
 
 ## Other bundlers
 
-The same plugin is the default export of `re-runes/rollup`, `re-runes/esbuild`, `re-runes/webpack` and `re-runes/rspack`. Add it to `plugins`. These four are tested only by building a small app, not in a browser or in watch mode.
+The same plugin is the default export of `@re-runes/react/rollup`, `@re-runes/react/esbuild`, `@re-runes/react/webpack` and `@re-runes/react/rspack`. Add it to `plugins`. These four are tested only by building a small app, not in a browser or in watch mode.
 
 ## Next
 

@@ -1,6 +1,6 @@
-import { useStateRune, lazy as $$lazy, useRawRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
+import { useStateRune, lazy as $$lazy, useRawRune, useRuneScope, withRunes as $$withRunes } from "@re-runes/react/internal";
 import { use } from 'react';
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createList, Todo } from './todo.rune';
 const useTodos$ = Todos$;
 export const Todos = $$withRunes(function Todos(...$$args) {

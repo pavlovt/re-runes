@@ -1,4 +1,4 @@
-import { update as $$update, state as $$state, effectRoot as $$effectRoot, effect as $$effect, assertNotRendering as $$assertNotRendering } from "re-runes/internal";
+import { update as $$update, state as $$state, effectRoot as $$effectRoot, effect as $$effect, assertNotRendering as $$assertNotRendering } from "@re-runes/react/internal";
 const count = $$state(0);
 export const stop = $$effectRoot(() => {
   $$effect(() => {

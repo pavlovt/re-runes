@@ -1,5 +1,5 @@
 // A rune file with components: state shared by them, and assigned to.
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 let page = $state(1);
 

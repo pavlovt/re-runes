@@ -5,12 +5,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of fs.readdirSync('.')) if (d.startsWith('.next')) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync('node_modules/re-runes', { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of fs.readdirSync('.')) if (d.startsWith('.next')) fs.rmSync(d, { recursive: true, force: true }); fs.rmSync('node_modules/@re-runes/react', { recursive: true, force: true })\" && npm install --no-audit --no-fund",
     "test": "npm run refresh && playwright test"
   },
   "dependencies": {
     "next": "16.5.1",
-    "re-runes": "file:../..",
+    "@re-runes/react": "file:../..",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

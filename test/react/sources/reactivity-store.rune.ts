@@ -1,5 +1,5 @@
-import { $state } from 're-runes';
-import { ReactiveMap, ReactiveSet, ReactiveURL } from 're-runes/reactivity';
+import { $state } from '@re-runes/react';
+import { ReactiveMap, ReactiveSet, ReactiveURL } from '@re-runes/react/reactivity';
 
 export class Task {
   done = $state(false);

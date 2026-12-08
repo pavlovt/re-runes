@@ -13,9 +13,9 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
-      "re-runes": ["./src/index.ts"],
-      "re-runes/internal": ["./src/internal.ts"],
-      "re-runes/reactivity": ["./src/reactivity.ts"]
+      "@re-runes/react": ["./src/index.ts"],
+      "@re-runes/react/internal": ["./src/internal.ts"],
+      "@re-runes/react/reactivity": ["./src/reactivity.ts"]
     }
   },
   "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],

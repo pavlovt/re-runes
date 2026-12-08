@@ -1,6 +1,6 @@
-import { accessors as $$accessors, useStateRune, useDerivedRune, useRuneScope, withRunes as $$withRunes } from "re-runes/internal";
+import { accessors as $$accessors, useStateRune, useDerivedRune, useRuneScope, withRunes as $$withRunes } from "@re-runes/react/internal";
 import { useEffect } from 'react';
-import { useFactory } from 're-runes';
+import { useFactory } from '@re-runes/react';
 import { createCounter } from './counter.rune';
 const UseCounter$ = $$withRunes(function useCounter(...$$args) {
   return useCounter$(...$$args);

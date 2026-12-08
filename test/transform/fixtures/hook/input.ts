@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { $derived, $state, useFactory } from 're-runes';
+import { $derived, $state, useFactory } from '@re-runes/react';
 import { createCounter } from './counter.rune';
 
 export function useCounter(step: number) {

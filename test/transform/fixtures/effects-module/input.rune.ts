@@ -1,4 +1,4 @@
-import { $effect, $state } from 're-runes';
+import { $effect, $state } from '@re-runes/react';
 
 let count = $state(0);
 

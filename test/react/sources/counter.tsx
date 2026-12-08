@@ -1,6 +1,6 @@
 // The components of fixtures/counter.tsx, written with runes.
 import { useEffect, useLayoutEffect } from 'react';
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 import { cart } from './store.rune';
 
 export function Counter() {

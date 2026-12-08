@@ -15,7 +15,7 @@ The default answers are fine. The files below go in the `app` folder, or in `src
 ## 2. Install
 
 ```powershell
-npm install re-runes
+npm install @re-runes/react
 ```
 
 ## 3. Add it to the Next.js config
@@ -24,7 +24,7 @@ Wrap your config in `withReRunes`. In `next.config.ts`:
 
 ```ts file=next.config.ts
 import type { NextConfig } from 'next';
-import { withReRunes } from 're-runes/next';
+import { withReRunes } from '@re-runes/react/next';
 
 const nextConfig: NextConfig = {
   // Keep the options you already have here.
@@ -42,7 +42,7 @@ Create `app/counter.tsx`. A component that handles events is a Client Component,
 ```tsx file=app/counter.tsx
 'use client';
 
-import { $derived, $state } from 're-runes';
+import { $derived, $state } from '@re-runes/react';
 
 export function Counter() {
   let count = $state(0);
@@ -61,7 +61,7 @@ export function Counter() {
 State outside a component goes in a file whose name ends in `.rune.ts`. Create `app/cart.rune.ts`:
 
 ```ts file=app/cart.rune.ts
-import { $state } from 're-runes';
+import { $state } from '@re-runes/react';
 
 export const cart = $state({ items: [] as string[] });
 

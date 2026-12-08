@@ -1,7 +1,7 @@
 // ESLint rules for mistakes that the compiler cannot see, because it reads one
 // file at a time and knows nothing of types.
 //
-//   import reRunes from 're-runes/eslint';
+//   import reRunes from '@re-runes/react/eslint';
 //   export default [reRunes.configs.recommended];
 
 import type { ESLint, Linter, Rule, Scope } from 'eslint';
@@ -252,7 +252,7 @@ const noFactoryInRender: Rule.RuleModule = {
   create(context) {
     const isStateSource = (name: Node) => {
       const from = importedFrom(findVariable(context, name, name.name));
-      return from !== null && (RUNE_SOURCE.test(from) || from === 're-runes/reactivity');
+      return from !== null && (RUNE_SOURCE.test(from) || from === '@re-runes/react/reactivity');
     };
     // What a `$state` of a component starts with is made once.
     // What `useState(() => …)` creates is made while rendering too.
@@ -323,7 +323,7 @@ const recommended: Linter.Config = {
 };
 
 const plugin: ESLint.Plugin & { configs: { recommended: Linter.Config } } = {
-  meta: { name: 're-runes' },
+  meta: { name: '@re-runes/react' },
   rules,
   configs: { recommended },
 };
