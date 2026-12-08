@@ -74,6 +74,7 @@ describe('no-factory-in-render', () => {
 
   test.each([
     ['useFactory', component('const counter = useFactory(createCounter);\nconst todo = useFactory(() => new Todo());')],
+    ['a query in useFactory', component('const todos = useFactory(() => createQuery(() => ({ queryKey: [1] })));')],
     ['an initial value', component('const ids = $state(new ReactiveSet());')],
     ['a handler', component('return <b onClick={() => cart.items.push(new Todo())} />;')],
     ['module level', 'export const todo = new Todo();'],
