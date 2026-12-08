@@ -32,6 +32,9 @@ export interface TransformResult {
   map: SourceMap;
 }
 
+const RUNES = ['$state', '$derived', '$effect', '$inspect'] as const;
+const isRuneName = (name: string): name is (typeof RUNES)[number] =>
+  (RUNES as readonly string[]).includes(name);
 const PACKAGE = 're-runes';
 const INTERNAL = 're-runes/internal';
 /** An import of a file that holds shared state. */
@@ -55,9 +58,12 @@ export interface TransformOptions {
 
 type Rune = '$state' | '$state.raw' | '$derived' | '$derived.by';
 
+/** An effect, or an `$inspect`, which is one that logs. */
 interface Effect {
-  rune: '$effect' | '$effect.pre' | '$effect.root';
+  rune: '$effect' | '$effect.pre' | '$effect.root' | '$inspect';
   call: NodePath<t.CallExpression>;
+  /** `call`, or the `.with(…)` call on it. */
+  outer: NodePath<t.CallExpression>;
   /** Set when it is a hook of this component or hook, rather than a plain call. */
   unit: Unit | null;
   /** For such a hook: the values that restart it. */
@@ -265,7 +271,9 @@ class Transform {
     this.findOwnCalls();
     const accessorObjects = this.findAccessorObjects();
     for (const effect of this.effects) {
-      if (effect.unit) effect.inputs = this.effectInputs(effect.call);
+      if (!effect.unit) continue;
+      const args = effect.call.get('arguments') as NodePath[];
+      effect.inputs = this.effectInputs(effect.rune, effect.call, args);
     }
 
     // Changes start here. Inner expressions come before the ones around them.
@@ -417,7 +425,7 @@ class Transform {
         const name = t.isIdentifier(imported) ? imported.name : imported.value;
         const binding = this.program.scope.getBinding(local.name)!;
         if (name === 'useFactory') this.factoryHook = binding;
-        if (name !== '$state' && name !== '$derived' && name !== '$effect') continue;
+        if (!isRuneName(name)) continue;
         for (const reference of binding.referencePaths) {
           if (!inTypePosition(reference)) this.findRune(name, reference);
         }
@@ -429,11 +437,13 @@ class Transform {
     // What a field may be depends on the rest of its class, and on module state.
     for (const field of this.fields) this.checkField(field);
     // Where an effect may be depends on the other effects around it.
-    const calls = new Set<t.Node>(this.effects.map((effect) => effect.call.node));
+    const calls = new Set<t.Node>(
+      this.effects.flatMap((effect) => (effect.rune === '$inspect' ? [] : [effect.call.node])),
+    );
     for (const effect of this.effects) this.placeEffect(effect, calls);
   }
 
-  private findRune(base: '$state' | '$derived' | '$effect', reference: NodePath): void {
+  private findRune(base: (typeof RUNES)[number], reference: NodePath): void {
     let callee = reference;
     let property: string | null = null;
     const parent = reference.parentPath!;
@@ -445,8 +455,21 @@ class Transform {
     }
     const written = property ? `${base}.${property}` : base;
     const call = callee.parentPath!;
-    if (written === '$effect.tracking') {
+    if (written === '$effect.tracking' || written === '$inspect.trace') {
       this.fail(`${written} is not supported yet`, reference.node);
+    }
+    if (base === '$inspect') {
+      if (property) {
+        this.fail(
+          `unknown rune ${written}: there are $inspect(…) and $inspect(…).with(…)`,
+          reference.node,
+        );
+      }
+      if (!call.isCallExpression() || callee.key !== 'callee') {
+        this.fail('$inspect can only be called, as in `$inspect(value)`', reference.node);
+      }
+      this.findInspect(call);
+      return;
     }
     if (!call.isCallExpression() || callee.key !== 'callee') {
       const example = base === '$effect' ? `${written}(() => …)` : `let x = ${written}(…)`;
@@ -462,7 +485,8 @@ class Transform {
       if (call.node.arguments.length !== 1) {
         this.fail(`${written} needs a function and nothing else: \`${written}(() => …)\``, call.node);
       }
-      this.effects.push({ rune: written as Effect['rune'], call, unit: null, inputs: [] });
+      const rune = written as Effect['rune'];
+      this.effects.push({ rune, call, outer: call, unit: null, inputs: [] });
       return;
     }
     if (written === '$state.snapshot') {
@@ -485,6 +509,31 @@ class Transform {
     const field = this.findField(rune, call);
     if (field) this.fields.push(field);
     else this.declarations.push(this.declare(rune, call));
+  }
+
+  /** `$inspect(…)`, with the `.with(…)` that may follow it. */
+  private findInspect(call: NodePath<t.CallExpression>): void {
+    if (call.node.arguments.length === 0) {
+      this.fail('$inspect needs at least one value: `$inspect(count)`', call.node);
+    }
+    let outer = call;
+    const member = call.parentPath;
+    if (member.isMemberExpression() && call.key === 'object') {
+      const { property, computed } = member.node;
+      const named = !computed && t.isIdentifier(property) && property.name === 'with';
+      const applied = member.parentPath;
+      if (!named || !applied.isCallExpression() || member.key !== 'callee') {
+        this.fail('there is only .with(…) after $inspect(…)', member.node);
+      }
+      if (applied.node.arguments.length !== 1) {
+        this.fail(
+          '.with needs a function and nothing else: `$inspect(x).with(console.trace)`',
+          applied.node,
+        );
+      }
+      outer = applied;
+    }
+    this.effects.push({ rune: '$inspect', call, outer, unit: null, inputs: [] });
   }
 
   /** Checks where a rune is, and works out what kind of code declares it. */
@@ -812,7 +861,7 @@ class Transform {
    * belongs to the effect, root or factory that is running when it is created.
    */
   private placeEffect(effect: Effect, effectCalls: Set<t.Node>): void {
-    const { rune, call } = effect;
+    const { rune, call, outer } = effect;
     const { node } = call;
     if (call.findParent((p) => p.isClass() && isReactClass(p.node))) {
       this.fail('class components cannot use runes: write a function component', node);
@@ -832,9 +881,10 @@ class Transform {
       if (!nested && !this.unitAround(call)) this.requireRuneFile(node, outside);
       return;
     }
-    const statement = call.parentPath;
+    const statement = outer.parentPath;
     if (!statement.isExpressionStatement()) {
-      this.fail(`${rune} returns nothing: write it as a statement of its own`, node);
+      const returns = rune === '$inspect' ? 'has no value' : 'returns nothing';
+      this.fail(`${rune} ${returns}: write it as a statement of its own`, node);
     }
     if (nested) return;
     if (unit) {
@@ -851,6 +901,8 @@ class Transform {
       );
     }
     if (!fn) {
+      // Logging at module level needs nothing to stop it.
+      if (rune === '$inspect') return this.requireRuneFile(node, outside);
       this.fail(
         `${rune} has no component to belong to here: wrap it in $effect.root(() => { … })`,
         node,
@@ -873,7 +925,11 @@ class Transform {
    * is left out because the effect follows what it reads of it while running. A
    * `$derived` or a local function stands for what it uses in turn.
    */
-  private effectInputs(call: NodePath<t.CallExpression>): t.Expression[] {
+  private effectInputs(
+    rune: Effect['rune'],
+    call: NodePath<t.CallExpression>,
+    code: NodePath[],
+  ): t.Expression[] {
     const found: { binding: Binding; names: string[]; at: number }[] = [];
     const seen = new Set<t.Node>();
     const collect = (code: NodePath) => {
@@ -901,7 +957,7 @@ class Transform {
       if (fn) return collect(fn);
       found.push({ binding, names: pathRead(binding, reference), at: reference.node.start! });
     };
-    collect(call.get('arguments')[0] as NodePath);
+    for (const each of code) collect(each);
 
     // `a` covers `a.b`; of two equal paths the first one stays.
     found.sort((a, b) => a.at - b.at);
@@ -920,7 +976,7 @@ class Transform {
       if (kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!) {
         const name = binding.identifier.name;
         this.fail(
-          `move the $effect below ${name}: it starts again when ${name} changes, so ${name} has ` +
+          `move the ${rune} below ${name}: it starts again when ${name} changes, so ${name} has ` +
             'to be declared first',
           call.node,
         );
@@ -934,8 +990,17 @@ class Transform {
     });
   }
 
-  private rewriteEffect({ rune, call, unit, inputs }: Effect): void {
-    if (unit) {
+  private rewriteEffect({ rune, call, outer, unit, inputs }: Effect): void {
+    if (rune === '$inspect') {
+      // The values are read each time, by the effect that logs them.
+      const values = t.arrayExpression(call.node.arguments as t.Expression[]);
+      const read = t.arrowFunctionExpression([], values);
+      const inspector = outer === call ? [] : outer.node.arguments;
+      outer.node.callee = unit ? this.hook('useInspectRune') : this.helper('inspect');
+      outer.node.arguments = unit
+        ? [read, t.arrayExpression(inputs), ...inspector]
+        : [read, ...inspector];
+    } else if (unit) {
       call.node.callee = this.hook(rune === '$effect.pre' ? 'usePreEffectRune' : 'useEffectRune');
       call.node.arguments.push(t.arrayExpression(inputs));
     } else {
@@ -1559,7 +1624,7 @@ class Transform {
       if (node.importKind === 'type') continue;
       const kept = node.specifiers.filter((specifier) => {
         const imported = (specifier as t.ImportSpecifier).imported as t.Identifier;
-        return !['$state', '$derived', '$effect'].includes(imported.name);
+        return !isRuneName(imported.name);
       });
       if (kept.length === node.specifiers.length && kept.length > 0) continue;
       this.changed = true;

@@ -18,6 +18,11 @@ interface Declare {
 
 type EffectFn = () => void | (() => void);
 
+interface Inspection<T extends unknown[]> {
+  /** Calls `fn` instead of logging to the console. */
+  with(fn: (type: 'init' | 'update', ...values: T) => void): void;
+}
+
 export const $state = /* @__PURE__ */ Object.assign((() => uncompiled('$state')) as Declare, {
   raw: (() => uncompiled('$state.raw')) as Declare,
   /** A plain, serializable copy. */
@@ -28,6 +33,11 @@ export const $derived = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$derived')) as <T>(value: T) => T,
   { by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T },
 );
+
+/** Logs the values when they change. Only in development, and only in the browser. */
+export const $inspect = (() => uncompiled('$inspect')) as <T extends unknown[]>(
+  ...values: T
+) => Inspection<T>;
 
 export const $effect = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$effect')) as (fn: EffectFn) => void,

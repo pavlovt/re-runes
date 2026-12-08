@@ -67,7 +67,7 @@ Runes are imported from `re-runes`, not globals as in Svelte, which gives TypeSc
 | `$effect.pre(fn)` | v1 | Same, before paint (via `useLayoutEffect`). |
 | `$effect.root(fn)` | v1 | Effects outside a component (e.g. in a module). Returns a dispose function. |
 | `$effect.tracking()` | later | |
-| `$inspect` | later | Dev-only logging |
+| `$inspect(…)`, `.with(fn)` | yes | Dev-only logging, in the browser. `$inspect.trace` later |
 | `$state` in class fields | v1 | Svelte supports `class Todo { done = $state(false) }` |
 | `$props`, `$bindable`, `$host` | no | See non-goals |
 

@@ -3,7 +3,7 @@
 // in production too. In the browser nothing here does anything.
 
 // Not `window`, which some servers define.
-const SERVER = typeof document === 'undefined';
+export const SERVER = typeof document === 'undefined';
 
 /** How many components are being called. */
 let depth = 0;

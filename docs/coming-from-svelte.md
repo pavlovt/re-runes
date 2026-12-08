@@ -58,7 +58,8 @@ export function Name() {
 | assigning a `$derived` | not supported yet |
 | `$effect.pre` | runs after the DOM has changed, before paint |
 | effects under `$effect.root` | run synchronously after each write |
-| `$effect.tracking`, `$inspect` | not supported yet |
+| `$effect.tracking`, `$inspect.trace` | not supported yet |
+| `$inspect` | in a component, logs after the screen updates |
 | reactive `Map`, `Set`, `Date`, `URL` | not supported yet |
 | `$state.snapshot` of a class instance | keeps its rune fields |
 | `$derived` field of a class | reads only its own instance |

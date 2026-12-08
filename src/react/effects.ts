@@ -4,7 +4,12 @@
 
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import type { Cleanup, EffectFn, Scheduler } from '../core/graph';
+import { inspection, type Inspector } from '../core/inspect';
 import { deferred, effect } from '../core/owner';
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
 
 // How many effects may set each other off before we call it a loop. React gives
 // up at 50 nested updates with an error that says less.
@@ -79,6 +84,25 @@ function useLatestStarted(useAfter: typeof useEffect, fn: EffectFn, inputs: unkn
 export function useEffectRune(fn: EffectFn, inputs: unknown[]): void {
   useLatestStarted(useEffect, fn, inputs);
 }
+
+/** `$inspect` in a component: an effect that logs. Nothing in production. */
+export const useInspectRune: (
+  read: () => unknown[],
+  inputs: unknown[],
+  inspector?: Inspector,
+) => void = DEV
+  ? function useInspectRune(read, inputs, inspector) {
+      const [kept] = useState(() => ({ logged: false }));
+      // StrictMode mounts twice, and each time starts over.
+      useEffect(
+        () => () => {
+          kept.logged = false;
+        },
+        [kept],
+      );
+      useEffectRune(inspection(read, inspector, kept), inputs);
+    }
+  : () => {};
 
 /** `$effect.pre`: before the browser paints. */
 export function usePreEffectRune(fn: EffectFn, inputs: unknown[]): void {

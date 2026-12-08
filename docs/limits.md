@@ -4,7 +4,7 @@ What re-runes does not do, or does differently from what you might expect. Items
 
 ## Not supported yet
 
-- `$inspect`
+- `$inspect.trace`
 - `$effect.tracking`
 - reactive `Map`, `Set`, `Date` and `URL`
 - assigning a `$derived`

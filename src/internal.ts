@@ -2,8 +2,9 @@
 export { computed } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
+export { inspect } from './core/inspect';
 export { effect, effectRoot } from './core/owner';
-export { useEffectRune, usePreEffectRune } from './react/effects';
+export { useEffectRune, useInspectRune, usePreEffectRune } from './react/effects';
 export {
   assertNotRendering,
   useDerivedRune,

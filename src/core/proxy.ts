@@ -80,7 +80,7 @@ function unview(value: unknown): unknown {
   return meta?.fields ? meta.target : value;
 }
 
-function isPlain(value: unknown): value is object {
+export function isPlain(value: unknown): value is object {
   if (typeof value !== 'object' || value === null) return false;
   if (Array.isArray(value)) return true;
   const proto = Object.getPrototypeOf(value);

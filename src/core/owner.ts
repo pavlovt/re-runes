@@ -63,6 +63,10 @@ export function owned(fn: EffectFn, scheduler?: Scheduler): EffectFn {
   };
 }
 
+export function hasOwner(): boolean {
+  return current !== null;
+}
+
 /** `$effect` outside a component's own body. */
 export function effect(fn: EffectFn): void {
   if (!current) {

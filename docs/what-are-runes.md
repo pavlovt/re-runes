@@ -83,7 +83,7 @@ export function Todos() {
 | `$effect.pre(fn)` | the same, before the browser paints | [`$effect.pre`](effect.md#effectpre) |
 | `$effect.root(fn)` | effects outside a component | [`$effect.root`](effect.md#effectroot) |
 | `$effect.tracking()` | not supported yet | [`$effect.tracking`](effect.md#effecttracking) |
-| `$inspect` | not supported yet | [`$inspect`](inspect.md) |
+| `$inspect(…)` | logs values when they change, in development | [`$inspect`](inspect.md) |
 | `$props`, `$bindable`, `$host` | not provided: React has its own | [what to write instead](props-bindable-host.md) |
 
 Besides runes, `re-runes` exports [`useFactory`](shared-modules.md#usefactory) and [`untrack`](effect.md#untrack).

@@ -59,6 +59,8 @@ export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (..
 export function assertNotRendering(_name: string): void {}
 
 // Effects belong to the browser: nothing here runs them.
+export function useInspectRune(_read: () => unknown[], _inputs: unknown[]): void {}
+export function inspect(_read: () => unknown[]): void {}
 export function useEffectRune(_fn: EffectFn, _inputs: unknown[]): void {}
 export const usePreEffectRune = useEffectRune;
 export function effect(_fn: EffectFn): void {}
