@@ -383,6 +383,18 @@ In the Next.js App Router the router owns the URL, and a Server Component gets i
 
 **Same URL.** A link to the current URL replaces the entry in the browser, so the key stays and so does the value.
 
+### Decisions from M18
+
+**Redux DevTools, through its connection API.** `devtools(state, { name })` calls `window.__REDUX_DEVTOOLS_EXTENSION__.connect({ name })`, `init`s with a snapshot, and `send`s one after each change. `subscribe` brings what the extension does: for `JUMP_TO_STATE` and `JUMP_TO_ACTION` the message carries the state as JSON text, which is applied; `ROLLBACK` applies it and `init`s again; `RESET` applies the first snapshot; `COMMIT` `init`s with the current one. The rest (import, replay, dispatching custom actions) is ignored: an entry here describes a change and cannot be run again.
+
+**Following changes.** An effect reads the deep version of the state (`proxyVersion`, which proxies and instances have), so it runs after every change below it, and queues one `send` in a microtask: changes made together in a tick are one entry. Its name comes from comparing the top-level keys of the previous and the new snapshot as JSON, for objects; arrays are just `update`.
+
+**Applying a jump.** In place, in one `batch`: keys that are gone are deleted, the others assigned (through the setters, for a class), arrays spliced. A flag keeps the effect from sending it back, and the comparison base is set to what the state became, so the next change is named against it. Everything that reads the state hears of the jump once.
+
+**Dev only, and no more.** It returns a no-op in production, on the server and without the extension, so it can stay in code. A value that is not state is an error, and it is checked before the extension, so it also shows in a browser that has none.
+
+**Verification.** The unit tests use a stub of the part of the extension's API that is listed here, written from the extension's documentation. The real extension has not been tried: that needs it installed in a browser.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

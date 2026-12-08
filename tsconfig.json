@@ -18,6 +18,7 @@
       "@re-runes/react/reactivity": ["./src/reactivity.ts"],
       "@re-runes/react/reactivity/window": ["./src/window.ts"],
       "@re-runes/react/query": ["./src/query.ts"],
+      "@re-runes/react/devtools": ["./src/devtools.ts"],
       "@re-runes/react/next/navigation": ["./src/next-navigation.ts"]
     }
   },

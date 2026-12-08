@@ -65,3 +65,23 @@ export function Search() {
 ```
 
 It takes an optional label; without one, it is labelled with the rune or the function's name and its line. Elsewhere in a function it is a compile error. Like `$inspect`, it does nothing in production or on the server.
+
+## Redux DevTools
+
+`devtools(state, { name })` from `@re-runes/react/devtools` shows state in the [Redux DevTools](https://github.com/reduxjs/redux-devtools) browser extension: each change is listed with a snapshot of the state, and jumping to an earlier entry sets the state back to it.
+
+```ts file=cart-devtools.rune.ts
+import { $state } from '@re-runes/react';
+import { devtools } from '@re-runes/react/devtools';
+
+export const cart = $state({ items: [] as string[], owner: 'ann' });
+
+devtools(cart, { name: 'cart' });
+```
+
+- **What to pass:** an object or array made by `$state`, or an instance of a class with rune fields. Call it where the state is made, in a `*.rune` file. It returns a function that disconnects.
+- **What is listed:** one entry after each change, named by the keys of the object that changed (`update items, owner`), or `update` for an array. Changes made together are one entry. The state shown is `$state.snapshot` of it, so it is plain data.
+- **Time travel:** jumping to an entry, `Rollback` and `Reset` set the state in place, so every component and effect that reads it updates, and the jump is not listed as a change. `Commit` makes the current state the new starting point. Importing a state and replaying actions are not supported: the entries are descriptions of changes, not actions that can be dispatched.
+- **Only in development.** It does nothing in a production build, on the server, or when the extension is not installed. The state is not changed by anything else the extension can do.
+- **Primitives:** a `$state` number or string is copied when passed, so it cannot be shown. Keep it in an object.
+

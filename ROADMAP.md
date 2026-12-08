@@ -282,6 +282,8 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
+**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **The manual check with the real Redux DevTools extension has not been made**: this session had no browser with it installed. Decisions in DESIGN.md under "Decisions from M18".
+
 ### M19 — `$inspect.trace`
 
 **Result (2026-12-08):** done in another session, as part of "Lift known limits" (e20cad3), released in 0.2.0.

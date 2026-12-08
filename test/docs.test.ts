@@ -73,7 +73,13 @@ declare module '@rolldown/plugin-babel' {
   export default babel;
 }
 declare module 'next/navigation' {
-  export function useRouter(): { refresh(): void; push(url: string): void };
+  export function useRouter(): {
+    refresh(): void;
+    push(url: string, options?: { scroll?: boolean }): void;
+    replace(url: string, options?: { scroll?: boolean }): void;
+  };
+  export function useSearchParams(): { toString(): string };
+  export function usePathname(): string;
 }
 // The other libraries on the comparison page.
 declare module 'zustand' {
@@ -150,6 +156,8 @@ function typeCheck(): Map<string, string[]> {
       '@re-runes/react': ['src/index.ts'],
       '@re-runes/react/reactivity': ['src/reactivity.ts'],
       '@re-runes/react/query': ['src/query.ts'],
+      '@re-runes/react/devtools': ['src/devtools.ts'],
+      '@re-runes/react/next/navigation': ['src/next-navigation.ts'],
       '@re-runes/react/eslint': ['src/eslint.ts'],
       '@re-runes/react/next': ['src/next.ts'],
       '@re-runes/react/vite': ['src/vite.ts'],

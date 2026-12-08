@@ -12,6 +12,7 @@ const packageAliases = [
   { find: /^@re-runes\/react\/reactivity$/, replacement: '/src/reactivity.ts' },
   { find: /^@re-runes\/react\/reactivity\/window$/, replacement: '/src/window.ts' },
   { find: /^@re-runes\/react\/query$/, replacement: '/src/query.ts' },
+  { find: /^@re-runes\/react\/devtools$/, replacement: '/src/devtools.ts' },
   { find: /^@re-runes\/react\/next\/navigation$/, replacement: '/src/next-navigation.ts' },
   { find: /^next\/navigation$/, replacement: '/test/react/stubs/next-navigation.ts' },
 ];

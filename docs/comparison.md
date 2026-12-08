@@ -228,7 +228,7 @@ With every library, state kept in a module on the server is shared by every visi
 | State inside one component | yes | no | no | no | yes, with `useLocalObservable` | yes | yes, `useSignal` |
 | Snapshot to send to the server | `$state.snapshot` | the state is plain | the state is plain | the state is plain | `toJS` | `snapshot` | `.value` |
 | Logging changes | `$inspect` | devtools | devtools | devtools | `spy`, `trace` | devtools | no |
-| Browser devtools | no | yes, through Redux DevTools | yes | yes | yes | yes, through Redux DevTools | no |
+| Browser devtools | [yes, through Redux DevTools](inspect.md#redux-devtools) | yes, through Redux DevTools | yes | yes | yes | yes, through Redux DevTools | no |
 | Persistence | [`persisted`](reactivity.md#kept-in-the-browser-persisted) | `persist` middleware | `atomWithStorage` | separate libraries | separate libraries | by hand | by hand |
 | Async data and Suspense | no: use [TanStack Query](tanstack-query.md) beside it | by hand | async atoms | RTK Query | by hand | promises in state | by hand |
 | Usable without React | no | yes | yes | yes | yes | yes | yes |

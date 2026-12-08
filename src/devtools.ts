@@ -1,0 +1,157 @@
+// Shows state in the Redux DevTools browser extension, and applies a jump in
+// time back to it. For development: it does nothing in production, on the
+// server, or where the extension is not installed.
+
+import { batch, effect } from './core/graph';
+import { proxyVersion, snapshot } from './core/proxy';
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+
+/** The part of the extension's API that is used. */
+interface Connection {
+  init(state: unknown): void;
+  send(action: { type: string }, state: unknown): void;
+  subscribe(listener: (message: Message) => void): (() => void) | void;
+  unsubscribe?(): void;
+}
+
+interface Message {
+  type: string;
+  payload?: { type?: string };
+  /** The state to show, as JSON text. */
+  state?: string;
+}
+
+interface Extension {
+  connect(options: { name: string }): Connection;
+}
+
+export interface DevtoolsOptions {
+  /** The name of the instance in the extension. */
+  name: string;
+}
+
+/** Replaces what `target` holds by `next`, in place, so that everything reading it hears. */
+function apply(target: object, next: unknown): void {
+  if (typeof next !== 'object' || next === null) return;
+  batch(() => {
+    if (Array.isArray(target)) {
+      if (Array.isArray(next)) target.splice(0, target.length, ...next);
+      return;
+    }
+    const record = target as Record<string, unknown>;
+    for (const key of Object.keys(record)) if (!(key in next)) delete record[key];
+    for (const [key, value] of Object.entries(next)) record[key] = value;
+  });
+}
+
+/** The keys of an object whose contents differ, to name the change. */
+function changed(before: unknown, after: unknown): string[] {
+  // Indexes of an array say little: those changes are just `update`.
+  if (typeof before !== 'object' || typeof after !== 'object' || !before || !after) return [];
+  if (Array.isArray(before) || Array.isArray(after)) return [];
+  const a = before as Record<string, unknown>;
+  const b = after as Record<string, unknown>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]),
+  );
+}
+
+/**
+ * Sends the state to Redux DevTools after each change (changes made together
+ * are one), and applies a jump in time or a reset from the extension back to it.
+ * `state` is an object, array or class instance made by `$state`. Call it
+ * where the state is made, in a `*.rune` file. Returns a function that stops it.
+ */
+export function devtools(state: object, options: DevtoolsOptions): () => void {
+  if (process.env.NODE_ENV === 'production' || typeof window === 'undefined') return () => {};
+  const version = proxyVersion(state);
+  if (!version) {
+    throw new Error(
+      're-runes: devtools(state) needs state: an object or array made by $state, or an instance of a class ' +
+        'with rune fields. It got a value that is not reactive, perhaps one that was copied when it was passed.',
+    );
+  }
+  const extension = (window as { __REDUX_DEVTOOLS_EXTENSION__?: Extension }).__REDUX_DEVTOOLS_EXTENSION__;
+  if (!extension) return () => {};
+  const connection = extension.connect({ name: options.name });
+  const initial = snapshot(state);
+  let last: unknown = initial;
+  connection.init(initial);
+
+  // What the extension set the state to must not be sent back as a change.
+  let applying = false;
+  let queued = false;
+
+  const send = () => {
+    queued = false;
+    const next = snapshot(state);
+    const keys = changed(last, next);
+    last = next;
+    connection.send({ type: keys.length > 0 ? `update ${keys.join(', ')}` : 'update' }, next);
+  };
+
+  let first = true;
+  const stop = effect(() => {
+    // Every change of the state or of anything below it.
+    version.get();
+    if (first) {
+      first = false;
+      return;
+    }
+    if (applying || queued) return;
+    queued = true;
+    queueMicrotask(send);
+  });
+
+  const go = (text: string | undefined) => {
+    if (text === undefined) return;
+    let next: unknown;
+    try {
+      next = JSON.parse(text);
+    } catch {
+      return;
+    }
+    applying = true;
+    try {
+      apply(state, next);
+    } finally {
+      applying = false;
+    }
+    last = snapshot(state);
+  };
+
+  const unsubscribe = connection.subscribe((message) => {
+    if (message.type !== 'DISPATCH') return;
+    switch (message.payload?.type) {
+      case 'JUMP_TO_STATE':
+      case 'JUMP_TO_ACTION':
+        go(message.state);
+        break;
+      case 'ROLLBACK':
+        go(message.state);
+        connection.init(snapshot(state));
+        break;
+      case 'RESET':
+        applying = true;
+        try {
+          apply(state, initial);
+        } finally {
+          applying = false;
+        }
+        last = snapshot(state);
+        connection.init(last);
+        break;
+      case 'COMMIT':
+        connection.init(snapshot(state));
+        break;
+    }
+  });
+
+  return () => {
+    stop();
+    if (typeof unsubscribe === 'function') unsubscribe();
+    else connection.unsubscribe?.();
+  };
+}
