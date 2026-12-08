@@ -1,7 +1,8 @@
-// Deep reactive proxies for plain objects and arrays, plus the two kinds of
-// copies made from them: `snapshot` (for users) and `frozenSnapshot` (for render).
+// Deep reactive proxies for plain objects and arrays, and the fields of class
+// instances, plus the two kinds of copies made from them: `snapshot` (for users)
+// and `frozenSnapshot` (for render).
 
-import { Signal, batch, currentObserver, isTracking, signal, untrack } from './graph';
+import { Signal, batch, computed, currentObserver, isTracking, signal, untrack } from './graph';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -53,7 +54,8 @@ export function withSnapshots<T>(fn: () => T): T {
 }
 
 interface Meta {
-  /** Our own copy of the object. Children are proxied in place on first read. */
+  /** Our own copy of the object, with children proxied in place on first read.
+   *  For a class instance, the instance itself. */
   target: object;
   props: Map<PropertyKey, Signal<number>>;
   keys: Signal<number>;
@@ -62,11 +64,19 @@ interface Meta {
   /** Proxies holding this one, with the number of properties that do. */
   parents: Map<Meta, number>;
   frozen: { version: number; value: object } | null;
+  /** Set for an instance of a class with rune fields: its public ones. */
+  fields?: Map<string, { peek(): unknown }>;
 }
 
 function metaOf(value: unknown): Meta | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   return (value as { [META]?: Meta })[META];
+}
+
+/** The instance itself, for a view of it: state never holds views. */
+function unview(value: unknown): unknown {
+  const meta = metaOf(value);
+  return meta?.fields ? meta.target : value;
 }
 
 function isPlain(value: unknown): value is object {
@@ -88,7 +98,10 @@ function copy(source: object): object {
   for (const key of Reflect.ownKeys(source)) {
     if (key === 'length' && Array.isArray(source)) continue;
     const descriptor = Reflect.getOwnPropertyDescriptor(source, key)!;
-    if ('value' in descriptor) descriptor.writable = true;
+    if ('value' in descriptor) {
+      descriptor.writable = true;
+      descriptor.value = unview(descriptor.value);
+    }
     descriptor.configurable = true;
     Reflect.defineProperty(target, key, descriptor);
   }
@@ -211,7 +224,9 @@ function handlers(meta: Meta): ProxyHandler<object> {
           if (i in target) dropped.push([String(i), ownValue(target, String(i))]);
         }
       }
-      if (!Reflect.defineProperty(target, key, descriptor)) return false;
+      const kept =
+        'value' in descriptor ? { ...descriptor, value: unview(descriptor.value) } : descriptor;
+      if (!Reflect.defineProperty(target, key, kept)) return false;
 
       const newValue = ownValue(target, key);
       if (existed && 'value' in descriptor && Object.is(oldValue, newValue)) return true;
@@ -274,11 +289,11 @@ export function isProxy(value: unknown): boolean {
 
 class StateSignal<T> extends Signal<T> {
   constructor(value: T) {
-    super(proxy(value));
+    super(proxy(unview(value) as T));
   }
 
   override set(next: T): T {
-    super.set(proxy(next));
+    super.set(proxy(unview(next) as T));
     return next;
   }
 }
@@ -297,6 +312,8 @@ export function raw<T>(value: T): Signal<T> {
 export function snapshot<T>(value: T): T {
   const seen = new Map<object, object>();
   const visit = (current: unknown): unknown => {
+    const meta = metaOf(current);
+    if (meta?.fields) return visitInstance(meta.target, meta.fields);
     if (!isPlain(current)) return current;
     const done = seen.get(current);
     if (done) return done;
@@ -313,12 +330,29 @@ export function snapshot<T>(value: T): T {
     }
     return out;
   };
+  // What `toJSON` gives, or else the public rune fields and the own properties.
+  const visitInstance = (target: object, fields: NonNullable<Meta['fields']>): unknown => {
+    const instance = target as Record<string, unknown>;
+    const done = seen.get(instance);
+    if (done) return done;
+    if (typeof instance.toJSON === 'function') return visit(instance.toJSON());
+    const out: Record<string, unknown> = {};
+    seen.set(instance, out);
+    for (const [name, source] of fields) out[name] = visit(source.peek());
+    for (const name of Object.keys(instance)) out[name] = visit(instance[name]);
+    return out;
+  };
   return visit(value) as T;
 }
 
 function freeze(meta: Meta, building: Map<Meta, object>): object {
   const version = meta.version.peek();
   if (meta.frozen?.version === version) return meta.frozen.value;
+  if (meta.fields) {
+    const value = instanceView(meta);
+    meta.frozen = { version, value };
+    return value;
+  }
   const cycle = building.get(meta);
   if (cycle) return cycle;
 
@@ -391,4 +425,125 @@ export function frozenSnapshot<T>(value: T): T {
   if (!meta) return value;
   meta.version.get();
   return untrack(() => freeze(meta, new Map())) as T;
+}
+
+// Class instances
+
+/**
+ * What render sees of a class instance. A copy would lose its `#private` members,
+ * so this reads and writes the instance itself. What changes with each version is
+ * its identity, which React Compiler and `memo` compare.
+ */
+function instanceView(meta: Meta): object {
+  const bound = new Map<PropertyKey, unknown>();
+  return new Proxy(meta.target, {
+    get(target, key) {
+      if (key === META) return meta;
+      const value = Reflect.get(target, key, target);
+      // Methods run on the instance, where `#private` members are.
+      if (typeof value !== 'function' || key === 'constructor') return value;
+      if (Object.prototype.hasOwnProperty.call(target, key)) return value;
+      let method = bound.get(key);
+      if (!method) bound.set(key, (method = value.bind(target)));
+      return method;
+    },
+    set: (target, key, value) => Reflect.set(target, key, value, target),
+  });
+}
+
+function instanceMeta(instance: object): Meta {
+  if (Object.prototype.hasOwnProperty.call(instance, META)) return metaOf(instance)!;
+  if (DEV && renderCheck()) {
+    const name = instance.constructor.name;
+    throw new Error(
+      `re-runes: new ${name}() creates state and was called while a component was rendering, ` +
+        `which would create new state on every render. Use useFactory(() => new ${name}()) in ` +
+        'the component, or create it at module level.',
+    );
+  }
+  const meta: Meta = {
+    target: instance,
+    props: new Map(),
+    keys: signal(0),
+    version: signal(0),
+    parents: new Map(),
+    frozen: null,
+    fields: new Map(),
+  };
+  Object.defineProperty(instance, META, { value: meta });
+  return meta;
+}
+
+class FieldSignal<T> extends Signal<T> {
+  constructor(
+    private readonly meta: Meta,
+    value: T,
+    private readonly deep: boolean,
+  ) {
+    super(deep ? proxy(unview(value) as T) : value);
+    link(this.peek(), meta);
+  }
+
+  override get(): T {
+    const value = super.get();
+    return this.deep && snapshotMode() ? frozenSnapshot(value) : value;
+  }
+
+  override set(next: T): T {
+    const value = this.deep ? proxy(unview(next) as T) : next;
+    const previous = this.peek();
+    if (Object.is(previous, value)) return next;
+    batch(() => {
+      unlink(previous, this.meta);
+      link(value, this.meta);
+      super.set(value);
+      invalidate(this.meta);
+    });
+    return next;
+  }
+}
+
+function addField<T>(instance: object, name: string, value: T, deep: boolean): Signal<T> {
+  const meta = instanceMeta(instance);
+  const source = new FieldSignal(meta, value, deep);
+  if (!name.startsWith('#')) meta.fields!.set(name, source);
+  return source;
+}
+
+/** A `$state` field. */
+export function field<T>(instance: object, name: string, value: T): Signal<T> {
+  return addField(instance, name, value, true);
+}
+
+/** A `$state.raw` field. */
+export function rawField<T>(instance: object, name: string, value: T): Signal<T> {
+  return addField(instance, name, value, false);
+}
+
+/** A `$derived` field. */
+export function derivedField<T>(instance: object, name: string, fn: () => T) {
+  const meta = instanceMeta(instance);
+  const live = computed(fn);
+  const render = computed(() => withSnapshots(() => frozenView(live.get())));
+  const source = {
+    get: () => (snapshotMode() ? render.get() : live.get()),
+    peek: () => live.peek(),
+  };
+  if (!name.startsWith('#')) meta.fields!.set(name, source);
+  return source;
+}
+
+/** Whether `value` is an instance of a class with rune fields, or a view of one. */
+export function isInstance(value: unknown): boolean {
+  return metaOf(value)?.fields !== undefined;
+}
+
+/** An initial value that a component computes once, not on every render. */
+export class Lazy<T> {
+  constructor(readonly create: () => T) {}
+}
+
+export function lazy<T>(create: () => T): T {
+  // Typed as what it stands for, which is what the rune hooks take.
+  return new Lazy(create) as T;
 }

@@ -16,6 +16,24 @@ test('local state is a plain variable', () => {
   expect(server.useRawRune(scope, 'a').get()).toBe('a');
 });
 
+test('a lazy initial value is computed', () => {
+  const scope = server.useRuneScope();
+  expect(server.useStateRune(scope, server.lazy(() => [1])).get()).toEqual([1]);
+  expect(server.useRawRune(scope, server.lazy(() => 'a')).get()).toBe('a');
+});
+
+test('class fields work as in the browser', () => {
+  class Counter {
+    count = server.field(this, 'count', 1);
+    double = server.derivedField(this, 'double', () => this.count.get() * 2);
+    big = server.rawField(this, 'big', [1]);
+  }
+  const counter = new Counter();
+  counter.count.set(3);
+  expect(counter.double.get()).toBe(6);
+  expect(counter.big.get()).toEqual([1]);
+});
+
 test('module state is read as it is', () => {
   const scope = server.useRuneScope();
   const count = server.state(1);

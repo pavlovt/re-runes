@@ -18,10 +18,32 @@ const cases: Case[] = [
   ['in a nested component', `${RUNES}export function make() {\n  return function Row() { let a = $state(0); };\n}`, 'declared at the top level', '$state(0)', 'a.rune.tsx'],
   ['in an async component', `${RUNES}export async function Page() { let a = $state(0); }`, 'async component', '$state(0)', 'a.rune.tsx'],
   ['in a block of a module', inModule('if (true) { let a = $state(0); }'), 'top level of the module', '$state(0)', 'a.rune.ts'],
-  ['in a class field', inModule('class A { done = $state(false); }'), 'class fields is not supported yet', '$state(false)', 'a.rune.ts'],
 
   ['in a class component', inModule('class A extends Component { render() { let a = $state(0); } }'), 'class components cannot use runes', '$state(0)', 'a.rune.tsx'],
   ['in a React.PureComponent', inModule('class A extends React.PureComponent { go() { let a = $state(0); } }'), 'class components cannot use runes', '$state(0)'],
+
+  // Classes
+  ['in a method', inModule('class A { go() { let a = $state(0); } }'), 'inside a class', '$state(0)', 'a.rune.ts'],
+  ['in a function held by a field', inModule('class A { go = () => { const a = $derived(1); }; }'), 'inside a class', '$derived(1)', 'a.rune.ts'],
+  ['a class outside a rune file', inModule('class A { done = $state(false); }'), 'rename store.ts to store.rune.ts', '$state(false)', 'store.ts'],
+  ['a class inside a function', inModule('export function make() { class A { done = $state(false); } }'), 'top level of the module', '$state(false)', 'a.rune.ts'],
+  ['a field of a class component', inModule('class A extends Component { done = $state(0); }'), 'class components cannot use runes', '$state(0)', 'a.rune.tsx'],
+  ['a static field', inModule('class A { static done = $state(0); }'), 'a static field cannot hold a rune', '$state(0)', 'a.rune.ts'],
+  ['a computed field name', inModule('class A { [key] = $state(0); }'), 'plain name', '$state(0)', 'a.rune.ts'],
+  ['a quoted field name', inModule("class A { 'a b' = $state(0); }"), 'plain name', '$state(0)', 'a.rune.ts'],
+  ['a decorated field', inModule('class A { @log done = $state(0); }'), 'decorator', '$state(0)', 'a.rune.ts'],
+  ['assigned in a method', inModule('class A { go() { this.a = $state(0); } }'), 'top level of the constructor', '$state(0)', 'a.rune.ts'],
+  ['assigned in a condition', inModule('class A { constructor(x) { if (x) this.a = $state(0); } }'), 'top level of the constructor', '$state(0)', 'a.rune.ts'],
+  ['assigned after a plain write', inModule('class A { constructor() { this.a = 1; this.a = $state(0); } }'), 'before anything else writes it', '$state(0)', 'a.rune.ts'],
+  ['assigned over a field with a value', inModule('class A { a = 1; constructor() { this.a = $state(0); } }'), 'already has a value', '$state(0)', 'a.rune.ts'],
+  ['a field declared twice', inModule('class A { a = $state(0); get a() { return 1; } }'), 'a is declared twice', '$state(0)', 'a.rune.ts'],
+  ['assigning a $derived field', inModule('class A { d = $derived(1); go() { this.d = 2; } }'), '$derived value cannot be assigned', 'this.d = 2', 'a.rune.ts'],
+  ['updating a private $derived field', inModule('class A { #d = $derived(1); go() { this.#d++; } }'), '$derived value cannot be assigned', 'this.#d++', 'a.rune.ts'],
+  ['destructuring into a private field', inModule('class A { #a = $state(0); go() { [this.#a] = [1]; } }'), 'assign to #a on its own', 'this.#a]', 'a.rune.ts'],
+  ['adding to a field of a result', inModule('class A { #a = $state(0); go(f) { f().#a += 1; } }'), 'or a variable', 'f().#a', 'a.rune.ts'],
+  ['$effect as a field value', inModule('class A { x = $effect(() => {}); }'), 'statement of its own', '$effect(()', 'a.rune.ts'],
+  ['a $derived field reading module state', inModule('let total = $state(1);\nclass A { d = $derived(total + 1); }'), 'cannot read total', 'total + 1', 'a.rune.ts'],
+  ['a $derived field reading shared state', inModule("import { cart } from './cart.rune';\nclass A { d = $derived.by(() => cart.items.length); }"), 'cannot read cart', 'cart.items', 'a.rune.ts'],
 
   // What it may initialize
   ['as an argument', inComponent('on($state(0));'), 'variable of its own', '$state(0)'],
@@ -102,6 +124,10 @@ describe('what is allowed', () => {
     ['exporting state that is never assigned', 'export const a = $state({ n: 1 });\nexport { a as b };'],
     ['a factory that declares in a loop', 'export function make() { for (;;) { const a = $state(1); } }'],
     ['a return inside an earlier callback', 'export function useA() { const f = () => { return 1; }; const a = $state(f); }'],
+    ['a class expression', 'export const A = class { done = $state(false); };'],
+    ['a $derived field calling a shared helper', "import { format } from './f.rune';\nclass A { d = $derived(format(this)); }"],
+    ['a $derived field naming a shared class', "import { Todo } from './todo.rune';\nclass A { d = $derived(this.x instanceof Todo); }"],
+    ['a constructor rune with a declared type', 'class A { declare a: number; constructor() { this.a = $state(0); } }'],
   ])('%s', (_, body) => {
     expect(() => transform(inModule(body), 'a.rune.ts')).not.toThrow();
   });

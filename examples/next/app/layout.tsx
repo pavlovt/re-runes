@@ -6,7 +6,8 @@ export default function Layout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <nav>
-          <Link href="/">Home</Link> <Link href="/effects">Effects</Link>
+          <Link href="/">Home</Link> <Link href="/effects">Effects</Link>{' '}
+          <Link href="/classes">Classes</Link>
         </nav>
         {children}
       </body>

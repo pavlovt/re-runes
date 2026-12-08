@@ -73,6 +73,28 @@ interface Declaration {
   unit: Unit | null;
   /** The function that creates the state, when it is not a component or hook. */
   factory: NodePath<t.Function> | null;
+  /** The initial value calls something, so it must not run on every render. */
+  lazy: boolean;
+}
+
+/** A rune that is a field of a class. */
+interface Field {
+  rune: Rune;
+  call: NodePath<t.CallExpression>;
+  owner: NodePath<t.Class>;
+  /** The class property it initializes, or the assignment in the constructor. */
+  at: NodePath;
+  /** The name without `#`. */
+  name: string;
+  isPrivate: boolean;
+  /** Type-only declarations, which would hide the accessors. */
+  shadows: NodePath[];
+}
+
+/** An assignment to rewrite, with how to reach the signal it writes. */
+interface Write {
+  path: NodePath;
+  handle: () => t.Expression;
 }
 
 export function transform(
@@ -191,6 +213,7 @@ class Transform {
   private readonly runes = new Map<Binding, Declaration>();
   private readonly snapshots: NodePath<t.CallExpression>[] = [];
   private readonly effects: Effect[] = [];
+  private readonly fields: Field[] = [];
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
   /** The names handed out by freeName. */
@@ -220,10 +243,13 @@ class Transform {
     this.findRunes();
     this.checkExports();
     const reads: { path: NodePath<t.Identifier>; name: string }[] = [];
-    const writes: { path: NodePath; binding: Binding; unit: Unit | null }[] = [];
+    const writes: Write[] = [];
+    const privateReads: NodePath[] = [];
     this.findReads(reads);
     this.findWrites(writes);
+    this.findPrivateUses(privateReads, writes);
     this.findFactoryHookCalls();
+    this.findOwnInstances();
     const accessorObjects = this.findAccessorObjects();
     for (const effect of this.effects) {
       if (effect.unit) effect.inputs = this.effectInputs(effect.call);
@@ -231,14 +257,16 @@ class Transform {
 
     // Changes start here. Inner expressions come before the ones around them.
     for (const { path, name } of reads) this.rewriteRead(path, name);
+    for (const path of privateReads) this.rewritePrivateRead(path);
     writes.sort((a, b) => b.path.node.start! - a.path.node.start!);
-    for (const write of writes) this.rewriteWrite(write.path, write.binding, write.unit);
+    for (const write of writes) this.rewriteWrite(write);
     for (const call of this.snapshots) {
       call.node.callee = this.helper('snapshot');
       this.changed = true;
     }
     for (const object of accessorObjects) this.rewriteAccessors(object);
     for (const declaration of this.declarations) this.rewriteDeclaration(declaration);
+    for (const field of this.fields) this.rewriteField(field);
     for (const effect of this.effects) this.rewriteEffect(effect);
     this.addAssertions();
     this.rewriteUnits();
@@ -384,6 +412,9 @@ class Transform {
     }
     // In source order, whichever import they came from.
     this.declarations.sort((a, b) => a.call.node.start! - b.call.node.start!);
+    this.fields.sort((a, b) => a.call.node.start! - b.call.node.start!);
+    // What a field may be depends on the rest of its class, and on module state.
+    for (const field of this.fields) this.checkField(field);
     // Where an effect may be depends on the other effects around it.
     const calls = new Set<t.Node>(this.effects.map((effect) => effect.call.node));
     for (const effect of this.effects) this.placeEffect(effect, calls);
@@ -427,7 +458,9 @@ class Transform {
     if (rune.startsWith('$derived') && call.node.arguments.length === 0) {
       this.fail(`${rune} needs ${rune === '$derived' ? 'an expression' : 'a function'}`, call.node);
     }
-    this.declarations.push(this.declare(rune, call));
+    const field = this.findField(rune, call);
+    if (field) this.fields.push(field);
+    else this.declarations.push(this.declare(rune, call));
   }
 
   /** Checks where a rune is, and works out what kind of code declares it. */
@@ -435,9 +468,6 @@ class Transform {
     let value: NodePath = call;
     while (isTypeWrapper(value.parentPath!.node)) value = value.parentPath!;
     const declarator = value.parentPath!;
-    if (declarator.isClassProperty() || declarator.isClassPrivateProperty()) {
-      this.fail(`${rune} in class fields is not supported yet`, call.node);
-    }
     const statement = declarator.parentPath;
     if (
       !declarator.isVariableDeclarator() ||
@@ -455,8 +485,23 @@ class Transform {
     if (declarator.findParent((p) => p.isClass() && isReactClass(p.node))) {
       this.fail('class components cannot use runes: write a function component', call.node);
     }
+    if (declarator.findParent((p) => p.isClass())) {
+      this.fail(
+        `${rune} cannot declare a variable inside a class: use a class field, or ` +
+          `this.name = ${rune}(…) in the constructor`,
+        call.node,
+      );
+    }
     const binding = declarator.scope.getBinding((declarator.node.id as t.Identifier).name)!;
-    const found: Declaration = { rune, call, declarator, binding, unit: null, factory: null };
+    const found: Declaration = {
+      rune,
+      call,
+      declarator,
+      binding,
+      unit: null,
+      factory: null,
+      lazy: false,
+    };
 
     const fn = declarator.getFunctionParent() as NodePath<t.Function> | null;
     if (!fn) {
@@ -470,6 +515,9 @@ class Transform {
       if (found.unit) {
         this.checkHookRules(statement, fn, call.node);
         found.unit.used = true;
+        // Decided now: later, reads of state are calls too.
+        const [initial] = call.node.arguments;
+        found.lazy = rune.startsWith('$state') && !!initial && callsSomething(initial);
       } else {
         if (this.unitAround(fn)) {
           this.fail(
@@ -502,6 +550,230 @@ class Transform {
     const file = this.filename.split(/[\\/]/).pop()!;
     const renamed = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
     this.fail(`${what} must be in a *.rune file: rename ${file} to ${renamed}`, node);
+  }
+
+  // Class fields
+
+  /** The class field that this rune is, if it is one. */
+  private findField(rune: Rune, call: NodePath<t.CallExpression>): Field | null {
+    let value: NodePath = call;
+    while (isTypeWrapper(value.parentPath!.node)) value = value.parentPath!;
+    const at = value.parentPath!;
+    const { node } = at;
+    let key: t.Node;
+    let computed = false;
+    if (
+      (t.isClassProperty(node) || t.isClassPrivateProperty(node) || t.isClassAccessorProperty(node)) &&
+      value.key === 'value'
+    ) {
+      if (t.isClassAccessorProperty(node)) {
+        this.fail('an accessor field cannot hold a rune: leave out `accessor`', call.node);
+      }
+      if (node.static) this.fail('a static field cannot hold a rune', call.node);
+      if ((node as t.ClassProperty).decorators?.length) {
+        this.fail('a field with a rune cannot have a decorator', call.node);
+      }
+      key = node.key;
+      computed = !!(node as t.ClassProperty).computed;
+    } else if (
+      t.isAssignmentExpression(node) &&
+      value.key === 'right' &&
+      t.isMemberExpression(node.left) &&
+      t.isThisExpression(node.left.object)
+    ) {
+      key = node.left.property;
+      computed = node.left.computed;
+      const statement = at.parentPath!;
+      const method = statement.parentPath?.parentPath;
+      if (
+        node.operator !== '=' ||
+        !statement.isExpressionStatement() ||
+        !method?.isClassMethod({ kind: 'constructor' })
+      ) {
+        this.fail(
+          `${rune} can be assigned to a field only by a statement at the top level of the constructor`,
+          call.node,
+        );
+      }
+    } else {
+      return null;
+    }
+    if (computed || !(t.isIdentifier(key) || t.isPrivateName(key))) {
+      this.fail('a field with a rune needs a plain name', call.node);
+    }
+    const owner = at.findParent((p) => p.isClass()) as NodePath<t.Class>;
+    if (isReactClass(owner.node)) {
+      this.fail('class components cannot use runes: write a function component', call.node);
+    }
+    if (owner.getFunctionParent()) {
+      this.fail('a class with runes must be declared at the top level of the module', call.node);
+    }
+    this.requireRuneFile(call.node, 'a class with runes');
+    const isPrivate = t.isPrivateName(key);
+    const name = t.isPrivateName(key) ? key.id.name : (key as t.Identifier).name;
+    return { rune, call, owner, at, name, isPrivate, shadows: [] };
+  }
+
+  private checkField(field: Field): void {
+    const { rune, call, owner, at, name, isPrivate } = field;
+    const shown = isPrivate ? `#${name}` : name;
+    const assigned = at.isAssignmentExpression();
+    for (const member of owner.get('body').get('body') as NodePath[]) {
+      const node = member.node as t.ClassProperty;
+      if (member.node === at.node || node.static || memberName(node) !== shown) continue;
+      const property = t.isClassProperty(node) || t.isClassPrivateProperty(node);
+      if (!assigned || !property) this.fail(`${shown} is declared twice in this class`, call.node);
+      if (node.value) {
+        this.fail(
+          `${shown} already has a value: leave it out, the constructor gives it with ${rune}`,
+          call.node,
+        );
+      }
+      // A private one is where the signal goes.
+      if (!isPrivate) field.shadows.push(member);
+    }
+
+    const writes = writesIn(owner, name, isPrivate).filter((write) => write.node !== at.node);
+    if (assigned) {
+      const constructor = at.getFunctionParent()!;
+      const early = writes.some(
+        (write) => write.node.start! < at.node.start! && write.isDescendant(constructor),
+      );
+      if (early) {
+        this.fail(`give ${shown} its ${rune} before anything else writes it`, call.node);
+      }
+    }
+    if (!rune.startsWith('$derived')) return;
+    if (writes.length > 0) this.fail('a $derived value cannot be assigned', writes[0]!.node);
+    this.checkDerivedField(call);
+  }
+
+  /**
+   * A component hears of an instance's own fields. A `$derived` field that reads
+   * other state would change without the component knowing.
+   */
+  private checkDerivedField(call: NodePath<t.CallExpression>): void {
+    const argument = call.get('arguments')[0] as NodePath;
+    for (const binding of Object.values(this.program.scope.bindings)) {
+      const name = binding.identifier.name;
+      // A capitalized import is a class, in the way these things are named.
+      const shared = this.runes.has(binding) || (isRuneImport(binding) && !COMPONENT_NAME.test(name));
+      if (!shared) continue;
+      for (const path of binding.referencePaths) {
+        if (path.node !== argument.node && !path.isDescendant(argument)) continue;
+        if (inTypePosition(path) || path.key === 'callee') continue;
+        this.fail(
+          `a $derived field cannot read ${name}: it is state outside this object, so a component ` +
+            'that shows the object would not update when it changes. Keep it in a $state field ' +
+            'of the class, or compute this with $derived in the component',
+          path.node,
+        );
+      }
+    }
+  }
+
+  /** Reads and writes of `#name` where `#name` holds a signal. */
+  private findPrivateUses(reads: NodePath[], writes: Write[]): void {
+    for (const { owner, name, isPrivate, at } of this.fields) {
+      if (!isPrivate) continue;
+      for (const path of privateUses(owner, name)) {
+        const parent = path.parentPath!;
+        const assigned = path.key === 'left' && parent.isAssignmentExpression();
+        if (assigned && parent.node === at.node) continue;
+        if (assigned || parent.isUpdateExpression()) {
+          const node = parent.node as t.AssignmentExpression | t.UpdateExpression;
+          const target = path.node as t.MemberExpression;
+          const once = t.isAssignmentExpression(node) && node.operator === '=';
+          // Other writes also read, which evaluates the object a second time.
+          if (!once && !isPlainReference(target.object)) {
+            this.fail(`write to #${name} through \`this\` or a variable`, target);
+          }
+          writes.push({ path: parent, handle: () => t.cloneNode(target) });
+        } else if (isPatternTarget(path)) {
+          this.fail(
+            `assign to #${name} on its own: destructuring assignment and for loops cannot write state`,
+            path.node,
+          );
+        } else {
+          reads.push(path);
+        }
+      }
+    }
+  }
+
+  private rewritePrivateRead(path: NodePath): void {
+    const node = path.node as t.MemberExpression | t.OptionalMemberExpression;
+    const get = t.identifier('get');
+    const call = t.isOptionalMemberExpression(node)
+      ? t.optionalCallExpression(t.optionalMemberExpression(node, get, false, false), [], false)
+      : t.callExpression(t.memberExpression(node, get), []);
+    path.replaceWith(located(call, node));
+    this.changed = true;
+  }
+
+  /**
+   * A private field holds its signal itself. A public one becomes accessors over
+   * a private field, as Svelte does it.
+   */
+  private rewriteField({ rune, call, owner, at, name, isPrivate, shadows }: Field): void {
+    const node = call.node;
+    const argument = node.arguments[0] as t.Expression | undefined;
+    const helper =
+      rune === '$state' ? 'field' : rune === '$state.raw' ? 'rawField' : 'derivedField';
+    const value =
+      rune === '$derived'
+        ? t.arrowFunctionExpression([], argument!)
+        : (argument ?? t.identifier('undefined'));
+    const created = t.callExpression(this.helper(helper), [
+      t.thisExpression(),
+      t.stringLiteral(isPrivate ? `#${name}` : name),
+      value,
+    ]);
+    created.typeParameters = node.typeParameters;
+    located(created, node);
+    this.changed = true;
+
+    if (isPrivate) {
+      if (at.isAssignmentExpression()) at.get('right').replaceWith(created);
+      else {
+        (at.get('value') as NodePath).replaceWith(created);
+        (at.node as t.ClassPrivateProperty).typeAnnotation = null;
+      }
+      return;
+    }
+
+    let slot = name;
+    const taken = privateNames(owner.node);
+    while (taken.has(slot)) slot += '_';
+    const hidden = () => t.privateName(t.identifier(slot));
+    const signal = () => t.memberExpression(t.thisExpression(), hidden());
+    const onSignal = (method: string, args: t.Expression[]) =>
+      t.callExpression(t.memberExpression(signal(), t.identifier(method)), args);
+    const accessor = (kind: 'get' | 'set', params: t.Identifier[], body: t.Statement) =>
+      located(
+        t.classMethod(kind, t.identifier(name), params, t.blockStatement([body])),
+        at.node,
+      );
+    const members: t.ClassBody['body'] = [accessor('get', [], t.returnStatement(onSignal('get', [])))];
+    if (!rune.startsWith('$derived')) {
+      const next = t.identifier('value');
+      members.push(
+        accessor('set', [next], t.expressionStatement(onSignal('set', [t.cloneNode(next)]))),
+      );
+    }
+    const property = (initial: t.Expression | null) =>
+      located(t.classPrivateProperty(hidden(), initial), at.node);
+
+    if (!at.isAssignmentExpression()) {
+      at.replaceWithMultiple([property(created), ...members]);
+      return;
+    }
+    (at.node as t.AssignmentExpression).left = located(signal(), (at.node as t.AssignmentExpression).left);
+    at.get('right').replaceWith(created);
+    for (const shadow of shadows) shadow.remove();
+    const body = owner.node.body.body;
+    const constructor = body.findIndex((m) => t.isClassMethod(m) && m.kind === 'constructor');
+    body.splice(constructor, 0, property(null), ...members);
   }
 
   // Effects
@@ -794,9 +1066,7 @@ class Transform {
     return name;
   }
 
-  private findWrites(
-    writes: { path: NodePath; binding: Binding; unit: Unit | null }[],
-  ): void {
+  private findWrites(writes: Write[]): void {
     for (const binding of this.handles) {
       for (const path of binding.constantViolations) {
         const target = path.isAssignmentExpression()
@@ -814,7 +1084,8 @@ class Transform {
         const moduleLevel = binding.scope === this.program.scope;
         const unit = moduleLevel ? this.unitAround(path) : null;
         if (unit) this.routedName(unit, binding);
-        writes.push({ path, binding, unit });
+        const name = () => (unit ? unit.routed.get(binding)! : binding.identifier.name);
+        writes.push({ path, handle: () => located(t.identifier(name()), target) });
       }
     }
   }
@@ -831,12 +1102,8 @@ class Transform {
     this.changed = true;
   }
 
-  private rewriteWrite(path: NodePath, binding: Binding, unit: Unit | null): void {
-    const original = binding.identifier.name;
-    const name = unit ? unit.routed.get(binding)! : original;
+  private rewriteWrite({ path, handle }: Write): void {
     const node = path.node as t.AssignmentExpression | t.UpdateExpression;
-    const at = t.isAssignmentExpression(node) ? node.left : node.argument;
-    const handle = () => located(t.identifier(name), at);
     const method = (key: string, args: t.Expression[]) =>
       located(t.callExpression(t.memberExpression(handle(), t.identifier(key)), args), node);
     const get = () => method('get', []);
@@ -872,6 +1139,25 @@ class Transform {
       if (reference.key !== 'callee') continue;
       const unit = this.unitAround(reference);
       if (unit) unit.used = true;
+    }
+  }
+
+  /**
+   * A component that creates an instance of a class of this file needs a render
+   * scope, so that a class with runes can refuse. (Imported ones are covered by
+   * the same rule as factories.)
+   */
+  private findOwnInstances(): void {
+    if (this.fields.length === 0) return;
+    for (const binding of Object.values(this.program.scope.bindings)) {
+      const { node } = binding.path;
+      const value = t.isVariableDeclarator(node) && node.init ? unwrapTypes(node.init) : node;
+      if (!t.isClass(value)) continue;
+      for (const reference of binding.referencePaths) {
+        if (reference.key !== 'callee' || !reference.parentPath!.isNewExpression()) continue;
+        const unit = this.unitAround(reference);
+        if (unit) unit.used = true;
+      }
     }
   }
 
@@ -949,7 +1235,7 @@ class Transform {
 
   // Declarations
 
-  private rewriteDeclaration({ rune, call, declarator, binding, unit }: Declaration): void {
+  private rewriteDeclaration({ rune, call, declarator, binding, unit, lazy }: Declaration): void {
     const node = call.node;
     const id = declarator.node.id as t.Identifier;
     const annotation = t.isTSTypeAnnotation(id.typeAnnotation)
@@ -978,6 +1264,10 @@ class Transform {
     const derived = () =>
       rune === '$derived.by' ? argument! : t.arrowFunctionExpression([], argument!);
     const value = () => argument ?? t.identifier('undefined');
+    const initial = () =>
+      lazy
+        ? t.callExpression(this.helper('lazy'), [t.arrowFunctionExpression([], value())])
+        : value();
     const create = (callee: t.Expression, args: t.Expression[]) => {
       const created = t.callExpression(callee, args);
       created.typeParameters = typeArguments;
@@ -989,9 +1279,9 @@ class Transform {
       const scope = t.identifier(unit.scopeName);
       init =
         rune === '$state'
-          ? create(this.hook('useStateRune'), [scope, value()])
+          ? create(this.hook('useStateRune'), [scope, initial()])
           : rune === '$state.raw'
-            ? create(this.hook('useRawRune'), [scope, value()])
+            ? create(this.hook('useRawRune'), [scope, initial()])
             : create(this.hook('useDerivedRune'), [scope, derived()]);
     } else if (rune.startsWith('$derived')) {
       init = create(this.helper('computed'), [derived()]);
@@ -1294,6 +1584,113 @@ function isPlainlyConstant(binding: Binding): boolean {
   if (!path.isVariableDeclarator() || !path.node.init) return false;
   const init = unwrapTypes(path.node.init);
   return t.isFunction(init) || t.isClass(init) || (t.isLiteral(init) && !t.isTemplateLiteral(init));
+}
+
+/**
+ * Whether evaluating `node` calls a function or a constructor. Not if one of the
+ * calls is a hook, which has to run on every render.
+ */
+function callsSomething(node: t.Node): boolean {
+  let calls = false;
+  let hooks = false;
+  const visit = (current: t.Node): void => {
+    if (t.isFunction(current) || t.isClass(current)) return;
+    const callee =
+      t.isCallExpression(current) || t.isOptionalCallExpression(current) || t.isNewExpression(current)
+        ? current.callee
+        : t.isTaggedTemplateExpression(current)
+          ? current.tag
+          : null;
+    if (callee) {
+      calls = true;
+      const name = t.isMemberExpression(callee) ? callee.property : callee;
+      if (t.isIdentifier(name) && (name.name === 'use' || HOOK_NAME.test(name.name))) hooks = true;
+    }
+    for (const key of t.VISITOR_KEYS[current.type] ?? []) {
+      const child = (current as unknown as Record<string, t.Node | (t.Node | null)[] | null>)[key];
+      for (const each of Array.isArray(child) ? child : [child]) if (each) visit(each);
+    }
+  };
+  visit(node);
+  return calls && !hooks;
+}
+
+function memberName(node: t.Node): string | null {
+  const { computed } = node as t.ClassProperty;
+  const key = (node as t.ClassProperty).key as t.Node | undefined;
+  if (!key || computed) return null;
+  if (t.isPrivateName(key)) return `#${key.id.name}`;
+  return t.isIdentifier(key) ? key.name : t.isStringLiteral(key) ? key.value : null;
+}
+
+/** Every `something.#name` that means the `#name` of this class. */
+function privateUses(owner: NodePath<t.Class>, name: string): NodePath[] {
+  const found: NodePath[] = [];
+  const add = (path: NodePath) => {
+    const { property } = path.node as t.MemberExpression;
+    if (t.isPrivateName(property) && (property as t.PrivateName).id.name === name) found.push(path);
+  };
+  owner.traverse({
+    // A class inside may have its own.
+    Class: (inner) => {
+      if (inner.node.body.body.some((m) => memberName(m) === `#${name}`)) inner.skip();
+    },
+    MemberExpression: add,
+    OptionalMemberExpression: add,
+  });
+  return found;
+}
+
+/** The assignments and updates in a class of `this.name`, or of `#name`. */
+function writesIn(owner: NodePath<t.Class>, name: string, isPrivate: boolean): NodePath[] {
+  const written = (path: NodePath) =>
+    path.parentPath!.isUpdateExpression()
+      ? path.parentPath!
+      : path.key === 'left' && path.parentPath!.isAssignmentExpression()
+        ? path.parentPath!
+        : null;
+  let uses: NodePath[];
+  if (isPrivate) {
+    uses = privateUses(owner, name);
+  } else {
+    uses = [];
+    owner.traverse({
+      MemberExpression: (path) => {
+        const { object, property, computed } = path.node;
+        if (computed || !t.isThisExpression(object)) return;
+        if (t.isIdentifier(property) && property.name === name) uses.push(path);
+      },
+    });
+  }
+  return uses.flatMap((path) => written(path) ?? []);
+}
+
+function privateNames(node: t.Class): Set<string> {
+  const names = new Set<string>();
+  t.traverseFast(node, (inner) => {
+    const found = inner as t.Node;
+    if (t.isPrivateName(found)) names.add(found.id.name);
+  });
+  return names;
+}
+
+/** `this`, a variable or properties of one: the same object each time. */
+function isPlainReference(node: t.Node): boolean {
+  const bare = unwrapTypes(node);
+  if (t.isThisExpression(bare) || t.isIdentifier(bare)) return true;
+  return t.isMemberExpression(bare) && !bare.computed && isPlainReference(bare.object);
+}
+
+/** Written by destructuring or by a for loop. */
+function isPatternTarget(path: NodePath): boolean {
+  const parent = path.parentPath!;
+  return (
+    parent.isArrayPattern() ||
+    parent.isRestElement() ||
+    (parent.isAssignmentPattern() && path.key === 'left') ||
+    (parent.isObjectProperty() && path.key === 'value' && parent.parentPath.isObjectPattern()) ||
+    ((parent.isForOfStatement() || parent.isForInStatement()) && path.key === 'left')
+  );
 }
 
 /** The function that a never-reassigned local name stands for, if it does. */

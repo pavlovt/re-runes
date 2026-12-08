@@ -3,11 +3,12 @@
 // Nothing here may import react or ./react/runes.
 
 import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
+import { Lazy } from './core/proxy';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
 
 export type { DerivedRune, RuneScope, StateRune };
 export { computed } from './core/graph';
-export { proxy, raw, snapshot, state } from './core/proxy';
+export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
 
 export function useRuneScope(): RuneScope {
@@ -15,7 +16,7 @@ export function useRuneScope(): RuneScope {
 }
 
 export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
-  let value = initial;
+  let value = initial instanceof Lazy ? (initial.create() as T) : initial;
   return {
     get: () => value,
     set: (next) => (value = next),

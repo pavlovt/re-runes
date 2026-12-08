@@ -124,7 +124,8 @@ Rules:
 - Object and array state is a proxy, so `cart.items.push(x)` needs no rewriting.
 - In components and hooks, an object literal with `get`/`set` becomes `$$accessors(plain, definitions)`, because React Compiler gives up on accessors. `this` in them is a compile error.
 - `$effect` and `$effect.pre` in the body of a component or hook become a hook; inside another effect, an `$effect.root` or a factory they become a plain call that belongs to whatever is running (see "Decisions from M5").
-- Components with runes must be at the top level, one per statement. Runes in class fields are a compile error until M6.
+- A rune that is a class field becomes a private field with accessors (see "Decisions from M6").
+- Components with runes must be at the top level, one per statement.
 
 ### Sharing derived values
 
@@ -170,7 +171,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - A render prop run by a component without runes, when that component re-renders on its own (or after React has yielded between time slices), gets live state instead of a snapshot. The screen stays correct, but a mutation during that render is not caught.
 - Render mode stays on until the next microtask when a component with runes renders but neither commits nor throws itself: a child without runes inside it suspends or throws (`React.lazy`, a library component), or React bails out of a render. A mutation in that window, such as in a Suspense fallback's layout effect, gets the snapshot error (a `TypeError` in production). Not reading render mode in the proxy would fix this for code without runes, but then a helper that reads module state during render would hand live objects to `memo` children, which would go stale silently; a loud error is better.
 - A component re-renders for state it declares but reads only in handlers.
-- State held inside a `Map`, a class instance or a `$state.raw` array is not frozen or tracked.
+- State held inside a `Map`, an instance of a class without runes or a `$state.raw` array is not frozen or tracked.
 - Subscription is per state root: any change inside `cart` re-renders every component that uses `cart`. `memo` children still skip unchanged parts.
 - Without React Compiler, a `$derived` in a component is recomputed on every render.
 - `cart.items.indexOf(item)` returns -1 when `item` is a snapshot from render.
@@ -240,6 +241,34 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - The loop limit does not see a loop that goes through a parent's state and comes back as a prop.
 - Editing a `*.rune` file that has `$effect.root` leaves the old root running until the page is reloaded. Effects made by a factory keep the code they were created with.
 - `$effect.tracking` is not supported.
+
+### Decisions from M6
+
+**The classes.** `$state`, `$state.raw`, `$derived` and `$derived.by` can be class fields, also assigned by a top-level statement of the constructor (`this.text = $state(text)`). As in Svelte, a public field becomes a private one with a `get` and `set` on the prototype, so the class works the same from outside. Such a class is declared at the top level of a `*.rune` file.
+
+**What a component sees.** Not a frozen copy: that would lose `#private` members, and methods would fail on it. It gets a view that reads and writes the instance itself, and whose identity changes when a field, or anything inside one, changes. That is what React Compiler and `memo` compare, so only what shows a changed instance renders again. Unlike with plain objects, `todo.done = true` and `todo.toggle()` work on an item taken during render. (Written inside the component itself, the former makes React Compiler skip that component; a method does not.)
+
+**Creating instances.** `new Todo()` in a component body throws in development, as a factory call does: use `useFactory(() => new Todo())`. In a component or hook, a `$state` or `$state.raw` initial value that calls a function or constructor is now computed once, not on every render, so `$state([new Todo()])` and `$state(createCounter())` work. Values that call a hook are computed on every render, as before.
+
+**`$state.snapshot`** of an instance is what its `toJSON` returns, and without one a plain object of its public rune fields and own properties. Svelte's keeps only what `structuredClone` would, which drops rune fields.
+
+**A `$derived` field cannot read state outside its instance:** a component holding the instance would not hear of changes to it. Reading a module rune or an import from a `*.rune` file there is a compile error. Capitalized imports are taken to be classes and left alone.
+
+**Errors.** Compile errors: runes as static, computed-name, decorated or `accessor` fields, `$state` or `$derived` variables anywhere inside a class, and assigning a `$derived` field inside its class. Assigning one from outside throws a `TypeError`, as there is no setter.
+
+**TypeScript** rejects `label = $derived(this.text)` when only the constructor assigns `text` (error 2729), because the rune looks like an ordinary call. Write `$derived.by(() => this.text)`.
+
+**Known limits:**
+
+- These do not update the component, without an error:
+  - a getter, or a `$derived` field going through a function, that reads state outside its instance;
+  - an instance that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes;
+  - plain fields of an instance.
+- A subclass that declares a plain field under the name of a parent's rune field hides it.
+- `JSON.stringify` of an instance leaves out rune fields: use `$state.snapshot` or give the class a `toJSON`.
+- What render sees is not the instance itself: `list.indexOf(todo)` and `todo !== other` with a value from render can be wrong, as with snapshots.
+- A component that only creates state through a factory of its own file, or through something imported from a barrel, is not recognized while rendering, so nothing refuses it and the state is new on every render. This predates classes.
+- After a Fast Refresh edit, existing instances keep their old methods.
 
 ## Build integration
 

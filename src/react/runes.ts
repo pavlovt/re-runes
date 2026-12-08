@@ -13,7 +13,9 @@ import {
 import { Computed, Signal, Source, computed, enqueue, type Subscriber } from '../core/graph';
 import {
   frozenSnapshot,
+  Lazy,
   frozenView,
+  isInstance,
   isProxy,
   proxyVersion,
   raw,
@@ -238,13 +240,18 @@ function useDerived<T>(scope: RuneScope, derived: Derived<T>): DerivedRune<T> {
 
 const moduleDerived = new WeakMap<Computed<unknown>, Derived<unknown>>();
 
+/** The value to start from, computing one that was made lazy. */
+function start<T>(initial: T): T {
+  return initial instanceof Lazy ? (outsideRender(initial.create) as T) : initial;
+}
+
 export function useStateRune<T>(scope: RuneScope, initial: T): StateRune<T> {
-  const [source] = useState(() => state(initial));
+  const [source] = useState(() => state(start(initial)));
   return useSignal(scope, source);
 }
 
 export function useRawRune<T>(scope: RuneScope, initial: T): StateRune<T> {
-  const [source] = useState(() => raw(initial));
+  const [source] = useState(() => raw(start(initial)));
   return useSignal(scope, source);
 }
 
@@ -354,6 +361,8 @@ export function useFactory<T>(create: () => T): T {
   const deep = proxyVersion(live);
   if (deep) {
     const version = register(scope, deep);
+    // A class instance has its own view, replaced when its fields change.
+    if (isInstance(live)) return frozenSnapshot(live);
     return handleFor(deep, version, -1, () => new Proxy(live as object, {})) as T;
   }
   if (readsState(live)) {

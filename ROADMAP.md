@@ -117,6 +117,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** fixture tests cover every bullet; behaviour tests (local instance, shared module instance, `memo` child reading one field) pass with and without React Compiler; the example app has a class-based todo page with Playwright tests passing.
 
+**Result (2026-12-08):** done. Decisions and limits are in DESIGN.md under "Decisions from M6".
+
 ### M7 — Server rendering and Server Components
 
 - `getServerSnapshot` for every subscription; hydration tests show no mismatch warnings.

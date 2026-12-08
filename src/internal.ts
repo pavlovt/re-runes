@@ -1,6 +1,6 @@
 // The runtime that generated code uses. Not for hand-written imports.
 export { computed } from './core/graph';
-export { proxy, raw, snapshot, state } from './core/proxy';
+export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
 export { effect, effectRoot } from './core/owner';
 export { useEffectRune, usePreEffectRune } from './react/effects';
