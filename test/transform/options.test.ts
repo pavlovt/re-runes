@@ -65,3 +65,27 @@ describe('a .tsx or .jsx file that re-exports from a rune file', () => {
     expect(() => transform(code, filename)).not.toThrow();
   });
 });
+
+test('a call into shared state gets a render check, whatever the path looks like', () => {
+  const code = [
+    "import { create, Todo } from './stores';",
+    "import { format } from './format';",
+    'export function A() { return <p>{create().n}</p>; }',
+    'export function B() { return <p>{new Todo().n}</p>; }',
+    'export function C() { return <p>{format(1)}</p>; }',
+  ].join('\n');
+  const options = { marked: true, shared: new Set(['./stores']) };
+  const out = transform(code, 'A.tsx', options)!.code;
+  expect(out).toContain('function A$()');
+  expect(out).toContain('function B$()');
+  expect(out).toContain('export function C()');
+});
+
+test('also through a helper of the file that uses an imported factory', () => {
+  const code = [
+    "import { create } from './store.rune';",
+    'const make = () => create();',
+    'export function A() { return <p>{make().n}</p>; }',
+  ].join('\n');
+  expect(transform(code, 'A.tsx')!.code).toContain('function A$()');
+});

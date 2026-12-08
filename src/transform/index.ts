@@ -37,6 +37,8 @@ const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', '
 export interface TransformOptions {
   /** The file is known to reach shared state, whatever its own imports look like. */
   marked?: boolean;
+  /** Import paths known to lead there, `*.rune` paths aside, such as a barrel's. */
+  shared?: ReadonlySet<string>;
   /** Keep statements on their original lines, for tools that lose source maps. */
   retainLines?: boolean;
 }
@@ -100,7 +102,7 @@ interface Write {
 export function transform(
   code: string,
   filename: string,
-  { marked = false, retainLines = false }: TransformOptions = {},
+  { marked = false, shared = new Set(), retainLines = false }: TransformOptions = {},
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
@@ -117,7 +119,7 @@ export function transform(
   if (!marked && !body.some(marksTheFile)) return null;
   unwrapTargets(ast);
 
-  const run = new Transform(ast, code, filename);
+  const run = new Transform(ast, code, filename, shared);
   if (!run.apply()) return null;
   const out = generate(
     ast,
@@ -224,6 +226,7 @@ class Transform {
     ast: t.File,
     private readonly code: string,
     private readonly filename: string,
+    private readonly shared: ReadonlySet<string>,
   ) {
     traverse(ast, {
       Program: (path) => {
@@ -249,7 +252,7 @@ class Transform {
     this.findWrites(writes);
     this.findPrivateUses(privateReads, writes);
     this.findFactoryHookCalls();
-    this.findOwnInstances();
+    this.findOwnCalls();
     const accessorObjects = this.findAccessorObjects();
     for (const effect of this.effects) {
       if (effect.unit) effect.inputs = this.effectInputs(effect.call);
@@ -982,9 +985,9 @@ class Transform {
       for (const path of binding.referencePaths) {
         if (inTypePosition(path) || isExportReference(path)) continue;
         const unit = moduleLevel ? this.unitAround(path) : null;
-        // A factory from a rune file, called while rendering (also in a callback
-        // such as useMemo's), must find a render scope to be able to complain.
-        if (unit && isRuneImport(binding) && path.key === 'callee') {
+        // A factory or class of shared state, used while rendering (also in a
+        // callback such as useMemo's), must find a render scope to be able to complain.
+        if (unit && this.isSharedImport(binding) && path.key === 'callee') {
           unit.used = true;
         }
         const route =
@@ -1142,19 +1145,35 @@ class Transform {
     }
   }
 
+  private isSharedImport(binding: Binding): boolean {
+    if (binding.kind !== 'module') return false;
+    const source = (binding.path.parent as t.ImportDeclaration).source.value;
+    return RUNE_IMPORT.test(source) || this.shared.has(source);
+  }
+
   /**
-   * A component that creates an instance of a class of this file needs a render
-   * scope, so that a class with runes can refuse. (Imported ones are covered by
-   * the same rule as factories.)
+   * The same for what this file itself declares. If it creates state in a class or
+   * a function, or has a helper that calls into shared state, any of its classes
+   * and functions may lead there.
    */
-  private findOwnInstances(): void {
-    if (this.fields.length === 0) return;
+  private findOwnCalls(): void {
+    const leads =
+      this.fields.length > 0 ||
+      this.declarations.some((d) => d.factory) ||
+      Object.values(this.program.scope.bindings).some(
+        (binding) =>
+          this.isSharedImport(binding) &&
+          binding.referencePaths.some((path) => path.key === 'callee' && !this.unitAround(path)),
+      );
+    if (!leads) return;
     for (const binding of Object.values(this.program.scope.bindings)) {
       const { node } = binding.path;
       const value = t.isVariableDeclarator(node) && node.init ? unwrapTypes(node.init) : node;
-      if (!t.isClass(value)) continue;
+      if (!t.isClass(value) && !t.isFunction(value)) continue;
+      // A hook with runes has a scope of its own.
+      if (HOOK_NAME.test(binding.identifier.name)) continue;
       for (const reference of binding.referencePaths) {
-        if (reference.key !== 'callee' || !reference.parentPath!.isNewExpression()) continue;
+        if (reference.key !== 'callee') continue;
         const unit = this.unitAround(reference);
         if (unit) unit.used = true;
       }
@@ -1568,6 +1587,7 @@ function isReactClass(node: t.Class): boolean {
   return t.isIdentifier(base) && (base.name === 'Component' || base.name === 'PureComponent');
 }
 
+/** An import of a `*.rune` path. */
 function isRuneImport(binding: Binding): boolean {
   return (
     binding.kind === 'module' &&

@@ -121,3 +121,21 @@ test('passes on a compile error', async () => {
   const source = "import { $state } from 're-runes';\nconst a = $state(0);";
   await expect(run(source, '/app/pages/a.ts')).rejects.toThrow('must be in a *.rune file');
 });
+
+describe('a component that creates state gets a render check', () => {
+  const component = (call: string) =>
+    [
+      "import { cart } from '../stores';",
+      "import { cart as plain } from '../stores/plain';",
+      `export function Page() { return <p>{${call}}</p>; }`,
+    ].join('\n');
+
+  test.each(['cart()', 'new cart()'])('through a barrel: %s', async (call) => {
+    expect((await run(component(call))).code).toContain('useRuneScope()');
+  });
+
+  test('and not for calling something plain', async () => {
+    const source = component('plain()');
+    expect((await run(source)).code).toBe(source);
+  });
+});

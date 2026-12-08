@@ -267,7 +267,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 - A subclass that declares a plain field under the name of a parent's rune field hides it.
 - `JSON.stringify` of an instance leaves out rune fields: use `$state.snapshot` or give the class a `toJSON`.
 - What render sees is not the instance itself: `list.indexOf(todo)` and `todo !== other` with a value from render can be wrong, as with snapshots.
-- A component that only creates state through a factory of its own file, or through something imported from a barrel, is not recognized while rendering, so nothing refuses it and the state is new on every render. This predates classes.
+- Creating state while rendering is refused when the factory or class is imported from shared state (also through a barrel) or declared in the same file. One that reaches a component another way, such as a prop, a context or a package, is not recognized if the component has no other runes: the state is then new on every render.
 - After a Fast Refresh edit, existing instances keep their old methods.
 
 ## Build integration
