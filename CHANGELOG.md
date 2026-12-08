@@ -1,5 +1,15 @@
 # @re-runes/react
 
+## 0.4.0
+
+### Minor Changes
+
+- e3c1b21: Add `getAbortSignal()`, as in Svelte: inside a `$derived.by`, `$effect` or `$effect.pre`, an `AbortSignal` that aborts when it runs again or the effect is disposed (an effect's, before its cleanup). It throws anywhere else, naming where it can be called.
+- 385cb52: Add `devtools(state, { name })` in the new `@re-runes/react/devtools`: sends a snapshot of a `$state` object, array or class instance to the Redux DevTools extension after each change, and applies a jump in time, rollback or reset back to it. It does nothing in production, on the server or without the extension.
+- 0640e53: Add `entryState(name, initial)` to `@re-runes/react/reactivity`: `$state` tied to the current history entry, as SvelteKit's snapshots are. It is kept in `sessionStorage` under the entry's key (from the Navigation API), so Back, Forward and a reload find it, and a new entry starts from `initial`. Without the Navigation API it is plain state.
+- 08b5c6f: Add `persisted(key, initial, options?)` to `@re-runes/react/reactivity`: `$state` kept in `localStorage` or `sessionStorage`, written after each change, updated when another tab writes it, with `serialize`, `deserialize`, `version` and `migrate`. On the server and while hydrating it is `initial`, so the HTML matches.
+- df393d1: Add state in the URL's search parameters. `searchParam(name, { default, parse, serialize, history })` in `@re-runes/react/reactivity` is a variable on `?name=…` for pages without a router, kept in step across components and with Back and Forward. `useSearchParam` in the new `@re-runes/react/next/navigation` does the same through the Next.js App Router, so server rendering sees the same value. `next` is an optional peer dependency.
+
 ## 0.3.0
 
 ### Minor Changes
