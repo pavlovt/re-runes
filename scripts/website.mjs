@@ -215,6 +215,7 @@ ${highlight('npm install re-runes\n', 'powershell')}
     <li><strong>Classes</strong> with <code>$state</code> fields.</li>
     <li><strong>Server rendering</strong> and Server Components, with a guard against leaking state between requests.</li>
     <li><strong>Errors that say how to fix them,</strong> at compile time where possible.</li>
+    <li><strong>Also</strong> <a href="docs/reactivity/">reactive <code>Map</code>, <code>Set</code>, <code>Date</code> and <code>URL</code></a>, <a href="docs/inspect/"><code>$inspect</code></a>, <a href="docs/server-components/">a store per request</a> and an <a href="docs/eslint/">ESLint plugin</a>.</li>
   </ul>
   <p>Read the <a href="docs/limits/">known limits</a> before relying on it.</p>
 </main>`,
