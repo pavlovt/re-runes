@@ -342,7 +342,7 @@ The prototype runs with React Compiler on from day one.
 
 - **Client Components:** full support. `useSyncExternalStore` with `getServerSnapshot` makes server-rendered HTML match the first client render.
 - **Server Components:** `package.json` exports a separate build of `re-runes/internal` under the `react-server` condition. There `$state` is a plain value, `$derived` is computed once, and `$effect` does nothing. Shared code imports safely on both sides.
-- **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws, in production too ("Decisions from M7"). Per-request stores (a provider or React `cache()`) are deferred until users ask for them.
+- **Request leaks:** module-level state lives once per server process, shared by all requests. In v1, writing to module-level state during server rendering throws, in production too ("Decisions from M7"). For state of one request there is `createContextStore(factory)`, which returns `[Provider, useStore]`: each provider makes its own store, and each user of the hook subscribes itself, as with `useFactory`. Server Components use React `cache()`.
 - **Server to client:** pass plain data as props and start client state from it (`let user = $state(props.user)`). Use `$state.snapshot` to send state the other way, e.g. to a Server Action.
 
 ## TypeScript
@@ -377,7 +377,7 @@ What to take from other libraries, and when. We take ideas and tests, not depend
 | Vue (`@vue/reactivity`) | `effectScope` for `$effect.root` and the component scope. `markRaw` / `toRaw` / `shallowReactive` as reference for `$state.raw` and opting out. | M5 |
 | alien-signals | Faster push-pull algorithm (used by Vue 3.6). Its tests as another conformance set. Only if `graph.ts` becomes a bottleneck. | When profiling says so |
 | TC39 Signals proposal (`signal-polyfill`) | Keep `graph.ts` semantics close to `State`, `Computed`, watchers and `untrack`, so native signals can replace it later. | Ongoing |
-| Zustand, Jotai | Their Next.js per-request store pattern (store created in a provider, never at module level) for when we add per-request state. | When users ask |
+| Zustand, Jotai | Their Next.js per-request store pattern (store created in a provider, never at module level). | Done: `createContextStore` |
 | Immer | Auto-freeze, `current()` / `original()`, and its error messages, as reference for frozen snapshots and their dev errors. | M5, M9 |
 | Legend-State | Proxies plus fine-grained React plus an optional Babel plugin: read its notes on React Compiler and `use$`. | Before M2 |
 | Solid stores | `reconcile`: merge new data into existing state, keeping unchanged references. A possible later `$state` helper. | Phase 3 |

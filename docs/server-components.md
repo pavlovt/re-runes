@@ -88,7 +88,71 @@ What is allowed:
 
 What is **not** caught, so avoid it: writes to plain objects, `Map`s and variables that are not state; writes from a Client Component of a package; writes from a render prop that another component calls.
 
-For data that belongs to one request, pass it as props, or keep it in `$state` of a component. Stores per request are **not supported yet**.
+For data that belongs to one request, pass it as props, keep it in `$state` of a component, or make a store per request.
+
+## A store per request
+
+### For Client Components: `createContextStore`
+
+`createContextStore(factory)` gives a provider and a hook. Each provider makes its own store with the factory, so on the server every request gets one, and every component that calls the hook below that provider shares it.
+
+```ts file=cart-store.rune.ts
+'use client';
+
+import { $state, createContextStore } from 're-runes';
+
+export const [CartProvider, useCart] = createContextStore((initial: string[]) => {
+  const items = $state([...initial]);
+  return {
+    items,
+    add: (item: string) => void items.push(item),
+  };
+});
+```
+
+A Server Component passes the request's data to the provider as `initial`, which has to be data that can be sent to the browser:
+
+```tsx file=cart-page.tsx
+import type { ReactNode } from 'react';
+import { CartProvider } from './cart-store.rune';
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return <CartProvider initial={['apple']}>{children}</CartProvider>;
+}
+```
+
+```tsx file=cart-button.tsx
+'use client';
+
+import { useCart } from './cart-store.rune';
+
+export function CartButton() {
+  const cart = useCart();
+  return <button onClick={() => cart.add('pear')}>{cart.items.length} items</button>;
+}
+```
+
+- The factory runs once, when the provider mounts. A later `initial` changes nothing; give the provider a `key` to start over.
+- The factory may use `$state`, `$derived` and `$effect`, or make an instance of a class with runes. Its effects run while the provider is mounted.
+- Calling the hook with no provider above throws.
+- In the browser, the store lives as long as its provider. In a layout, it survives going from page to page.
+- It works the same without Next.js, to give each part of a page its own store.
+
+### For Server Components: `cache`
+
+Server Components have no context. React's `cache` makes a value once per request:
+
+```ts file=seen.rune.ts
+import { $state } from 're-runes';
+import { cache } from 'react';
+
+export const getSeen = cache(function seen() {
+  const names = $state<string[]>([]);
+  return names;
+});
+```
+
+Every Server Component that calls `getSeen()` while rendering one request gets the same array, and may change it.
 
 ## Hydration
 

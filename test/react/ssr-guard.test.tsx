@@ -2,6 +2,7 @@
 // Client Components rendered on the server, as generated code is.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { createContextStore } from '../../src/index';
 import {
   field,
   proxy,
@@ -61,4 +62,21 @@ test('module state can be changed again afterwards', () => {
   count.set(2);
   expect(count.get()).toBe(2);
   count.set(0);
+});
+
+test('a context store belongs to its request, so rendering may change it', () => {
+  const [Provider, useStore] = createContextStore((start: number) => proxy({ n: start }));
+  const Writes = withRunes(function Writes() {
+    useRuneScope();
+    const counter = useStore();
+    counter.n++;
+    return <p>{counter.n}</p>;
+  });
+  const html = (start: number) =>
+    renderToString(
+      <Provider initial={start}>
+        <Writes />
+      </Provider>,
+    );
+  expect([html(1), html(5)]).toEqual(['<p>2</p>', '<p>6</p>']);
 });

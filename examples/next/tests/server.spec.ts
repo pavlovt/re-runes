@@ -44,3 +44,20 @@ test('what a Server Action changes shows in a Server Component', async ({ page }
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId('saved')).toContainText('melon');
 });
+
+test('a context store and a cached store belong to their request', async ({ page, request }) => {
+  const responses = await Promise.all(
+    Array.from({ length: 20 }, (_, i) => request.get(`/request?name=visitor-${i}.`)),
+  );
+  for (const [i, response] of responses.entries()) {
+    expect(response.status()).toBe(200);
+    const names = (await response.text()).match(/visitor-\d+\./g)!;
+    expect(new Set(names)).toEqual(new Set([`visitor-${i}.`]));
+  }
+
+  await page.goto('/request?name=ada');
+  await expect(page.getByTestId('visits')).toHaveText('visits: ada');
+  const [first, second] = [0, 1].map((i) => page.getByRole('button').nth(i));
+  await first!.click();
+  await expect(second!).toHaveText('ada clicked 1');
+});

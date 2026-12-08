@@ -3,6 +3,10 @@
 // lost when React Compiler or useMemo skips a read.
 
 import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
   useEffect,
   useInsertionEffect,
   useLayoutEffect,
@@ -354,12 +358,21 @@ function outsideRender<T>(fn: () => T): T {
   }
 }
 
+/** What a factory creates, once, with its effects, which run while mounted. */
+function useMade<T>(create: () => T) {
+  const [made] = useState(() => deferred(() => outsideRender(create)));
+  useStarted(useEffect, made.start, [made]);
+  return made;
+}
+
 /** One instance per component of what a factory creates, and of its effects. */
 export function useFactory<T>(create: () => T): T {
   const scope = useRuneScope();
-  const [made] = useState(() => deferred(() => outsideRender(create)));
-  useStarted(useEffect, made.start, [made]);
-  const live = made.value;
+  return useShown(scope, useMade(create).value);
+}
+
+/** What a component gets of a store, so that it hears of changes to it. */
+function useShown<T>(scope: RuneScope, live: T): T {
   // State itself only needs a new identity when it changes; reading and writing
   // go through to it.
   const deep = proxyVersion(live);
@@ -374,6 +387,40 @@ export function useFactory<T>(create: () => T): T {
     if (handle) return handle.get() as T;
   }
   return live;
+}
+
+export type StoreProviderProps<P> = { children?: ReactNode } & (undefined extends P
+  ? { initial?: P }
+  : { initial: P });
+
+/**
+ * A store for each provider, so on the server one for each request. `create` runs
+ * once, with the provider's `initial`; every user of the hook sees that store.
+ */
+export function createContextStore<P, T>(
+  create: (initial: P) => T,
+): [Provider: (props: StoreProviderProps<P>) => ReactNode, useStore: () => T] {
+  const Context = createContext<{ value: T } | null>(null);
+
+  function Provider({ initial, children }: StoreProviderProps<P>): ReactNode {
+    // In a render, so that on the server this state is not taken to be shared.
+    const made = useMade(() => inComponent(() => create(initial as P)));
+    return createElement(Context.Provider, { value: made }, children);
+  }
+
+  function useStore(): T {
+    const scope = useRuneScope();
+    const made = useContext(Context);
+    if (!made) {
+      throw new Error(
+        're-runes: this component uses a context store, so render its Provider above it, for ' +
+          'example in a layout.',
+      );
+    }
+    return useShown(scope, made.value);
+  }
+
+  return [Provider, useStore];
 }
 
 /** Generated at the top of a function that creates state outside a component. */

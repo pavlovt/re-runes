@@ -1,2 +1,2 @@
 export * from './runes';
-export { useFactory } from './react/runes';
+export { createContextStore, useFactory, type StoreProviderProps } from './react/runes';
