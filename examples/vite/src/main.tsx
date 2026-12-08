@@ -9,6 +9,7 @@ import { Effects } from '@/components/Effects';
 import { Filters } from '@/components/Filters';
 import { Label } from '@/components/Label';
 import { LineCheck } from '@/components/LineCheck';
+import { Note } from '@/components/Note';
 import { Prefs } from '@/components/Prefs';
 import { Query } from '@/components/Query';
 import { Steps } from '@/components/Steps';
@@ -54,6 +55,12 @@ const pages: Record<string, ReactNode> = {
       <Prefs />
     </>
   ),
+  '/entry': (
+    <>
+      <h1>Entry</h1>
+      <Note />
+    </>
+  ),
   '/search': (
     <>
       <h1>Search</h1>
@@ -72,7 +79,7 @@ createRoot(document.getElementById('root')!).render(
   <>
     <nav>
       <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a> <a href="/query">TanStack Query</a>{' '}
-      <a href="/browser">Browser</a> <a href="/persisted">Persisted</a> <a href="/search">Search</a>
+      <a href="/browser">Browser</a> <a href="/persisted">Persisted</a> <a href="/search">Search</a> <a href="/entry">Entry</a>
     </nav>
     <main>{pages[location.pathname]}</main>
   </>,

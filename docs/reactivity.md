@@ -239,3 +239,24 @@ export function Filters() {
 It takes the same options. Read the value as `page.current` and change it with `page.set(value)`, which calls `router.replace` (or `router.push`) without scrolling. It is `set(...)` and not an assignment because React Compiler does not allow changing what a hook returns.
 
 Server rendering shows the real value. The Server Component of the page can read `searchParams` as usual, and gets the new value after a change. The page must be rendered per request (reading `searchParams` does that) or the component placed inside `<Suspense>`, as Next.js requires for `useSearchParams`.
+
+## Kept with the history entry: `entryState`
+
+A form that is half filled in, or a panel that is open, should be as you left it when you go to another page and press Back, and after a reload. SvelteKit calls this a snapshot. `entryState(name, initial)` is `$state` that belongs to the current history entry.
+
+```tsx file=note.tsx
+import { $state } from '@re-runes/react';
+import { entryState } from '@re-runes/react/reactivity';
+
+export function Note() {
+  const note = $state(entryState('note', ''));
+  return <textarea value={note.current} onChange={(e) => (note.current = e.target.value)} />;
+}
+```
+
+- **Each entry has its own value.** Going to a page by a link adds an entry, and it starts from `initial`. Back and Forward bring each entry's value back, and so does a reload. A link to the URL you are already on does not add an entry (the browser replaces it), so the value stays.
+- **It is stored in `sessionStorage`,** under a key made of the entry and `name`, so it lasts as long as the tab. Anything in the page's script can read it.
+- **It needs the [Navigation API](https://developer.mozilla.org/docs/Web/API/Navigation_API)** for the key of an entry. Where a browser has none, it is plain state: it works on the page but is not kept. Check which browsers you support. `history.state` does not do instead: Next.js replaces it whenever it updates the URL.
+- **Names are per entry,** so two `entryState('note', …)` on one page share one value. Use different names for different values.
+- **The first paint is `initial`,** as with [`persisted`](#kept-in-the-browser-persisted), and the value of the entry follows after hydration.
+- It also works at module level, in a `*.rune` file: it then follows the entry as the user moves between pages, and shows the value of the one they are on.

@@ -531,5 +531,5 @@ export class ReactiveURL extends URL {
 }
 
 export { createSubscriber, MediaQuery } from './subscriber';
-export { Persisted, persisted, type PersistedOptions } from './persisted';
+export { entryState, Persisted, persisted, type PersistedOptions } from './persisted';
 export { SearchParam, searchParam, type SearchParamOptions } from './search-params';

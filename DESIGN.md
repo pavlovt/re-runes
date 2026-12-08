@@ -371,6 +371,18 @@ In the Next.js App Router the router owns the URL, and a Server Component gets i
 
 **URLs stay clean.** A value equal to `default` is removed from the URL, comparing the serialized text. A `parse` that throws gives `default`. Parameters other than its own, and the hash, are kept. The same value again changes no history entry.
 
+### Decisions from M17
+
+**Spike (go).** Measured in Chromium against the Next.js example, with `next build && next start` on Turbopack: Next.js replaces the whole of `history.state` in `router.replace`, so a key of ours there is lost; `navigation.currentEntry.getState()` is also cleared by it. But `navigation.currentEntry.key` stays the same through `router.replace`, a client navigation and Back, and through a reload; a `push` gets a new key and Back returns the old one. So the entry key identifies the entry, and the data goes in `sessionStorage` under it. Only Chromium was measured. Where there is no Navigation API there is no key, and the state is plain.
+
+**`entryState(name, initial)`, not an option of `$state`.** An instance of `Persisted` whose storage key is a function: `re-runes:entry:<entry key>:<name>` in `sessionStorage`, or none when there is no key. Reading and writing, versions of the value, bad data and hydration are those of `persisted` (M14). Not a `snapshot({ capture, restore })` helper as in SvelteKit: SvelteKit calls it when the framework leaves and returns to a page, and React has no such moment; storing at each change needs no one to call it.
+
+**Following the entry.** One listener on `currententrychange`, for all instances, held through `WeakRef` so that it does not keep a component's instance alive. It reloads each instance in a microtask, not at once: Next.js pushes the entry while it commits, in `useInsertionEffect`, where React rejects updates (the dev warning "useInsertionEffect must not schedule updates"). A change that waits for its microtask write when the entry changes is written first, under the key it was made for; an instance always writes under the key it was last read for.
+
+**A new instance during a Next.js navigation** is made before the entry is pushed, so for a moment it reads the key of the page that is leaving; the reload that follows replaces that. Playwright shows no wrong value after the navigation, in all four modes.
+
+**Same URL.** A link to the current URL replaces the entry in the browser, so the key stays and so does the value.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

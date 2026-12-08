@@ -39,7 +39,9 @@ const isEnvelope = (data: unknown): data is { version: number; value: unknown } 
  * `$state(persisted(…))` or `useFactory`.
  */
 export class Persisted<T> {
-  readonly #key: string;
+  readonly #key: string | (() => string | undefined);
+  /** The key that was last read, for state whose key changes. */
+  #loaded: string | undefined;
   readonly #options: PersistedOptions<T>;
   readonly #initial: T;
   /** What the server and hydration show. */
@@ -55,7 +57,7 @@ export class Persisted<T> {
   #stood = false;
   readonly #state;
 
-  constructor(key: string, initial: T, options: PersistedOptions<T> = {}) {
+  constructor(key: string | (() => string | undefined), initial: T, options: PersistedOptions<T> = {}) {
     this.#key = key;
     this.#options = options;
     this.#initial = snapshot(initial);
@@ -66,7 +68,7 @@ export class Persisted<T> {
       (update) => {
         const changed = (event: StorageEvent) => {
           // A key of null is `clear()`.
-          if (event.storageArea === this.#storage() && (event.key === key || event.key === null)) this.#load();
+          if (event.storageArea === this.#storage() && (event.key === this.#id() || event.key === null)) this.#load();
         };
         window.addEventListener('storage', changed);
         // Another tab may have written while nothing listened.
@@ -93,6 +95,16 @@ export class Persisted<T> {
     this.#replace(proxy(unview(next) as T));
   }
 
+  /** The key to store under now. Undefined: nowhere, so the value is plain state. */
+  #id(): string | undefined {
+    return typeof this.#key === 'function' ? this.#key() : this.#key;
+  }
+
+  /** Reads storage again, for state whose key may have changed. */
+  reload(): void {
+    this.#load();
+  }
+
   #storage(): Storage | undefined {
     try {
       return this.#options.storage === 'session' ? window.sessionStorage : window.localStorage;
@@ -116,18 +128,29 @@ export class Persisted<T> {
 
   /** Reads storage. Returns whether the value changed. */
   #load(): boolean {
-    let text: string | null;
+    const id = this.#id();
+    const moved = id !== this.#loaded;
+    // A change that is still waiting belongs to the key that it was made under.
+    if (moved && this.#queued) this.#write();
+    this.#loaded = id;
+    if (moved) {
+      this.#text = null;
+      this.#unread = undefined;
+    }
+    let text: string | null = null;
     try {
-      text = this.#storage()?.getItem(this.#key) ?? null;
+      if (id !== undefined) text = this.#storage()?.getItem(id) ?? null;
     } catch {
       return false;
     }
-    if (text === this.#text) return false;
+    if (!moved && text === this.#text) return false;
     this.#text = text;
     let value = text === null ? snapshot(this.#initial) : this.#parse(text);
     this.#unread = undefined;
-    if (value === UNREAD) {
+    if (value === UNREAD || text === null) {
       value = snapshot(this.#initial);
+      // Nothing worth storing until the value differs from initial: not
+      // for a missing key, and not over text that could not be read.
       try {
         this.#unread = this.#serialize(value);
       } catch {}
@@ -145,11 +168,11 @@ export class Persisted<T> {
       if (stored.version === version) return stored.value as T;
       if (migrate) return migrate(stored.value, stored.version);
       warn(
-        `"${this.#key}" was stored with version ${stored.version}, and there is no migrate to ` +
+        `"${this.#id()}" was stored with version ${stored.version}, and there is no migrate to ` +
           `version ${version}; it starts from its initial value. Pass migrate to keep it.`,
       );
     } catch (error) {
-      warn(`"${this.#key}" could not be read (${String(error)}); it starts from its initial value.`);
+      warn(`"${this.#id()}" could not be read (${String(error)}); it starts from its initial value.`);
     }
     return UNREAD;
   }
@@ -170,20 +193,23 @@ export class Persisted<T> {
   }
 
   #write(): void {
+    // Under the key that the value was read for, which is not always the one now.
+    const id = this.#loaded;
+    if (id === undefined) return;
     let text: string;
     try {
       text = this.#serialize(snapshot(this.#value));
     } catch (error) {
-      warn(`"${this.#key}" could not be stored: serialize failed (${String(error)}).`);
+      warn(`"${this.#id()}" could not be stored: serialize failed (${String(error)}).`);
       return;
     }
     if (text === this.#text || text === this.#unread) return;
     try {
-      this.#storage()?.setItem(this.#key, text);
+      this.#storage()?.setItem(id, text);
       this.#text = text;
       this.#unread = undefined;
     } catch (error) {
-      warn(`"${this.#key}" could not be stored (${String(error)}).`);
+      warn(`"${this.#id()}" could not be stored (${String(error)}).`);
     }
   }
 }
@@ -197,4 +223,51 @@ function warn(what: string): void {
 /** State kept in web storage under `key`: `persisted('theme', 'light').current`. */
 export function persisted<T>(key: string, initial: T, options?: PersistedOptions<T>): Persisted<T> {
   return new Persisted(key, initial, options);
+}
+
+interface NavigationApi {
+  currentEntry?: { key: string } | null;
+  addEventListener(type: 'currententrychange', listener: () => void): void;
+}
+
+const navigationApi = () => (globalThis as { navigation?: NavigationApi }).navigation;
+
+/** The entry state that has to read again when the history entry changes. */
+const followed = new Set<WeakRef<Persisted<unknown>>>();
+let following = false;
+
+/**
+ * State tied to the current history entry, as SvelteKit's snapshots are: kept in
+ * `sessionStorage` under the entry's key, so Back, Forward and a reload find it
+ * again, and a new entry starts from `initial`. It needs the Navigation API for
+ * the key; without it this is plain state that is not kept.
+ */
+export function entryState<T>(name: string, initial: T): Persisted<T> {
+  const state = new Persisted<T>(
+    () => {
+      const key = navigationApi()?.currentEntry?.key;
+      return key === undefined ? undefined : `re-runes:entry:${key}:${name}`;
+    },
+    initial,
+    { storage: 'session' },
+  );
+  const api = navigationApi();
+  if (api) {
+    followed.add(new WeakRef(state as Persisted<unknown>));
+    if (!following) {
+      following = true;
+      // One listener for all, which does not keep an instance that is gone alive.
+      // Next.js changes the entry while it commits, where React allows no updates.
+      api.addEventListener('currententrychange', () =>
+        queueMicrotask(() => {
+          for (const ref of followed) {
+            const instance = ref.deref();
+            if (instance) instance.reload();
+            else followed.delete(ref);
+          }
+        }),
+      );
+    }
+  }
+  return state;
 }

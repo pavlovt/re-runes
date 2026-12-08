@@ -274,6 +274,8 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** Playwright tests in both examples: fill a field, go to another page, go Back, the field is restored; also after a reload.
 
+**Spike result (2026-12-08): go, with the Navigation API entry key.** `history.state` is replaced by Next.js and loses our keys; `navigation.currentEntry.key` survives `router.replace`, Next.js navigation, Back and a reload (Chromium only was measured). **Result:** done. `entryState(name, initial)` in `@re-runes/react/reactivity`, kept in `sessionStorage` under the entry key; plain state without the Navigation API. Playwright tests pass in the Vite example in dev and production and in all four Next.js modes. Decisions in DESIGN.md under "Decisions from M17".
+
 ### M18 — Browser devtools
 
 - `devtools(state, { name })` from `@re-runes/react/devtools`: sends a snapshot of the state to the Redux DevTools extension on each change (batched), and applies a jump in time back to the state. Dev only; does nothing when the extension is absent.
