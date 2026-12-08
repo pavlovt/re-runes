@@ -136,7 +136,12 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
   }
 
   override refresh(): void {
-    if (this.running) throw new Error('re-runes: a $derived value depends on itself');
+    if (this.running) {
+      throw new Error(
+        're-runes: a $derived value depends on itself. It cannot read its own value: keep a value ' +
+          'that builds on the previous one in $state.',
+      );
+    }
     if (this.initialized) {
       if (this.checkedAt === epoch) return;
       // While subscribed, a write would have marked us.

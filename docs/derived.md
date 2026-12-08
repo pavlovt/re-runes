@@ -1,0 +1,162 @@
+# `$derived`
+
+`$derived` declares a value computed from state, props or other values. It is always up to date, and there is no dependency array.
+
+```tsx file=basics.tsx
+import { $derived, $state } from 're-runes';
+
+export function Price({ unit }: { unit: number }) {
+  let quantity = $state(1);
+  const total = $derived(unit * quantity);
+
+  return (
+    <button onClick={() => quantity++}>
+      {quantity} for {total}
+    </button>
+  );
+}
+```
+
+The expression must not change anything. To react to a change by doing something, see [`$effect`](effect.md).
+
+Declare the state first: a `$derived` above the `$state` it reads throws, as any use of a variable before its `let` does.
+
+## `$derived.by`
+
+When one expression is not enough, give a function.
+
+```tsx file=by.tsx
+import { $derived, $state } from 're-runes';
+
+export function Total() {
+  const lines = $state([{ price: 2 }, { price: 3 }]);
+  const total = $derived.by(() => {
+    let sum = 0;
+    for (const line of lines) sum += line.price;
+    return sum;
+  });
+
+  return <button onClick={() => lines.push({ price: 1 })}>{total}</button>;
+}
+```
+
+`$derived(expression)` is short for `$derived.by(() => expression)`.
+
+## How dependencies are tracked
+
+Whatever state is read while the value is computed is a dependency. This is decided each time it runs, so a branch not taken is not watched:
+
+```ts file=tracking.rune.ts
+import { $derived, $state } from 're-runes';
+
+const settings = $state({ metric: true, km: 10, miles: 6 });
+const distance = $derived(settings.metric ? settings.km : settings.miles);
+
+export const trip = {
+  get distance() {
+    return distance;
+  },
+};
+```
+
+While `metric` is true, changing `miles` recomputes nothing. To read state without depending on it, use [`untrack`](effect.md#untrack).
+
+## When updates happen
+
+A derived value is computed when it is read, not when its dependencies change, and is remembered until they do. Reading it right after a write gives the new value:
+
+```tsx file=propagation.tsx
+import { $derived, $state } from 're-runes';
+
+export function Doubler() {
+  let count = $state(1);
+  const double = $derived(count * 2);
+
+  return (
+    <button
+      onClick={() => {
+        count++;
+        console.log(double); // 4 on the first click
+      }}
+    >
+      {double}
+    </button>
+  );
+}
+```
+
+If the new result is the same as the old one (`Object.is`), nothing that depends on it runs again. An effect that reads `even = $derived(count % 2 === 0)` does not run when `count` goes from 2 to 4.
+
+In a component without React Compiler, a `$derived` is computed again on every render of that component.
+
+## Destructuring
+
+`const { a, b } = $derived(…)` is a compile error. Derive each value, or derive the object and read its properties:
+
+```tsx file=destructuring.tsx
+import { $derived, $state } from 're-runes';
+
+export function Name() {
+  const person = $state({ full: 'Ada Lovelace' });
+  const parts = $derived(person.full.split(' '));
+  const first = $derived(parts[0]);
+
+  return <p>{first}</p>;
+}
+```
+
+## Sharing derived values
+
+A `$derived` cannot be exported, because an importer could not tell that it has to read it. Export an object with a getter:
+
+```ts file=cart.rune.ts
+import { $derived, $state } from 're-runes';
+
+export const cart = $state({ items: [{ price: 5 }] });
+
+const total = $derived(cart.items.reduce((sum, item) => sum + item.price, 0));
+
+export const totals = {
+  get total() {
+    return total;
+  },
+};
+```
+
+```tsx file=total.tsx
+import { totals } from './cart.rune';
+
+export function Total() {
+  return <p>{totals.total}</p>;
+}
+```
+
+A getter inside an exported `$state` object works too. A plain function does not: `{getTotal()}` shows the first value for good. See [Shared modules](shared-modules.md#what-a-component-can-read).
+
+## Overriding a derived value
+
+Assigning a `$derived` is **not supported yet**; it is a compile error.
+
+```tsx file=override.tsx error="a $derived value cannot be assigned"
+import { $derived, $state } from 're-runes';
+
+export function Like() {
+  let likes = $state(0);
+  let shown = $derived(likes);
+
+  return <button onClick={() => shown++}>{shown}</button>;
+}
+```
+
+Keep the temporary value in its own `$state`, and derive from both.
+
+## When not to use `$derived`
+
+- For something that does work outside your program, such as a request: use `$effect` or an event handler.
+- For something cheap that only render needs, a plain `const` is as good.
+
+## Differences from Svelte
+
+- A derived value cannot be assigned, yet.
+- It cannot be destructured.
+- A `$derived` field of a class can only read its own instance.

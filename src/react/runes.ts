@@ -187,7 +187,10 @@ class Handle<T> implements StateRune<T> {
 
   set(next: T): T {
     if (!this.source) {
-      throw new Error('re-runes: only $state variables can be assigned');
+      throw new Error(
+        're-runes: only $state variables can be assigned. Assign the state this value comes from, ' +
+          'or one of its properties.',
+      );
     }
     this.source.set(next);
     return next;

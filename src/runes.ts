@@ -7,7 +7,7 @@ export { untrack } from './core/graph';
 function uncompiled(name: string): never {
   throw new Error(
     `re-runes: ${name} ran without being compiled. Set up the bundler plugin (withReRunes() for ` +
-      'Next.js), or check that it processes this file.',
+      'Next.js, re-runes/vite for Vite), or check that it processes this file.',
   );
 }
 

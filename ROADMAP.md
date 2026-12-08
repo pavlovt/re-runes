@@ -157,6 +157,8 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** every item in the list above has its page or section; a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
 
+**Result (2026-12-08):** done. The pages are in `docs/`; `test/docs.test.ts` type-checks and compiles every sample and checks the links. A new `create-next-app` app worked by following the getting-started page, with the packed package, in `next dev` and `next start`. The Vite page was not tried on a new app.
+
 ### M10 — Website
 
 - A re-runes section on <https://pavlovt.github.io/>, at `/projects/re-runes/`, following the layout of the other projects there (repo `pavlovt/pavlovt.github.io`, branch `master`), and linked from the home page and navigation.

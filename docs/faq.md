@@ -1,0 +1,54 @@
+# FAQ
+
+### Is it released?
+
+Not yet. See [Getting started](getting-started-nextjs.md#2-install) for how to try it from a clone.
+
+### Which versions of React are supported?
+
+React 19 only.
+
+### Do I need a Babel config?
+
+No. `withReRunes` for Next.js, or the bundler plugin for others, is the whole setup.
+
+### Does it work with TypeScript?
+
+Yes. Runes are typed as identity functions, so `let count = $state(0)` is a `number`. No editor plugin is needed.
+
+### My component does not update
+
+The usual causes, most likely first:
+
+1. It calls a function that reads shared state (`{getTotal()}`). Use a getter.
+2. It reaches state through a `.tsx` file, a package, `import()` or `require()`. Import from the `.rune` file, or add `import 're-runes';` to the component.
+3. The state is inside a `Map`, a `Set`, a `Date`, a `$state.raw` value or an instance of a class without runes. Assign a new value instead of changing it.
+4. The shared state is declared in a file whose name does not end in `.rune.ts` (a compile error tells you, if it uses runes).
+
+### "this value is a read-only snapshot"
+
+A value read during render was changed later. Write through the state variable: `todos[index]!.done = true`, not `todo.done = true`. See [State is read-only while rendering](state.md#state-is-read-only-while-rendering).
+
+### "… ran without being compiled"
+
+The bundler plugin did not process the file. Check the setup, and note that files in `node_modules` and `.mdx` files are not processed. A test runner needs the plugin too: with Vitest, add `reRunes()` to the Vite plugins.
+
+### "… was called while a component was rendering"
+
+A factory or a class that creates state was called in a component body. Wrap it: `useFactory(() => createThing())`.
+
+### Can I use it together with `useState`, context or another state library?
+
+Yes. Runes become ordinary hooks. A `$derived` or `$effect` that uses a value from `useState` follows it.
+
+### Can class components use runes?
+
+No. Write a function component.
+
+### How big is it?
+
+The runtime is small; the compiler is only used while building and adds nothing to what the browser downloads.
+
+### Is state kept during Fast Refresh?
+
+Yes for components, except that adding or removing a hook starts the component over, as in plain React.

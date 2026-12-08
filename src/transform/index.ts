@@ -17,6 +17,16 @@ const traverse = defaultFunction<typeof _traverse.default>(_traverse);
 
 type SourceMap = NonNullable<ReturnType<typeof generate>['map']>;
 
+const ASYNC_COMPONENT =
+  'an async component cannot use runes: it renders once on the server, so use plain variables, ' +
+  'or move the state into a Client Component';
+const NESTED_COMPONENT =
+  'components and hooks that use runes must be declared at the top level of the file: move it ' +
+  'out of the surrounding function';
+const DERIVED_ASSIGNED =
+  'a $derived value cannot be assigned: change the state it is computed from, or declare it ' +
+  'with $state';
+
 export interface TransformResult {
   code: string;
   map: SourceMap;
@@ -429,7 +439,7 @@ class Transform {
     const parent = reference.parentPath!;
     if (parent.isMemberExpression() && reference.key === 'object') {
       const { property: key, computed } = parent.node;
-      if (computed || !t.isIdentifier(key)) this.fail(`unknown use of ${base}`, parent.node);
+      if (computed || !t.isIdentifier(key)) this.fail(`unknown use of ${base}: write the name out, as in ${base}(…)`, parent.node);
       property = key.name;
       callee = parent;
     }
@@ -444,9 +454,14 @@ class Transform {
     }
     if (base === '$effect') {
       if (!['$effect', '$effect.pre', '$effect.root'].includes(written)) {
-        this.fail(`unknown rune ${written}`, reference.node);
+        this.fail(
+          `unknown rune ${written}: there are $effect(…), $effect.pre(…) and $effect.root(…)`,
+          reference.node,
+        );
       }
-      if (call.node.arguments.length !== 1) this.fail(`${written} needs a function`, call.node);
+      if (call.node.arguments.length !== 1) {
+        this.fail(`${written} needs a function and nothing else: \`${written}(() => …)\``, call.node);
+      }
       this.effects.push({ rune: written as Effect['rune'], call, unit: null, inputs: [] });
       return;
     }
@@ -455,11 +470,17 @@ class Transform {
       return;
     }
     if (!['$state', '$state.raw', '$derived', '$derived.by'].includes(written)) {
-      this.fail(`unknown rune ${written}`, reference.node);
+      const forms =
+        base === '$state'
+          ? '$state(…), $state.raw(…) and $state.snapshot(…)'
+          : '$derived(…) and $derived.by(…)';
+      this.fail(`unknown rune ${written}: there are ${forms}`, reference.node);
     }
     const rune = written as Rune;
     if (rune.startsWith('$derived') && call.node.arguments.length === 0) {
-      this.fail(`${rune} needs ${rune === '$derived' ? 'an expression' : 'a function'}`, call.node);
+      const needs =
+        rune === '$derived' ? 'an expression: `$derived(a + b)`' : 'a function: `$derived.by(() => …)`';
+      this.fail(`${rune} needs ${needs}`, call.node);
     }
     const field = this.findField(rune, call);
     if (field) this.fields.push(field);
@@ -510,7 +531,7 @@ class Transform {
     if (!fn) {
       const holder = statement.parentPath!;
       if (!holder.isProgram() && !holder.isExportNamedDeclaration()) {
-        this.fail(`${rune} must be at the top level of the module`, call.node);
+        this.fail(`${rune} must be at the top level of the module: move it out of the block`, call.node);
       }
       this.requireRuneFile(call.node);
     } else {
@@ -524,7 +545,8 @@ class Transform {
       } else {
         if (this.unitAround(fn)) {
           this.fail(
-            `${rune} must be at the top level of a component or hook, not in a function inside it`,
+            `${rune} must be at the top level of a component or hook, not in a function inside it: ` +
+              'declare it at the top of the component or hook and use the variable in the function',
             call.node,
           );
         }
@@ -532,8 +554,8 @@ class Transform {
         if (name && (COMPONENT_NAME.test(name) || HOOK_NAME.test(name))) {
           this.fail(
             fn.node.async
-              ? 'an async component cannot use runes'
-              : `components and hooks that use runes must be declared at the top level of the file`,
+              ? ASYNC_COMPONENT
+              : NESTED_COMPONENT,
             call.node,
           );
         }
@@ -572,9 +594,9 @@ class Transform {
       if (t.isClassAccessorProperty(node)) {
         this.fail('an accessor field cannot hold a rune: leave out `accessor`', call.node);
       }
-      if (node.static) this.fail('a static field cannot hold a rune', call.node);
+      if (node.static) this.fail('a static field cannot hold a rune: keep the state at module level instead', call.node);
       if ((node as t.ClassProperty).decorators?.length) {
-        this.fail('a field with a rune cannot have a decorator', call.node);
+        this.fail('a field with a rune cannot have a decorator: remove the decorator', call.node);
       }
       key = node.key;
       computed = !!(node as t.ClassProperty).computed;
@@ -602,14 +624,18 @@ class Transform {
       return null;
     }
     if (computed || !(t.isIdentifier(key) || t.isPrivateName(key))) {
-      this.fail('a field with a rune needs a plain name', call.node);
+      this.fail('a field with a rune needs a plain name, as in `done = $state(false)`', call.node);
     }
     const owner = at.findParent((p) => p.isClass()) as NodePath<t.Class>;
     if (isReactClass(owner.node)) {
       this.fail('class components cannot use runes: write a function component', call.node);
     }
     if (owner.getFunctionParent()) {
-      this.fail('a class with runes must be declared at the top level of the module', call.node);
+      this.fail(
+        'a class with runes must be declared at the top level of the module: move the class out of ' +
+          'the function or block',
+        call.node,
+      );
     }
     this.requireRuneFile(call.node, 'a class with runes');
     const isPrivate = t.isPrivateName(key);
@@ -625,7 +651,7 @@ class Transform {
       const node = member.node as t.ClassProperty;
       if (member.node === at.node || node.static || memberName(node) !== shown) continue;
       const property = t.isClassProperty(node) || t.isClassPrivateProperty(node);
-      if (!assigned || !property) this.fail(`${shown} is declared twice in this class`, call.node);
+      if (!assigned || !property) this.fail(`${shown} is declared twice in this class: remove one of them`, call.node);
       if (node.value) {
         this.fail(
           `${shown} already has a value: leave it out, the constructor gives it with ${rune}`,
@@ -647,7 +673,7 @@ class Transform {
       }
     }
     if (!rune.startsWith('$derived')) return;
-    if (writes.length > 0) this.fail('a $derived value cannot be assigned', writes[0]!.node);
+    if (writes.length > 0) this.fail(DERIVED_ASSIGNED, writes[0]!.node);
     this.checkDerivedField(call);
   }
 
@@ -689,7 +715,7 @@ class Transform {
           const once = t.isAssignmentExpression(node) && node.operator === '=';
           // Other writes also read, which evaluates the object a second time.
           if (!once && !isPlainReference(target.object)) {
-            this.fail(`write to #${name} through \`this\` or a variable`, target);
+            this.fail(`write to #${name} through \`this\` or a variable: keep the object in one first`, target);
           }
           writes.push({ path: parent, handle: () => t.cloneNode(target) });
         } else if (isPatternTarget(path)) {
@@ -819,7 +845,8 @@ class Transform {
     }
     if (this.unitAround(call)) {
       this.fail(
-        `${rune} must be at the top level of a component or hook, not in a function inside it`,
+        `${rune} must be at the top level of a component or hook, not in a function inside it: ` +
+          'move the effect to the top of the component or hook',
         node,
       );
     }
@@ -833,8 +860,8 @@ class Transform {
     if (name && (COMPONENT_NAME.test(name) || HOOK_NAME.test(name))) {
       this.fail(
         fn.node.async
-          ? 'an async component cannot use runes'
-          : 'components and hooks that use runes must be declared at the top level of the file',
+          ? ASYNC_COMPONENT
+          : NESTED_COMPONENT,
         node,
       );
     }
@@ -925,14 +952,19 @@ class Transform {
     const body = fn.get('body') as NodePath;
     if (statement.parentPath !== body) {
       this.fail(
-        'a rune must be at the top level of the component or hook, not in a condition, loop or block',
+        'a rune must be at the top level of the component or hook, not in a condition, loop or ' +
+          'block: move it to the top of the function',
         node,
       );
     }
     for (const before of (body.node as t.BlockStatement).body) {
       if (before === statement.node) return;
       if (returns(before)) {
-        this.fail('a rune cannot come after a return: it would not run on every render', node);
+        this.fail(
+          'a rune cannot come after a return: it would not run on every render, so move it above ' +
+            'the return',
+          node,
+        );
       }
     }
   }
@@ -953,7 +985,7 @@ class Transform {
         );
       }
       if (rune.startsWith('$derived') && reassigned) {
-        this.fail('a $derived value cannot be assigned', binding.constantViolations[0]!.node);
+        this.fail(DERIVED_ASSIGNED, binding.constantViolations[0]!.node);
       }
       if (unit || rune.startsWith('$derived') || reassigned) this.handles.add(binding);
       if (unit || !isExported(binding)) continue;
@@ -1195,7 +1227,7 @@ class Transform {
               accessor = true;
               this.checkAccessor(property as NodePath<t.ObjectMethod>);
             } else if (accessor && property.isSpreadElement()) {
-              this.fail('a spread cannot follow a getter or setter in the same object', property.node);
+              this.fail('a spread cannot follow a getter or setter in the same object: put the spread first', property.node);
             }
           }
           if (accessor) found.push(path);

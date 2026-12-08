@@ -1,0 +1,206 @@
+// Every code sample in docs/ and README.md is type-checked, and compiled as the
+// bundler plugin would. The files of one page make a small project, so that its
+// samples can import each other. After the language, a fence may say:
+//   file=cart.rune.ts   the name the sample has, for imports and for the transform
+//   error="..."         the transform refuses it with this text in the message
+//   type-error          TypeScript refuses it
+// Samples in other languages than these are for a shell or are output.
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, test } from 'vitest';
+import { sharedImports } from '../src/follow';
+import { transform } from '../src/transform';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
+const CHECKED = ['ts', 'tsx', 'js', 'jsx'];
+const OTHER = ['', 'powershell', 'sh', 'text'];
+
+interface Sample {
+  file: string;
+  code: string;
+  line: number;
+  error: string | undefined;
+  typeError: boolean;
+}
+
+interface Page {
+  name: string;
+  text: string;
+  samples: Sample[];
+}
+
+const read = (file: string) => ts.sys.readFile(file)!.replaceAll('\r\n', '\n');
+
+function parsePage(path: string): Page {
+  const name = path.slice(ROOT.length);
+  const text = read(path);
+  const samples: Sample[] = [];
+  for (const match of text.matchAll(/^```([\w-]*)[ \t]*(.*)\n([\s\S]*?)^```[ \t]*$/gm)) {
+    const [, language, info, code] = match as unknown as [string, string, string, string];
+    const line = text.slice(0, match.index).split('\n').length;
+    if (!CHECKED.includes(language)) {
+      if (!OTHER.includes(language)) throw new Error(`${name}:${line}: unchecked language ${language}`);
+      continue;
+    }
+    samples.push({
+      file: /\bfile=(\S+)/.exec(info)?.[1] ?? `sample-${line}.${language}`,
+      code,
+      line,
+      error: /\berror="([^"]+)"/.exec(info)?.[1],
+      typeError: /\btype-error\b/.test(info),
+    });
+  }
+  return { name, text, samples };
+}
+
+const pages = [`${ROOT}README.md`, ...ts.sys.readDirectory(`${ROOT}docs`, ['.md'])].map(parsePage);
+
+/** Where a page's samples are, as far as TypeScript knows. */
+const folder = (page: Page) => `${ROOT}.samples/${page.name.replace(/\W/g, '-')}/`;
+
+// What samples import that this repository does not have installed.
+const STUBS = `
+declare module 'next' {
+  export type NextConfig = { [option: string]: unknown };
+}
+declare module '@vitejs/plugin-react' {
+  const react: () => import('vite').Plugin;
+  export default react;
+  export const reactCompilerPreset: () => unknown;
+}
+declare module '@rolldown/plugin-babel' {
+  const babel: (options: unknown) => import('vite').Plugin;
+  export default babel;
+}
+declare module 'next/navigation' {
+  export function useRouter(): { refresh(): void; push(url: string): void };
+}
+`;
+
+function typeCheck(): Map<string, string[]> {
+  const files = new Map<string, string>([[`${ROOT}.samples/stubs.d.ts`, STUBS]]);
+  for (const page of pages) {
+    for (const sample of page.samples) {
+      // Without an import or export, a file would share its names with the others.
+      const module = /^(import|export)\b/m.test(sample.code) ? '' : '\nexport {};\n';
+      files.set(folder(page) + sample.file, sample.code + module);
+    }
+  }
+
+  const options: ts.CompilerOptions = {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+    jsx: ts.JsxEmit.ReactJSX,
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    allowJs: true,
+    checkJs: true,
+    allowImportingTsExtensions: true,
+    types: [],
+    baseUrl: ROOT,
+    paths: {
+      're-runes': ['src/index.ts'],
+      're-runes/next': ['src/next.ts'],
+      're-runes/vite': ['src/vite.ts'],
+    },
+  };
+  const host = ts.createCompilerHost(options);
+  const real = { ...host };
+  host.fileExists = (file) => files.has(file) || real.fileExists(file);
+  host.readFile = (file) => files.get(file) ?? real.readFile(file);
+  host.directoryExists = (path) =>
+    [...files.keys()].some((file) => file.startsWith(`${path}/`)) || ts.sys.directoryExists(path);
+  host.getSourceFile = (file, language, ...rest) => {
+    const text = files.get(file);
+    return text === undefined
+      ? real.getSourceFile(file, language, ...rest)
+      : ts.createSourceFile(file, text, language);
+  };
+
+  const program = ts.createProgram([...files.keys(), `${ROOT}src/node.d.ts`], options, host);
+  const found = new Map<string, string[]>();
+  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
+    const file = diagnostic.file?.fileName ?? '';
+    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n  ');
+    const line = diagnostic.file && diagnostic.start !== undefined
+      ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1
+      : 0;
+    found.set(file, [...(found.get(file) ?? []), `line ${line}: ${message}`]);
+  }
+  return found;
+}
+
+/** Compiles a sample with the others of its page around it. */
+async function compile(page: Page, sample: Sample): Promise<void> {
+  const files = new Map(page.samples.map((other) => [folder(page) + other.file, other.code]));
+  const shared = await sharedImports(
+    {
+      async resolve(specifier, from) {
+        if (!specifier.startsWith('.')) return null;
+        const base = from.replace(/\/$/, '') + specifier.slice(1);
+        return ['', '.ts', '.tsx', '.js'].map((end) => base + end).find((f) => files.has(f)) ?? null;
+      },
+      read: async (file) => files.get(file)!,
+      watch: () => {},
+    },
+    folder(page) + sample.file,
+    sample.code,
+  );
+  transform(sample.code, folder(page) + sample.file, { marked: shared.size > 0, shared });
+}
+
+const diagnostics = typeCheck();
+
+describe.each(pages.filter((page) => page.samples.length > 0))('$name', (page) => {
+  test('names its files once', () => {
+    const names = page.samples.map((sample) => sample.file);
+    expect(names).toEqual([...new Set(names)]);
+  });
+
+  test.each(page.samples)('line $line, $file', async (sample) => {
+    const errors = diagnostics.get(folder(page) + sample.file) ?? [];
+    if (sample.typeError) expect(errors).not.toEqual([]);
+    else expect(errors).toEqual([]);
+
+    if (sample.error) await expect(compile(page, sample)).rejects.toThrow(sample.error);
+    else await compile(page, sample);
+  });
+});
+
+test('the checker finds no problem outside the samples', () => {
+  const outside = [...diagnostics].filter(([file]) => !file.startsWith(`${ROOT}.samples/`));
+  expect(outside).toEqual([]);
+});
+
+// Links between pages are also what the website is generated from.
+describe('links', () => {
+  test.each(pages)('$name', (page) => {
+    const here = page.name.includes('/') ? page.name.replace(/\/[^/]*$/, '/') : '';
+    const prose = page.text.replace(/^```[\s\S]*?^```/gm, '');
+    const broken: string[] = [];
+    for (const [, target] of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^[a-z]+:/.test(target!)) continue;
+      const [path, anchor] = target!.split('#');
+      const url = new URL(path || page.name.slice(here.length), `file:///${here}`);
+      const file = path ? decodeURI(url.pathname.slice(1)) : page.name;
+      if (!ts.sys.fileExists(ROOT + file)) broken.push(`${target}: no such file`);
+      else if (anchor && !anchors(read(ROOT + file)).includes(anchor)) {
+        broken.push(`${target}: no such heading`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+});
+
+/** The ids that GitHub gives headings. */
+function anchors(text: string): string[] {
+  return [...text.replace(/^```[\s\S]*?^```/gm, '').matchAll(/^#{1,6} +(.+)$/gm)].map(([, title]) =>
+    title!
+      .toLowerCase()
+      .replace(/[^\w\- ]/g, '')
+      .replaceAll(' ', '-'),
+  );
+}

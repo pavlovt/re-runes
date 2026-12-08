@@ -93,6 +93,34 @@ const cases: Case[] = [
   ['two components in a statement', `${RUNES}export const A = () => { const a = $state(1); }, B = () => { const b = $state(1); };`, 'statement of its own', '() => { const a'],
 ];
 
+// The part of a message that says what to do instead.
+const advice: Case[] = [
+  ['in a condition', inComponent('if (on) { let a = $state(0); }'), 'move it to the top of the function', '$state(0)'],
+  ['after a return', inComponent('if (!on) return null;\nlet a = $state(0);'), 'move it above the return', '$state(0)'],
+  ['in a function inside', inComponent('const make = () => { let a = $state(0); };'), 'at the top of the component or hook', '$state(0)'],
+  ['in a nested component', `${RUNES}export function make() {\n  return function Row() { let a = $state(0); };\n}`, 'move it out of the surrounding function', '$state(0)', 'a.rune.tsx'],
+  ['an async component', `${RUNES}export async function Page() { let a = $state(0); }`, 'use plain variables', '$state(0)', 'a.rune.tsx'],
+  ['a block of a module', inModule('if (true) { let a = $state(0); }'), 'move it out of the block', '$state(0)', 'a.rune.ts'],
+  ['a static field', inModule('class A { static done = $state(0); }'), 'at module level', '$state(0)', 'a.rune.ts'],
+  ['a computed field name', inModule('class A { [key] = $state(0); }'), 'done = $state', '$state(0)', 'a.rune.ts'],
+  ['a decorated field', inModule('class A { @log done = $state(0); }'), 'remove the decorator', '$state(0)', 'a.rune.ts'],
+  ['a class inside a function', inModule('export function make() { class A { done = $state(false); } }'), 'move the class out', '$state(false)', 'a.rune.ts'],
+  ['a field declared twice', inModule('class A { a = $state(0); get a() { return 1; } }'), 'remove one of them', '$state(0)', 'a.rune.ts'],
+  ['assigning a $derived', inComponent('let a = $derived(1);\non(() => (a = 2));'), 'the state it is computed from', 'a = 2'],
+  ['assigning a $derived field', inModule('class A { d = $derived(1); go() { this.d = 2; } }'), 'the state it is computed from', 'this.d = 2', 'a.rune.ts'],
+  ['a spread after a getter', inComponent('const a = $state(1);\nreturn { get c() { return a; }, ...on };'), 'put the spread first', '...on'],
+  ['an unknown state rune', inComponent('const a = $state.frozen(0);'), '$state.raw(…) and $state.snapshot(…)', '$state.frozen'],
+  ['an unknown derived rune', inComponent('const a = $derived.of(0);'), '$derived(…) and $derived.by(…)', '$derived.of'],
+  ['an unknown effect rune', inComponent('$effect.later(on);'), '$effect.pre(…) and $effect.root(…)', '$effect.later'],
+  ['a computed rune name', inComponent('const a = $state[on](0);'), 'write the name out', '$state[on]'],
+  ['$derived without an expression', inComponent('const a = $derived();'), '`$derived(a + b)`', '$derived()'],
+  ['$effect without a function', inComponent('$effect();'), '`$effect(() => …)`', '$effect()'],
+];
+
+test.each(advice)('says what to do: %s', (_, code, message, _at, filename = 'a.tsx') => {
+  expect(failure(code, filename).message).toContain(message);
+});
+
 /** 1-based line and 0-based column of `text` in `code`. */
 function position(code: string, text: string) {
   const index = code.indexOf(text);

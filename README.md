@@ -2,13 +2,101 @@
 
 Svelte 5 runes (`$state`, `$derived`, `$effect`) for React and Next.js.
 
-```tsx
-import { $state } from 're-runes';
+```tsx file=counter.tsx
+import { $derived, $state } from 're-runes';
 
 export function Counter() {
   let count = $state(0);
-  return <button onClick={() => count++}>{count}</button>;
+  const double = $derived(count * 2);
+
+  return (
+    <button onClick={() => count++}>
+      {count} doubled is {double}
+    </button>
+  );
 }
 ```
 
-Status: design stage, not usable yet. See [DESIGN.md](DESIGN.md).
+Plain variables, plain mutation, no setters and no dependency arrays. A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler.
+
+**Not released yet.** Nothing is on npm, and the API can still change.
+
+## Shared state
+
+```ts file=cart.rune.ts
+import { $state } from 're-runes';
+
+export const cart = $state({ items: [] as string[] });
+```
+
+```tsx file=cart-button.tsx
+import { cart } from './cart.rune';
+
+export function CartButton() {
+  return <button onClick={() => cart.items.push('apple')}>{cart.items.length} in cart</button>;
+}
+```
+
+No provider, no hook, no selector.
+
+## Install
+
+```powershell
+npm install re-runes
+```
+
+Next.js, in `next.config.ts`:
+
+```ts file=next.config.ts
+import { withReRunes } from 're-runes/next';
+
+export default withReRunes({});
+```
+
+Vite, in `vite.config.ts`:
+
+```ts file=vite.config.ts
+import react from '@vitejs/plugin-react';
+import reRunes from 're-runes/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [reRunes(), react()],
+});
+```
+
+Also: `re-runes/rollup`, `re-runes/esbuild`, `re-runes/webpack`, `re-runes/rspack`.
+
+Needs React 19.
+
+## Documentation
+
+- [Getting started with Next.js](docs/getting-started-nextjs.md)
+- [Getting started with Vite](docs/getting-started-vite.md)
+- [What are runes?](docs/what-are-runes.md)
+- [All pages](docs/README.md)
+- [Known limits](docs/limits.md): read these before relying on it.
+
+## Development
+
+```powershell
+npm install
+```
+
+```powershell
+npm run build
+```
+
+```powershell
+npm test
+```
+
+```powershell
+npm run typecheck
+```
+
+The examples in `examples/next` and `examples/vite` have their own `npm test`, which runs them in a browser. [DESIGN.md](DESIGN.md) explains the decisions, [ROADMAP.md](ROADMAP.md) the plan.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,223 @@
+# `$effect`
+
+`$effect` runs code after the screen has updated, to keep something outside React in step: the document title, a subscription, a canvas, storage. It has no dependency array.
+
+```tsx file=title.tsx
+import { $effect, $state } from 're-runes';
+
+export function Counter() {
+  let count = $state(0);
+
+  $effect(() => {
+    document.title = `Count: ${count}`;
+  });
+
+  return <button onClick={() => count++}>{count}</button>;
+}
+```
+
+## Lifecycle and cleanup
+
+An effect in a component runs after the component mounts, and again after something it depends on changes. Return a function to clean up: it runs before the next run, and when the component unmounts.
+
+```tsx file=chat.tsx
+import { $effect, $state } from 're-runes';
+
+export function Chat({ room }: { room: string }) {
+  const messages = $state<string[]>([]);
+
+  $effect(() => {
+    const socket = new WebSocket(`wss://example.com/${room}`);
+    socket.onmessage = (event) => messages.push(String(event.data));
+    return () => socket.close();
+  });
+
+  return <p>{messages.length} messages</p>;
+}
+```
+
+Effects do not run during server rendering. In React's Strict Mode they run twice in development, as `useEffect` does, so make cleanup complete.
+
+## How dependencies are tracked
+
+An effect runs again when either of these changes:
+
+- **state it read** during its last run. Only what is actually read counts, so a branch not taken is not watched;
+- **a prop or another value that is not state** and that the effect uses: `room` above. The compiler finds these, so you do not list them.
+
+What is read after an `await`, or in a callback that runs later (such as `socket.onmessage` above), is not tracked, as in Svelte.
+
+```tsx file=conditional.tsx
+import { $effect, $state } from 're-runes';
+
+export function Logger() {
+  let enabled = $state(false);
+  let count = $state(0);
+
+  $effect(() => {
+    // While `enabled` is false, `count` is not read, so changing it does nothing here.
+    if (enabled) console.log(count);
+  });
+
+  return (
+    <div>
+      <button onClick={() => (enabled = !enabled)}>toggle</button>
+      <button onClick={() => count++}>{count}</button>
+    </div>
+  );
+}
+```
+
+`ref.current`, `window` and other changeable things that are not state never run an effect again. A function prop that is new on every render runs the effect on every render.
+
+Declare what an effect uses above it. An effect that uses a variable declared later is a compile error.
+
+### `untrack`
+
+`untrack` reads state without depending on it.
+
+```tsx file=untrack.tsx
+import { $effect, $state, untrack } from 're-runes';
+
+export function Search() {
+  let query = $state('');
+  let user = $state('ada');
+
+  // Runs when the query changes, not when the user does.
+  $effect(() => {
+    console.log(`${untrack(() => user)} searched for ${query}`);
+  });
+
+  return (
+    <div>
+      <input value={query} onChange={(event) => (query = event.target.value)} />
+      <input value={user} onChange={(event) => (user = event.target.value)} />
+    </div>
+  );
+}
+```
+
+## Writing state in an effect
+
+It works, and the component renders again. An effect that changes what it also reads runs again until the value settles; after 25 runs that set each other off, it throws.
+
+```tsx file=clamp.tsx
+import { $effect, $state } from 're-runes';
+
+export function Volume() {
+  let volume = $state(5);
+
+  $effect(() => {
+    if (volume > 10) volume = 10;
+  });
+
+  return <button onClick={() => (volume += 3)}>{volume}</button>;
+}
+```
+
+## `$effect.pre`
+
+Like `$effect`, but runs before the browser paints (it is built on `useLayoutEffect`).
+
+```tsx file=pre.tsx
+import { $effect, $state } from 're-runes';
+import { useRef } from 'react';
+
+export function Log() {
+  const lines = $state<string[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+
+  $effect.pre(() => {
+    // Scroll to the newest line before it is painted.
+    if (lines.length && box.current) box.current.scrollTop = box.current.scrollHeight;
+  });
+
+  return (
+    <div ref={box} onClick={() => lines.push('more')}>
+      {lines.join(' ')}
+    </div>
+  );
+}
+```
+
+**This differs from Svelte:** it runs after React has changed the DOM, not before, so it cannot measure what is about to be replaced.
+
+## `$effect.root`
+
+Effects need an owner that can stop them. In a component, the component is the owner. Elsewhere, `$effect.root` makes one: it runs its function at once and returns a function that stops every effect created inside.
+
+```ts file=theme.rune.ts
+import { $effect, $state } from 're-runes';
+
+export const theme = $state({ dark: false });
+
+// A module is evaluated on the server too, where there is no document.
+export const stopTheme =
+  typeof document === 'undefined'
+    ? () => {}
+    : $effect.root(() => {
+        $effect(() => {
+          document.documentElement.dataset.theme = theme.dark ? 'dark' : 'light';
+        });
+      });
+```
+
+Under `$effect.root`, effects run **immediately** after each write, not later as in Svelte: two writes in a row run them twice. A call such as `array.splice` counts as one write.
+
+`$effect.root` is for outside components. In a component body it is a compile error, because it would make a new root on every render.
+
+## Effects in factories
+
+A factory in a rune file can create effects. [`useFactory`](shared-modules.md#usefactory) starts them when the component mounts and stops them when it unmounts.
+
+```ts file=clock.rune.ts
+import { $effect, $state } from 're-runes';
+
+export function createClock(ms: number) {
+  let ticks = $state(0);
+  $effect(() => {
+    const id = setInterval(() => ticks++, ms);
+    return () => clearInterval(id);
+  });
+  return {
+    get ticks() {
+      return ticks;
+    },
+  };
+}
+```
+
+```tsx file=clock.tsx
+import { useFactory } from 're-runes';
+import { createClock } from './clock.rune';
+
+export function Clock() {
+  const clock = useFactory(() => createClock(1000));
+  return <p>{clock.ticks}</p>;
+}
+```
+
+Calling such a factory with no owner throws. Create it inside `$effect.root` if no component owns it.
+
+## `$effect.tracking`
+
+**Not supported yet.** Using it is a compile error.
+
+## When not to use an effect
+
+- **To compute a value from state.** Use [`$derived`](derived.md). An effect that copies state into other state renders twice and can get out of step.
+- **To respond to something the user did.** Put the code in the event handler.
+- **To reset state when a prop changes.** Give the component a `key`.
+
+## Rules
+
+- In a component or hook, `$effect` and `$effect.pre` are statements at the top level of the function.
+- Inside another effect or `$effect.root` they can be anywhere, and stop with their parent.
+- At module level they must be inside `$effect.root`.
+
+## Differences from Svelte
+
+- A re-run in a component costs one render of it: React runs the effect after that render.
+- `$effect.pre` runs after the DOM has changed.
+- Under `$effect.root`, effects run synchronously.
+- `$effect.tracking` is not supported yet.
