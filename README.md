@@ -1,6 +1,6 @@
 # re-runes
 
-<img src="https://raw.githubusercontent.com/pavlovt/re-runes/main/.github/banner.png?v=2" alt="re-runes: State is a variable. $state, $derived and $effect in React" width="100%">
+<img src="https://raw.githubusercontent.com/pavlovt/re-runes/main/.github/banner-text-left.png" alt="re-runes: State is a variable. $state, $derived and $effect in React" width="100%">
 
 Svelte 5 runes (`$state`, `$derived`, `$effect`) for React and Next.js.
 
