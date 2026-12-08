@@ -80,4 +80,4 @@ Differences to watch:
 
 - Fields are state only where you write `$state` or `$derived`. Other fields are not tracked.
 - Writes are not batched by an `action`. React batches renders anyway, but an effect under `$effect.root` runs after each write.
-- MobX `observer` does not work with React Compiler; re-runes is built to.
+- MobX `observer` components must be kept out of React Compiler, with `"use no memo"` (which `mobx-react-plugin` adds), or they can show stale data. re-runes components are compiled and memoized like any other.
