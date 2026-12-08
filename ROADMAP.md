@@ -292,6 +292,10 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** fixture and behaviour tests; `limits.md` no longer lists it.
 
+### Conformance with Svelte's rune samples
+
+**Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 37 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Three differences are documented: a cleanup reads a `$derived` as it is now, a snapshot from render put into new state is a copy, and a raw object that holds itself overflows the stack when rendered (a bug, listed in `docs/limits.md`).
+
 ### Not planned
 
 - **`await` in `$derived`** (Svelte 5.36): would map onto Suspense through `use()`, but overlaps the TanStack Query integration and needs its own design for transitions and server rendering. Revisit when users ask.
