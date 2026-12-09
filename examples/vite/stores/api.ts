@@ -23,6 +23,10 @@ export function fetchTodos(status: 'all' | 'open'): Promise<Todo[]> {
   return later(status === 'open' ? todos.filter((todo) => !todo.done) : todos);
 }
 
+export function fetchTodo(id: number): Promise<Todo> {
+  return later(todos.find((todo) => todo.id === id)!);
+}
+
 export function addTodo(todo: { title: string }): Promise<Todo> {
   const added = { id: todos.length + 1, title: todo.title, done: false };
   todos.push(added);
@@ -38,6 +42,7 @@ export function renameTodo(id: number, title: string): Promise<Todo> {
 // A key and its fetch, written once.
 export const todosQuery = (status: 'all' | 'open') =>
   queryOptions({ queryKey: ['todos', status], queryFn: () => fetchTodos(status) });
+export const todoQuery = (id: number) => queryOptions({ queryKey: ['todo', id], queryFn: () => fetchTodo(id) });
 
 export const queryClient = new QueryClient();
 setQueryClient(queryClient);

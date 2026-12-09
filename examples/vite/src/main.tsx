@@ -12,6 +12,7 @@ import { LineCheck } from '@/components/LineCheck';
 import { Note } from '@/components/Note';
 import { Prefs } from '@/components/Prefs';
 import { Query } from '@/components/Query';
+import { QueryHooks } from '@/components/QueryHooks';
 import { Steps } from '@/components/Steps';
 import { TodoList } from '@/components/TodoList';
 
@@ -73,12 +74,19 @@ const pages: Record<string, ReactNode> = {
       <Query />
     </>
   ),
+  '/query-hooks': (
+    <>
+      <h1>TanStack Query's hooks</h1>
+      <QueryHooks />
+    </>
+  ),
 };
 
 createRoot(document.getElementById('root')!).render(
   <>
     <nav>
       <a href="/">Home</a> <a href="/effects">Effects</a> <a href="/classes">Classes</a> <a href="/query">TanStack Query</a>{' '}
+      <a href="/query-hooks">Query hooks</a>{' '}
       <a href="/browser">Browser</a> <a href="/persisted">Persisted</a> <a href="/search">Search</a> <a href="/entry">Entry</a>
     </nav>
     <main>{pages[location.pathname]}</main>
