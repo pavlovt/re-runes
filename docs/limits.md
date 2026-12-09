@@ -13,7 +13,7 @@ In development, re-runes warns once for each state and key when a component read
 - A plain object held in a reactive `Map` or `Set` and changed inside.
 - A getter, or a `$derived` field going through a function, that reads state outside its instance.
 - An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes. Development warns when the component has runes.
-- Plain fields of an instance.
+- Plain fields of an instance. Development warns when one holds an instance with state, such as another store: use a `$state.raw` field (see [Classes](classes.md#stores-that-use-other-stores)).
 - A plain object that is mutated after it was put into state: `const m = { text: '' }; list.push(m); m.text = 'x'` changes the raw object, not the state. Change the one in the state, for example by its id (**silent**).
 
 ## Snapshots during render

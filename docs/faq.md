@@ -20,6 +20,7 @@ In development, look in the console first: re-runes warns when a component reads
 2. The state is inside a `Map`, a `Set`, a `Date`, a `$state.raw` value or an instance of a class without runes. Assign a new value instead of changing it.
 3. It calls a function that reads shared state inside `useMemo` or another hook's callback, whose deps leave it out.
 4. The shared state is declared in a file whose name does not end in `.rune.ts` (a compile error tells you, if it uses runes).
+5. A class keeps another instance, such as another store, in a plain field. Declare the field with `$state.raw` (see [Classes](classes.md#stores-that-use-other-stores)).
 
 ### "this value is a read-only snapshot"
 

@@ -184,7 +184,7 @@ export const increment = () => count++;
 
 ## Classes
 
-`$state`, `$state.raw`, `$derived` and `$derived.by` can be class fields, or be assigned by a top-level statement of the constructor. The class is declared at the top level of a rune file.
+`$state`, `$state.raw`, `$derived` and `$derived.by` can be class fields, or be assigned by a top-level statement of the constructor. The class is declared at the top level of a rune file. [Classes](classes.md) covers them in depth, and how to build an app's state from them.
 
 ```ts file=todo.rune.ts
 import { $derived, $state } from '@re-runes/react';

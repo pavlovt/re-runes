@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.6.1
+
+### Patch Changes
+
+- In development, a warning when a component reads an object that keeps an instance with state, such as another store, in a plain field. A component does not follow an instance through a plain field, so it would not update when that instance changes, and a `$derived` field that reads through one did so without any warning. The warning names the field and says to declare it with `$state.raw`, in place of the general warning about reads a component does not follow. New guide: [Classes](docs/classes.md), with how to build an app's state from classes.
+
 ## 0.6.0
 
 ### Minor Changes

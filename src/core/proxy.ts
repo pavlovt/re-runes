@@ -701,7 +701,10 @@ class FieldSignal<T> extends Signal<T> {
 
   override get(): T {
     const value = super.get();
-    if (DEV && renderCheck() && !currentObserver()) readHook?.(this.meta, this);
+    if (DEV && renderCheck() && !currentObserver()) {
+      readHook?.(this.meta, this);
+      checkHeld(this.meta.target);
+    }
     return this.deep && snapshotMode() ? frozenSnapshot(value) : value;
   }
 
@@ -744,7 +747,10 @@ export function derivedField<T>(instance: object, name: string, fn: () => T) {
   const live = computed(fn);
   const render = computed(() => withSnapshots(() => frozenView(live.get())));
   const source = {
-    get: () => (snapshotMode() ? render.get() : live.get()),
+    get: () => {
+      if (DEV && renderCheck() && !currentObserver()) checkHeld(instance);
+      return snapshotMode() ? render.get() : live.get();
+    },
     peek: () => live.peek(),
     set: <V>(next: V): V => {
       checkWrite(meta);
@@ -758,6 +764,43 @@ export function derivedField<T>(instance: object, name: string, fn: () => T) {
   };
   if (!name.startsWith('#')) meta.fields!.set(name, source);
   return source;
+}
+
+/** In development: instances found in a plain field, by the meta of each. */
+const heldPlainly = new WeakSet<Meta>();
+const checkedHolders = new WeakSet<object>();
+
+const className = (value: object): string | undefined =>
+  (Object.getPrototypeOf(value) as { constructor?: { name?: string } } | null)?.constructor?.name || undefined;
+
+/**
+ * In development, warns once for each instance with state that `holder` keeps in
+ * a plain field. A component follows an instance through rune fields only, so it
+ * would not update when that instance changes.
+ */
+export function checkHeld(holder: unknown): void {
+  if (!DEV || typeof holder !== 'object' || holder === null) return;
+  const target = unview(holder) as Record<string, unknown>;
+  if (isPlain(target) || checkedHolders.has(target)) return;
+  checkedHolders.add(target);
+  for (const key of Object.keys(target)) {
+    const meta = metaOf(target[key]);
+    if (!meta?.fields) continue;
+    heldPlainly.add(meta);
+    const owner = className(target) ?? 'an object';
+    const kind = className(meta.target) ?? 'an instance';
+    console.warn(
+      `re-runes: \`${owner}.${key}\` holds a ${kind} in a plain field, so a component that reads ` +
+        `the ${kind} through it, or a $derived field or getter that does, will not update when it ` +
+        `changes. Declare the field with $state.raw: \`${key} = $state.raw(…)\`, or ` +
+        `\`this.${key} = $state.raw(…)\` in the constructor. See docs/classes.md.`,
+    );
+  }
+}
+
+/** Whether a read of `owner` was already named by checkHeld. */
+export function isHeldPlainly(owner: object): boolean {
+  return heldPlainly.has(owner as Meta);
 }
 
 /** Whether `value` is an instance of a class with rune fields, or a view of one. */

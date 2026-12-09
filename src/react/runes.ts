@@ -29,11 +29,13 @@ import { inComponent, setWriteRenderCheck } from '../core/guard';
 import { setHydrating } from '../core/hydration';
 import {
   type ReadKey,
+  checkHeld,
   frozenSnapshot,
   Lazy,
   frozenView,
   isInstance,
   isFollowed,
+  isHeldPlainly,
   isProxy,
   keySources,
   proxyVersion,
@@ -124,7 +126,8 @@ if (DEV) {
 function warnUnfollowed({ seen, reads }: Session): void {
   for (const [owner, keys] of reads) {
     for (const key of keys) {
-      if (isFollowed(owner, key, seen)) continue;
+      // checkHeld named the cause already.
+      if (isFollowed(owner, key, seen) || isHeldPlainly(owner)) continue;
       let warned = warnedReads.get(owner);
       if (!warned) warnedReads.set(owner, (warned = new Set()));
       if (warned.has(key)) continue;
@@ -445,6 +448,7 @@ export function useModuleRune(
     }
     return useDerived(scope, derived);
   }
+  if (DEV) checkHeld(value);
   if (isPlainArray(value) && holdsState(value)) {
     const view = viewOf(value);
     const version = register(scope, view);

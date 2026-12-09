@@ -212,7 +212,7 @@ export function Counters() {
 }
 ```
 
-Fields are read directly, with no getters needed. Pass methods as `() => clicks.increment()`, not `clicks.increment`, which would lose `this`. [Classes](state.md#classes) has the rest of the rules.
+Fields are read directly, with no getters needed. Pass methods as `() => clicks.increment()`, not `clicks.increment`, which would lose `this`. [Classes](classes.md) has the rest of the rules, and how to build an app's state from several classes.
 
 ## On the server
 
