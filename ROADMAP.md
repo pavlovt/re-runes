@@ -294,6 +294,22 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** fixture and behaviour tests; `limits.md` no longer lists it.
 
+### M20 — Warn about silent gaps (spike done)
+
+`docs/limits.md` lists cases where a component does not update and nothing says so. Goal: a development warning that names the read and the fix.
+
+**Spike result (2026-12-09): go for one detector; the rest is no-go.**
+
+- **Detector (go):** while a runes component renders, record each read of a live proxy (`get` trap) and of a class `$state` field (`FieldSignal.get`). At the layout-effect commit, warn for each read that nothing in the scope's `seen` covers: the key's own signal, or the deep version of the object or of any object above it. It is a dev-only check; production is untouched.
+- **Measured:** 0 warnings in the 650 React tests (4 projects: with and without React Compiler, hand-written and transformed), in the 23 Vite example tests in dev, and in the 56 Next.js example tests in dev (webpack and Turbopack). So no false positives in those. A control (an untransformed component under a runes parent reading shared state) stays stale and is warned.
+- **Covers:** a component from a package or an untransformed file, rendered under a component with runes, that reads shared state; an instance that reaches a component through `useState`, `useRef` or a parent without runes.
+- **Blind spot (no-go):** an untransformed component with no runes component rendering around it. `rendering` is set only by `useRuneScope`, so nothing says a render is running. React's own dispatcher (`ReactSharedInternals.H`) cannot replace it: in development it is also non-null while event handlers run, and it gave false positives in 10 of the 13 Vite tests that ran. No other reliable signal was found. Those cases stay in `limits.md`.
+- **Already covered:** a factory or class that creates state while a runes component renders throws in development with a message that names `useFactory` (`instanceMeta`). A check of plain `state()` and `raw()` calls found nothing more, so it is not worth adding. It has the same blind spot.
+- **Not examined:** a plain object changed after it was put into state (it cannot be seen at run time without freezing the user's object, which is too invasive; at most a lint rule for the literal case), a render prop given live state, a `$derived` that reads a `MediaQuery` only in a handler, and the useEffect deps loop of the Limits page.
+- **For the build:** the spike attributed reads to the scope that began last. It needs one scope per render, and a test with StrictMode, Suspense and `startTransition`. The message needs wording; once per object and key. The prototype was a patch of about 190 lines to `src/core/proxy.ts` and `src/react/runes.ts`; it is not in the repo.
+
+**Done when:** the warning exists with a test for each case it covers and a test that the cases above do not warn; the Vite and Next.js examples pass with the warning on; `limits.md` says which silent cases now warn and which still do not.
+
 ### Conformance with Svelte's rune samples
 
 **Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Two differences are documented: a cleanup reads a `$derived` as it is now, and a snapshot from render put into new state is a copy. The port also found a bug, fixed the same day: a plain object that holds itself, given to `$state` and rendered, overflowed the stack. Within one state tree, an object met again below itself now resolves to the proxy above it; two separate `$state` of one object stay independent.
