@@ -284,7 +284,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
-**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **The manual check with the real Redux DevTools extension has not been made**: this session had no browser with it installed. Decisions in DESIGN.md under "Decisions from M18".
+**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **Checked with the real extension on 2026-12-09, in part.** In Chrome with Redux DevTools installed, on a new Vite app with the published 0.5.0, `devtools(cart, { name: 'cart' })` called `connect({ name: 'cart' })`, `init` with the state and `subscribe`, and each push to the cart called `send({ type: 'update items' }, state)` once, with no errors. **Not checked:** the panel itself (the list of entries, and a jump, rollback or reset made there), because the panel is browser UI that page automation cannot reach. The unit tests with the stub still cover how those messages are handled. Decisions in DESIGN.md under "Decisions from M18".
 
 ### M19 — `$inspect.trace`
 
@@ -326,4 +326,4 @@ Decided later:
 
 Still open:
 
-- **Redux DevTools check (M18):** the manual test with the real extension has not been made.
+- **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension are checked (see M18).
