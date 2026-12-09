@@ -168,7 +168,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** the generated site, previewed locally, has every page from `docs/` with no broken links and is readable on a phone-sized screen; the user has approved it and it is live. npm and GitHub links work only after M11, so until then the site says "not released yet".
 
-**Result (2026-12-08):** built and previewed, **not live**. `npm run website -- <folder of pavlovt.github.io>` writes the section; the home-page card, navigation links and cover were added there by hand and left uncommitted. Waiting for the user to approve, commit and push.
+**Result (2026-12-08):** built and previewed. `npm run website -- <folder of pavlovt.github.io>` writes the section; the home-page card, navigation links and cover were added there by hand. **Live** at <https://pavlovt.github.io/projects/re-runes/> (checked 2026-12-09: the landing page and the docs pages answer, and "not released yet" is gone).
 
 ### M11 — Release 0.1
 
@@ -181,11 +181,13 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Result (2026-12-08):** prepared, **not published**. The tarball (`dist`, README, LICENSE, `package.json`; 135 kB packed) passed the tests of both examples when installed into them. Runtime, minified and gzipped, without React: 3.8 kB for a component with one `$state`, 6.3 kB with everything (6.9 kB after the later features, and 8.4 kB with `@re-runes/react/reactivity`). The publish workflow is started by hand; what is left for the user is in [RELEASING.md](RELEASING.md).
 
+**Published:** 0.1.0 on 2026-12-08, and the repo is public. Since 0.1.1 it is published from GitHub Actions with npm trusted publishing, with provenance. `latest` on npm was 0.5.0 on 2026-12-09.
+
 ## Phase 3 — later
 
 In rough priority order:
 
-1. `$inspect` (dev-only). **Done (2026-12-08):** `$inspect(…)` and `.with(fn)`; `$inspect.trace` is not included. In a component it logs when an effect would run, so that values from props and from state are never mixed; elsewhere right after the write.
+1. `$inspect` (dev-only). **Done (2026-12-08):** `$inspect(…)` and `.with(fn)`; `$inspect.trace` came later (see M19). In a component it logs when an effect would run, so that values from props and from state are never mixed; elsewhere right after the write.
 2. Reactive `Map`, `Set`, `Date`, `URL` (Svelte's `svelte/reactivity`). **Done (2026-12-08):** `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL` and `ReactiveURLSearchParams` from `@re-runes/react/reactivity`.
 3. `$effect.tracking`. **Done (2026-12-08):** true while an effect or a derived runs, false in a component's own render.
 4. Per-request stores for Next.js (provider or React `cache()`). **Done (2026-12-08):** `createContextStore(factory)` returns a provider and a hook; React `cache()` works for Server Components. Both are tested in the Next.js example with concurrent requests.
@@ -296,6 +298,14 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Two differences are documented: a cleanup reads a `$derived` as it is now, and a snapshot from render put into new state is a copy. The port also found a bug, fixed the same day: a plain object that holds itself, given to `$state` and rendered, overflowed the stack. Within one state tree, an object met again below itself now resolves to the proxy above it; two separate `$state` of one object stay independent.
 
+### Released after M19
+
+Not milestones of their own; details in [CHANGELOG.md](CHANGELOG.md).
+
+- **0.4.1:** fix of the stack overflow for a self-holding plain object (see "Conformance").
+- **0.4.2:** README banner, no code change.
+- **0.5.0:** `batch(fn)` is exported; a component updates with what a method of an exported function reads (`useStore.getState()`); a cycle of effects is cut at the effect that writes. Property-based oracle tests of the graph came with it.
+
 ### Not planned
 
 - **`await` in `$derived`** (Svelte 5.36): would map onto Suspense through `use()`, but overlaps the TanStack Query integration and needs its own design for transitions and server rendering. Revisit when users ask.
@@ -310,6 +320,11 @@ Decided (2026-12-07):
 - **Minimum React version:** 19 only (`peerDependencies: { "react": "^19" }`).
 - **Package manager:** npm.
 
+Decided later:
+
+- **When to go public:** at M11. The repo is public and the package is published (see M11).
+
 Still open:
 
-- **When to go public:** at M11, or earlier to get feedback.
+- **Redux DevTools check (M18):** the manual test with the real extension has not been made.
+- **Vite getting-started page (M9):** not tried on a new app.
