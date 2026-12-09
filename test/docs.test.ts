@@ -84,7 +84,11 @@ declare module 'next/navigation' {
 // The other libraries on the comparison page.
 declare module 'zustand' {
   type Set<T> = (partial: Partial<T> | ((state: T) => Partial<T>)) => void;
-  export function create<T>(): (init: (set: Set<T>) => T) => <U>(selector: (state: T) => U) => U;
+  export function create<T>(): (init: (set: Set<T>, get: () => T) => T) => <U>(selector: (state: T) => U) => U;
+}
+declare module 'idb-keyval' {
+  export function get<T>(key: string): Promise<T | undefined>;
+  export function set(key: string, value: unknown): Promise<void>;
 }
 declare module 'jotai' {
   export interface Atom<T> { init: T }
@@ -94,16 +98,30 @@ declare module 'jotai' {
 declare module '@reduxjs/toolkit' {
   export type PayloadAction<P> = { type: string; payload: P };
   type Action = { type: string };
+  interface Builder<S> {
+    addCase(creator: { type: string }, reducer: (state: S, action: any) => void): Builder<S>;
+  }
   export function createSlice<S, R extends Record<string, (state: S, action: PayloadAction<any>) => void>>(options: {
     name: string;
     initialState: S;
     reducers: R;
+    extraReducers?: (builder: Builder<S>) => void;
   }): {
     reducer: (state: S | undefined, action: Action) => S;
     actions: { [K in keyof R]: R[K] extends (state: S, action: PayloadAction<infer P>) => void ? (payload: P) => PayloadAction<P> : never };
   };
+  export type Middleware = () => (next: (action: unknown) => unknown) => (action: unknown) => unknown;
+  export function createAction<P = void>(type: string): ((payload: P) => PayloadAction<P>) & {
+    match(action: unknown): action is PayloadAction<P>;
+  };
+  export function createAsyncThunk<R>(type: string, payloadCreator: () => Promise<R>): (() => Action) & {
+    pending: { type: string };
+    fulfilled: { type: string };
+    rejected: { type: string };
+  };
   export function configureStore<M extends Record<string, (state: any, action: Action) => unknown>>(options: {
     reducer: M;
+    middleware?: (getDefault: () => { concat(...middleware: Middleware[]): unknown }) => unknown;
   }): { getState(): { [K in keyof M]: ReturnType<M[K]> }; dispatch(action: Action): void };
 }
 declare module 'react-redux' {

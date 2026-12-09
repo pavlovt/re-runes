@@ -24,8 +24,13 @@ re-runes brings Svelte 5's runes to React: `$state`, `$derived` and `$effect`, w
 - [React Compiler](react-compiler.md)
 - [TanStack Query](tanstack-query.md)
 - [ESLint plugin](eslint.md)
-- [Coming from Svelte](coming-from-svelte.md)
+
+## Migrations
+
+- [Coming from Zustand](coming-from-zustand.md)
+- [Coming from Redux Toolkit](coming-from-redux-toolkit.md)
 - [Coming from Valtio or MobX](coming-from-valtio-mobx.md)
+- [Coming from Svelte](coming-from-svelte.md)
 
 ## Reference
 
