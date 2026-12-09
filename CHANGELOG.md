@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.5.0
+
+### Minor Changes
+
+- Export `batch(fn)`: effects under `$effect.root` run once after `fn` for all the writes in it, and `batch` returns what `fn` returns. A component that reads state through a method of an exported function, such as `useStore.getState()` on a store hook, now updates when that state changes. A cycle of effects is now cut at the effect that writes, so an effect that only reads the state keeps updating.
+
 ## 0.4.2
 
 ### Patch Changes

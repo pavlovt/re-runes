@@ -191,7 +191,7 @@ export const stopTheme =
       });
 ```
 
-Under `$effect.root`, effects run **immediately** after each write, not later as in Svelte: two writes in a row run them twice. A call such as `array.splice` counts as one write.
+Under `$effect.root`, effects run **immediately** after each write, not later as in Svelte: two writes in a row run them twice. A call such as `array.splice` counts as one write. To run them once for several writes, put the writes in `batch(() => { ... })`, imported from `@re-runes/react`; it returns what the function returns.
 
 `$effect.root` is for outside components. In a component body it is a compile error, because it would make a new root on every render.
 

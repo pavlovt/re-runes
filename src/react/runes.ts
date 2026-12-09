@@ -392,6 +392,10 @@ export function useModuleRune(
     const version = register(scope, view);
     return handleFor(view, version, -1, () => new ArrayHandle(value, view));
   }
+  if (typeof value === 'function') {
+    const holder = useFunctionHolder(scope, value);
+    if (holder) return holder;
+  }
   if (readsState(value) || hasMethods(value)) {
     const standIn = useStandIn(scope, value);
     if (standIn) return standIn;
@@ -612,6 +616,34 @@ function useStandIn(scope: RuneScope, live: Fields): DerivedRune<Fields> | null 
   if (!getters) return null;
   const version = register(scope, getters);
   return handleFor(getters, version, -1, () => new Handle<Fields>(null, standIn(live, getters, null)));
+}
+
+/**
+ * A function with methods as properties, such as a store hook with `getState`: the
+ * methods record what they read when called in render, as those of an object do.
+ * Null if it has none.
+ */
+function useFunctionHolder(scope: RuneScope, fn: Function): DerivedRune<unknown> | null {
+  const store = scope.store;
+  const holder = fn as unknown as Fields;
+  const keys = Object.keys(holder).filter((key) => isMethod(key, holder[key]));
+  if (!store || keys.length === 0) return null;
+  const made = keys.map((key) => tracked(scope, holder[key] as object).wrapped);
+  const known = store.shown.get(fn);
+  if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
+    return known.handle as Handle<unknown>;
+  }
+  const handle = new Handle<unknown>(
+    null,
+    new Proxy(fn, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver);
+        return typeof key === 'string' && keys.includes(key) ? (store.calls.get(value)?.wrapped ?? value) : value;
+      },
+    }),
+  );
+  store.shown.set(fn, { handle, made });
+  return handle;
 }
 
 /** Runs `fn` as ordinary code although a component is rendering. */

@@ -2,7 +2,8 @@
 // exist to explain what went wrong when a file was not transformed.
 import { snapshot } from './core/proxy';
 
-export { getAbortSignal, untrack } from './core/graph';
+/** Holds back effects until `fn` returns, so that many writes run them once. */
+export { batch, getAbortSignal, untrack } from './core/graph';
 
 function uncompiled(name: string): never {
   throw new Error(

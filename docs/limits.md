@@ -12,6 +12,7 @@ What re-runes does not do, or does differently from what you might expect. Items
 - A getter, or a `$derived` field going through a function, that reads state outside its instance.
 - An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes.
 - Plain fields of an instance.
+- A plain object that is mutated after it was put into state: `const m = { text: '' }; list.push(m); m.text = 'x'` changes the raw object, not the state. Change the one in the state, for example by its id (**silent**).
 
 ## Snapshots during render
 
@@ -36,6 +37,8 @@ What re-runes does not do, or does differently from what you might expect. Items
 - Only what is read before the first `await` is tracked.
 - `ref.current`, `window` and other changeable values that are not state never re-run an effect.
 - The loop limit does not see a loop that goes through a parent's state and comes back as a prop.
+- A `useEffect` whose deps hold a value from render, and which writes to the state that value came from, runs again after every write, because each write gives the value a new identity. In production this ends in React's "Maximum update depth exceeded" (error #185). Use an id or another primitive in the deps.
+- Under `$effect.root`, an effect runs once for each write, so many writes in a row run it that many times. Put them in `batch(() => { ... })` or make them in one assignment.
 
 ## Classes and factories
 
