@@ -157,7 +157,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** every item in the list above has its page or section; a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
 
-**Result (2026-12-08):** done. The pages are in `docs/`; `test/docs.test.ts` type-checks and compiles every sample and checks the links. A new `create-next-app` app worked by following the getting-started page, with the packed package, in `next dev` and `next start`. The Vite page was not tried on a new app.
+**Result (2026-12-08):** done. The pages are in `docs/`; `test/docs.test.ts` type-checks and compiles every sample and checks the links. A new `create-next-app` app worked by following the getting-started page, with the packed package, in `next dev` and `next start`. The Vite page was tried on 2026-12-09 on a new `create-vite` react-ts app (Vite 8.4, TypeScript 7, the published 0.5.0): `tsc -b` and `vite build` pass, and in `vite dev` the counter, the derived value and the shared cart update on click, with no console errors.
 
 ### M10 — Website
 
@@ -327,4 +327,3 @@ Decided later:
 Still open:
 
 - **Redux DevTools check (M18):** the manual test with the real extension has not been made.
-- **Vite getting-started page (M9):** not tried on a new app.
