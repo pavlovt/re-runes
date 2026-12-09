@@ -4,13 +4,15 @@ What re-runes does not do, or does differently from what you might expect. Items
 
 ## Components that do not update (silent)
 
+In development, re-runes warns once for each state and key when a component reads shared state that it does not follow, so it will not update when it changes. It sees this only while a component with runes is rendering: a component from a package, or from a file with no runes, that renders under one and reads shared state; and an instance that reaches a component through props, `useState` or `useRef`. A component with no runes component around it, and the cases below that do not say that development warns, give no warning. There is no check in production.
+
 - A call inside a function given to a hook, such as `useMemo(() => getTotal(), [])`: the hook's deps decide, as in React.
-- State reached only through a `.tsx` or `.jsx` file, a package, `import()` or `require()`.
+- State reached only through a `.tsx` or `.jsx` file, a package, `import()` or `require()`. Development warns when a component with runes renders around the one that reads it.
 - A `$state.raw` value or an instance of a class without runes, changed inside.
 - A built-in `Map` or `Set` changed inside (development warns once; use the [reactive ones](reactivity.md)).
 - A plain object held in a reactive `Map` or `Set` and changed inside.
 - A getter, or a `$derived` field going through a function, that reads state outside its instance.
-- An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes.
+- An instance of a class that reaches a component through `useState`, `useRef`, `useMemo` or a parent without runes. Development warns when the component has runes.
 - Plain fields of an instance.
 - A plain object that is mutated after it was put into state: `const m = { text: '' }; list.push(m); m.text = 'x'` changes the raw object, not the state. Change the one in the state, for example by its id (**silent**).
 

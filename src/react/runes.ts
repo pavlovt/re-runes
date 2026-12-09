@@ -28,14 +28,18 @@ import {
 import { inComponent, setWriteRenderCheck } from '../core/guard';
 import { setHydrating } from '../core/hydration';
 import {
+  type ReadKey,
   frozenSnapshot,
   Lazy,
   frozenView,
   isInstance,
+  isFollowed,
   isProxy,
   keySources,
   proxyVersion,
   raw,
+  readName,
+  setReadHook,
   setRenderCheck,
   snapshotMode,
   state,
@@ -67,6 +71,7 @@ let rendering = false;
 let microtaskQueued = false;
 
 function beginRender(): void {
+  if (DEV && !session) session = { seen: [], reads: new Map(), checked: false };
   rendering = true;
   // Until useSyncExternalStore asks for the server snapshot.
   setHydrating(false);
@@ -75,12 +80,14 @@ function beginRender(): void {
   queueMicrotask(() => {
     microtaskQueued = false;
     rendering = false;
+    session = null;
     setHydrating(false);
   });
 }
 
 function endRender(): void {
   rendering = false;
+  session = null;
   setHydrating(false);
 }
 
@@ -90,6 +97,49 @@ setWriteRenderCheck(() => rendering);
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
+
+/**
+ * In development: what the components that rendered together read of shared
+ * state, and what they follow, so that a read nobody follows can be named. One
+ * for the renders from the first rune scope until the commit; a custom hook
+ * with runes is a scope of its own, so the reads are matched against all of them.
+ */
+interface Session {
+  seen: Map<Source<unknown>, number>[];
+  reads: Map<object, Set<ReadKey>>;
+  checked: boolean;
+}
+let session: Session | null = null;
+const warnedReads = new WeakMap<object, Set<ReadKey>>();
+
+if (DEV) {
+  setReadHook((owner, key) => {
+    if (!session) return;
+    let keys = session.reads.get(owner);
+    if (!keys) session.reads.set(owner, (keys = new Set()));
+    keys.add(key);
+  });
+}
+
+function warnUnfollowed({ seen, reads }: Session): void {
+  for (const [owner, keys] of reads) {
+    for (const key of keys) {
+      if (isFollowed(owner, key, seen)) continue;
+      let warned = warnedReads.get(owner);
+      if (!warned) warnedReads.set(owner, (warned = new Set()));
+      if (warned.has(key)) continue;
+      warned.add(key);
+      console.warn(
+        `re-runes: a component read \`${readName(owner, key)}\` of shared state while rendering, ` +
+          'but it does not follow that state, so it will not update when it changes. The plugin only ' +
+          'sees state that a component imports from a *.rune file or creates itself, so this happens ' +
+          'in a component it did not rewrite (one from a package, or a file with no runes), and for ' +
+          'an instance that came in through props, useState or useRef. Read the state in a component ' +
+          'with runes that imports it, or create the instance with useFactory. See docs/limits.md.',
+      );
+    }
+  }
+}
 
 /**
  * Wraps a component or custom hook that uses runes, so that rendering ends when
@@ -215,9 +265,17 @@ export function useRuneScope(): RuneScope {
   const [store] = useState(() => new ScopeStore());
   useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
   const scope: RuneScope = { seen: new Map(), store };
+  const own = session;
+  own?.seen.push(scope.seen);
   store.pending = scope.seen;
   useInsertionEffect(endRender);
-  useLayoutEffect(() => store.commit(scope.seen));
+  useLayoutEffect(() => {
+    store.commit(scope.seen);
+    if (own && !own.checked) {
+      own.checked = true;
+      warnUnfollowed(own);
+    }
+  });
   return scope;
 }
 

@@ -294,7 +294,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** fixture and behaviour tests; `limits.md` no longer lists it.
 
-### M20 — Warn about silent gaps (spike done)
+### M20 — Warn about silent gaps
 
 `docs/limits.md` lists cases where a component does not update and nothing says so. Goal: a development warning that names the read and the fix.
 
@@ -309,6 +309,8 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 - **For the build:** the spike attributed reads to the scope that began last. It needs one scope per render, and a test with StrictMode, Suspense and `startTransition`. The message needs wording; once per object and key. The prototype was a patch of about 190 lines to `src/core/proxy.ts` and `src/react/runes.ts`; it is not in the repo.
 
 **Done when:** the warning exists with a test for each case it covers and a test that the cases above do not warn; the Vite and Next.js examples pass with the warning on; `limits.md` says which silent cases now warn and which still do not.
+
+**Result (2026-12-09):** done, released as 0.6.0. The reads are recorded in `src/core/proxy.ts` (the `get` trap and `FieldSignal.get`, development only) and checked in `src/react/runes.ts` at the layout-effect commit. One session holds everything read from the first rune scope until the commit, and a read counts as followed if any scope of the session follows it, because a custom hook with runes is a scope of its own; this can miss a warning (a plain child that reads what its runes parent follows) but not give a false one. 9 tests in `test/react/runes/silent-gaps.test.tsx`, with and without React Compiler; the Vite example (23 tests) and the Next.js example in dev with webpack and Turbopack (56 tests) ran with the warning captured and gave none. The warning is once for each state and key for the life of the page.
 
 ### Conformance with Svelte's rune samples
 

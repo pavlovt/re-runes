@@ -14,7 +14,7 @@ Yes. Runes are typed as identity functions, so `let count = $state(0)` is a `num
 
 ### My component does not update
 
-The usual causes, most likely first:
+In development, look in the console first: re-runes warns when a component reads shared state that it does not follow (see [Known limits](limits.md)). Otherwise, the usual causes, most likely first:
 
 1. It reaches state through a `.tsx` file, a package, `import()` or `require()`. Import from the `.rune` file, or add `import '@re-runes/react';` to the component.
 2. The state is inside a `Map`, a `Set`, a `Date`, a `$state.raw` value or an instance of a class without runes. Assign a new value instead of changing it.

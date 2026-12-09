@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.6.0
+
+### Minor Changes
+
+- In development, a warning when a component reads shared state that it does not follow, so that it will not update when the state changes: a component from a package or a file with no runes that renders under one with runes, or a class instance that came in through props, `useState` or `useRef`. It names the key and is shown once for each state and key. It does nothing in production, and sees nothing when no component with runes is rendering.
+
 ## 0.5.0
 
 ### Minor Changes

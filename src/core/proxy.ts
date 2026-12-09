@@ -57,6 +57,45 @@ export function setRenderCheck(check: () => boolean): void {
   renderCheck = check;
 }
 
+/** What a read of state names: a key of an object, or the signal of a class field. */
+export type ReadKey = PropertyKey | Signal<unknown>;
+
+// In development, told of each read of live state while a component renders, so
+// that it can warn about one that the component does not follow.
+let readHook: ((owner: object, key: ReadKey) => void) | null = null;
+
+export function setReadHook(hook: typeof readHook): void {
+  readHook = hook;
+}
+
+/**
+ * Whether a read of `key` of `owner` (as given to the read hook) is followed by
+ * something in one of `seen`: the key's own signal, or the deep version of the
+ * object or of any object above it.
+ */
+export function isFollowed(owner: object, key: ReadKey, seen: readonly Map<unknown, number>[]): boolean {
+  const meta = owner as Meta;
+  const own = typeof key === 'object' ? key : meta.props.get(key);
+  const visited = new Set<Meta>();
+  const above = (m: Meta, held: Map<unknown, number>): boolean => {
+    if (visited.has(m)) return false;
+    visited.add(m);
+    if (held.has(m.version)) return true;
+    for (const parent of m.parents.keys()) if (above(parent, held)) return true;
+    return false;
+  };
+  return seen.some((held) => {
+    visited.clear();
+    return (own !== undefined && held.has(own)) || above(meta, held);
+  });
+}
+
+/** What a read names, for a message. */
+export function readName(owner: object, key: ReadKey): string {
+  if (typeof key === 'object') return describeSource(key)?.[0] ?? 'a field';
+  return String(key);
+}
+
 /** Whether reads should return frozen snapshots instead of live state. */
 export function snapshotMode(): boolean {
   // A derived or an effect reads live state even if it first runs during a
@@ -277,7 +316,9 @@ function handlers(meta: Meta): ProxyHandler<object> {
       trackKey(meta, key);
       if (!('value' in descriptor)) return Reflect.get(target, key, receiver);
       const value = child(meta, key);
-      return snapshotMode() ? frozenSnapshot(value) : value;
+      if (!snapshotMode()) return value;
+      if (DEV) readHook?.(meta, key);
+      return frozenSnapshot(value);
     },
 
     has(target, key) {
@@ -660,6 +701,7 @@ class FieldSignal<T> extends Signal<T> {
 
   override get(): T {
     const value = super.get();
+    if (DEV && renderCheck() && !currentObserver()) readHook?.(this.meta, this);
     return this.deep && snapshotMode() ? frozenSnapshot(value) : value;
   }
 
