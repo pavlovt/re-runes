@@ -15,6 +15,8 @@ let activeObserver: Observer | null = null;
 let batchDepth = 0;
 let flushing = false;
 let epoch = 0; // bumped on every signal write
+/** The effect that is running, even where `untrack` hides it from `activeObserver`. */
+let runningEffect: EffectNode | null = null;
 // How often one effect may run in a single flush before we call it a cycle.
 const CYCLE_LIMIT = 100;
 const queue: Job[] = [];
@@ -105,6 +107,7 @@ export class Signal<T> extends Source<T> {
       this.value = next;
       this.version++;
       epoch++;
+      if (runningEffect) runningEffect.wrote = true;
       batch(() => {
         for (const sub of this.subs) sub.notify();
       });
@@ -195,6 +198,7 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
     this.failure = null;
     this.version++;
     epoch++;
+    if (runningEffect) runningEffect.wrote = true;
     batch(() => {
       for (const sub of this.subs) sub.notify();
     });
@@ -273,6 +277,8 @@ class EffectNode implements Observer, Subscriber, Job {
   deps = new Map<Source<unknown>, number>();
   private cleanup: Cleanup | null = null;
   queued = false;
+  /** Whether its latest run changed a signal: only such an effect can be what keeps a cycle going. */
+  wrote = false;
   private disposed = false;
   private ran = false;
   private running = false;
@@ -298,30 +304,38 @@ class EffectNode implements Observer, Subscriber, Job {
     this.ran = true;
 
     batch(() => {
-      abort(this);
-      this.runCleanup();
-      if (this.disposed) return;
-
-      const before = this.deps;
-      const previousObserver = activeObserver;
-      this.deps = new Map();
-      activeObserver = this;
-      this.running = true;
+      // A write by the cleanup counts too, as does one made where `untrack` hides us.
+      const outer = runningEffect;
+      runningEffect = this;
+      this.wrote = false;
       try {
-        const result = this.fn();
-        this.cleanup = typeof result === 'function' ? result : null;
-      } finally {
-        this.running = false;
-        activeObserver = previousObserver;
-        if (this.disposed) {
-          for (const dep of before.keys()) dep.unsubscribe(this);
-          this.deps.clear();
-          this.runCleanup();
-        } else {
-          resubscribe(this, before, this.deps);
-          // The effect may have written something it had just read.
-          if (depsChanged(this)) this.notify();
+        abort(this);
+        this.runCleanup();
+        if (this.disposed) return;
+
+        const before = this.deps;
+        const previousObserver = activeObserver;
+        this.deps = new Map();
+        activeObserver = this;
+        this.running = true;
+        try {
+          const result = this.fn();
+          this.cleanup = typeof result === 'function' ? result : null;
+        } finally {
+          this.running = false;
+          activeObserver = previousObserver;
+          if (this.disposed) {
+            for (const dep of before.keys()) dep.unsubscribe(this);
+            this.deps.clear();
+            this.runCleanup();
+          } else {
+            resubscribe(this, before, this.deps);
+            // The effect may have written something it had just read.
+            if (depsChanged(this)) this.notify();
+          }
         }
+      } finally {
+        runningEffect = outer;
       }
     });
   };
@@ -362,8 +376,10 @@ function flush(): void {
       const count = (runs.get(node) ?? 0) + 1;
       runs.set(node, count);
       try {
-        // Only effects can form a cycle; other jobs just hear about changes.
-        if (count > CYCLE_LIMIT && node instanceof EffectNode) {
+        // Only an effect that changes state can keep a cycle going; one that only reads runs
+        // as often as the writer does, and must still hear of the last change. Other jobs
+        // just hear about changes.
+        if (count > CYCLE_LIMIT && node instanceof EffectNode && node.wrote) {
           node.queued = false;
           node.dispose();
           throw new Error(

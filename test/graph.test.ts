@@ -239,6 +239,16 @@ test('an enqueued job runs once, after the outermost batch', () => {
   expect(seen).toEqual([4]);
 });
 
+test('a cycle cuts the effect that writes, not the ones that only read', () => {
+  const q = signal(0);
+  const seen: number[] = [];
+  effect(() => void seen.push(q.get()));
+  expect(() => effect(() => void q.set(q.get() + 1))).toThrow('effect cycle detected');
+  expect(seen.at(-1)).toBe(q.peek());
+  q.set(500);
+  expect(seen.at(-1)).toBe(500);
+});
+
 test('the cycle limit is for effects: other jobs keep running', () => {
   // A long but finite chain of effects, each of which changes what a job watches.
   const steps = Array.from({ length: 301 }, () => signal(false));
