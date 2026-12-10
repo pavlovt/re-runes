@@ -84,7 +84,24 @@ function header(depth) {
   return html.replace(current, `${current} aria-current="page"`);
 }
 
-function document_(depth, title, description, body) {
+const ORIGIN = 'https://pavlovt.github.io/';
+
+/** The first paragraph of a page, as plain text of about 160 characters, for its description. */
+function summary(markdown, title, name) {
+  if (name === 'README') return "re-runes documentation: Svelte 5 runes for React and Next.js, with guides for $state, $derived, $effect, Server Components and React Compiler.";
+  if (name === 'faq') return 're-runes FAQ: supported React versions, Babel and TypeScript setup, and answers to common questions about Svelte 5 runes in React.';
+  const paragraph = markdown
+    .replace(/```[\s\S]*?```/g, '')
+    .split(/\n\n+/)
+    .map((block) => block.trim())
+    .find((block) => block && !/^(#|[-*>|]|\d+\.|<)/.test(block));
+  if (!paragraph) return `re-runes documentation: ${title}.`;
+  const text = plain(paragraph.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]/g, '')).replace(/\s+/g, ' ');
+  const sentence = text.length <= 160 ? text : `${text.slice(0, 157).replace(/\s+\S*$/, '')}…`;
+  return `re-runes ${title}: ${sentence}`;
+}
+
+function document_(depth, title, description, body, path) {
   const up = '../'.repeat(depth);
   const style = /href="(style\.css[^"]*)"/.exec(home)?.[1] ?? 'style.css';
   return `<!doctype html>
@@ -96,6 +113,14 @@ function document_(depth, title, description, body) {
 <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark'; } catch {}</script>
 <title>${escape(title)} · pavlovt</title>
 <meta name="description" content="${escape(description)}">
+<link rel="canonical" href="${ORIGIN}${path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="pavlovt">
+<meta property="og:title" content="${escape(title)} · pavlovt">
+<meta property="og:description" content="${escape(description)}">
+<meta property="og:url" content="${ORIGIN}${path}">
+<meta property="og:image" content="${ORIGIN}covers/${COVER}">
+<meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="${up}${style}">
 <link rel="stylesheet" href="${up}projects/re-runes/docs.css">
 <script src="${up}theme.js" defer></script>
@@ -150,7 +175,7 @@ function docsPage(name) {
   return document_(
     depth,
     name === 'README' ? 're-runes documentation' : `${title} · re-runes`,
-    `re-runes documentation: ${title}.`,
+    summary(markdown, title, name),
     `<div class="wrap docs">
 <details class="docs-menu">
 <summary>Documentation pages</summary>
@@ -163,6 +188,7 @@ ${sidebar(name)}
 ${render(markdown, name)}${turns}
 </main>
 </div>`,
+    name === 'README' ? 'projects/re-runes/docs/' : `projects/re-runes/docs/${name}/`,
   );
 }
 
@@ -177,7 +203,7 @@ function landing() {
   };
   return document_(
     2,
-    're-runes',
+    're-runes: Svelte 5 runes for React and Next.js',
     "re-runes brings Svelte 5's runes to React and Next.js: $state, $derived and $effect, with plain reads and plain mutation.",
     `<main class="wrap">
   <div class="hero">
@@ -215,6 +241,7 @@ ${highlight('npm install re-runes\n', 'powershell')}
   </ul>
   <p>Read the <a href="docs/limits/">known limits</a> before relying on it.</p>
 </main>`,
+    'projects/re-runes/',
   );
 }
 

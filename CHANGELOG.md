@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.6.2
+
+### Patch Changes
+
+- The website generator gives each page a canonical link, Open Graph tags and a description taken from the page, so search engines and link previews show more than the title.
+
 ## 0.6.1
 
 ### Patch Changes
