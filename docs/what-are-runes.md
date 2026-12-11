@@ -86,4 +86,4 @@ export function Todos() {
 | `$inspect(…)` | logs values when they change, in development | [`$inspect`](inspect.md) |
 | `$props`, `$bindable`, `$host` | not provided: React has its own | [what to write instead](props-bindable-host.md) |
 
-Besides runes, `@re-runes/react` exports [`useFactory`](shared-modules.md#usefactory), [`createContextStore`](server-components.md#a-store-per-request) and [`untrack`](effect.md#untrack).
+Besides runes, `@re-runes/react` exports [`useFactory`](use-factory.md), [`createContextStore`](server-components.md#a-store-per-request) and [`untrack`](effect.md#untrack).

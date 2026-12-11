@@ -153,7 +153,7 @@ export const sidebar = createToggle(true);
 
 ### `useFactory`
 
-A component that wants its own instance uses `useFactory`. It calls the factory once per component and keeps the result.
+A component that wants its own instance uses `useFactory`. It calls the factory once per component and keeps the result. [The `useFactory` page](use-factory.md) says when to use it and when not to.
 
 ```tsx file=panel.tsx
 import { useFactory } from '@re-runes/react';

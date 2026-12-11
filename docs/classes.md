@@ -50,6 +50,7 @@ export function Counters() {
 }
 ```
 
+- [`useFactory`](use-factory.md) makes one instance for each component that calls it, and ends its effects with the component. `likes` above is made once, for everyone.
 - A class with runes is declared at the top level of a rune file (a file whose name ends in `.rune.ts`, `.rune.tsx` and so on, see [Shared modules](shared-modules.md)).
 - `$state`, `$state.raw`, `$derived` and `$derived.by` can be field initializers, or be assigned by a top-level statement of the constructor, as `step` is. The constructor form is for a value that comes from an argument.
 - A component reads fields directly. It renders again when a field it read changes, and only then.

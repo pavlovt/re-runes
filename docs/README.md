@@ -20,6 +20,7 @@ re-runes brings Svelte 5's runes to React: `$state`, `$derived` and `$effect`, w
 ## Guides
 
 - [Shared modules](shared-modules.md)
+- [`useFactory`](use-factory.md)
 - [Classes and app-wide stores](classes.md)
 - [Server Components](server-components.md)
 - [React Compiler](react-compiler.md)
