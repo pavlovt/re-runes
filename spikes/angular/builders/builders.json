@@ -1,0 +1,14 @@
+{
+  "builders": {
+    "application": {
+      "implementation": "./application.cjs",
+      "schema": "./application.schema.json",
+      "description": "The application builder, with runes."
+    },
+    "dev-server": {
+      "implementation": "./dev-server.cjs",
+      "schema": "./dev-server.schema.json",
+      "description": "The dev server, with runes."
+    }
+  }
+}

@@ -428,6 +428,18 @@ A spike, in `spikes/vue`; `@re-runes/vue` follows it (M23). Verified with Vue 3.
 - **`@vue/reactivity` is a peer dependency** (for `pauseTracking`), next to `vue`.
 - **`vue-tsc`** treats a `let` with a literal as a constant of that literal in templates, as it does without runes: `$state<boolean>(true)`.
 
+### Decisions from M24 (Angular)
+
+A spike, in `spikes/angular`; `@re-runes/angular` follows it (M25). Verified with Angular 22.3.1.
+
+- **The way in is a wrapper builder, not a plugin.** Angular's application builder runs user esbuild plugins after its own compiler plugin, which reads `.ts` through TypeScript's program. The wrapper (around `buildApplication` and `executeDevServerBuilder`) patches `ts.sys.readFile` of the app's `typescript` and sets `NG_BUILD_PARALLEL_TS=0`, so that the compilation runs in the patched thread. Watch, HMR, SSR bundles and prerendering all read through it.
+- **Mistakes are reported by the wrapper.** An error thrown inside `readFile` makes TypeScript treat the file as missing, so a `RuneError` is kept, the file is read as written, and the build fails with the message.
+- **One transform for Vue and Angular.** Both want a handle with `.value`, class fields as private handles with accessors, and the same errors. What differs is names and the runtime. The handle is Vue's `ref` and Angular's `signal`.
+- **A declared field type goes to the accessors** (and to the helper as a type argument), because Angular type-checks the transformed text.
+- **Native signals for primitives, core's proxy for objects.** `proxyVersion` of the proxy, read by one `graphEffect` per root, bumps an Angular signal that every read through the wrapper reads. Coarse, and enough: a change re-runs the template functions that read the tree.
+- **Effects.** `$effect` is `afterRenderEffect` (not on the server), `$effect.pre` is `effect`, `$effect.root` is `createWatch` (`@angular/core/primitives/signals`, semi-public) so that module-level roots need no injector.
+- **The request guard is possible**, with `AsyncLocalStorage.enterWith` in an environment initializer for the request and core's `created` and `checkWrite` in the handle. A `providedIn: 'root'` service with rune fields is the store per request.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
