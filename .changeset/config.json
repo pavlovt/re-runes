@@ -2,5 +2,6 @@
   "changelog": "@changesets/cli/changelog",
   "commit": false,
   "access": "public",
+  "fixed": [["@re-runes/*"]],
   "baseBranch": "main"
 }

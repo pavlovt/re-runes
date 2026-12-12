@@ -24,7 +24,7 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or later; Node 22 comes with npm 10.
       - run: npm install -g npm@latest
       - name: Refuse to publish before a version is set
-        run: node -e "if (require('./package.json').version === '0.0.0') { console.error('Run npx changeset version first.'); process.exit(1); }"
+        run: node -e "if (require('./packages/react/package.json').version === '0.0.0') { console.error('Run npx changeset version first.'); process.exit(1); }"
       - run: npm ci
       - run: npm run build
       - run: npm test

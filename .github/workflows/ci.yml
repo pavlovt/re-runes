@@ -43,6 +43,7 @@ jobs:
       - run: npm install --no-save --legacy-peer-deps @tanstack/react-query@${{ matrix.version }}
       - run: npm run typecheck
       - run: npx vitest run test/query.test.ts test/react/runes/query.test.tsx
+        working-directory: packages/react
 
   # The Next.js example in the browser: dev and production, webpack and Turbopack.
   next:
