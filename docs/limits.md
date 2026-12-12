@@ -1,6 +1,6 @@
 # Known limits
 
-What re-runes does not do, or does differently from what you might expect. Items marked **silent** give no error.
+What `@re-runes/react` does not do, or does differently from what you might expect. Items marked **silent** give no error. For the other packages see [Vue limits](vue-limits.md) and [Angular limits](angular-limits.md).
 
 ## Components that do not update (silent)
 

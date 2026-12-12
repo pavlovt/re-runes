@@ -7,13 +7,13 @@
 // page. It fails if a link in what it wrote leads nowhere. It publishes nothing.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { createHighlighter } from 'shiki';
 
 const GITHUB = 'https://github.com/pavlovt/re-runes';
-const NPM = 'https://www.npmjs.com/package/@re-runes/react';
+const NPM = 'https://www.npmjs.com/package/@re-runes/';
 const COVER = 're-runes.png?v=1';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -27,7 +27,7 @@ const plain = (markdown) => markdown.replaceAll('`', '');
 
 const highlighter = await createHighlighter({
   themes: ['github-light', 'github-dark'],
-  langs: ['ts', 'tsx', 'js', 'jsx', 'powershell'],
+  langs: ['ts', 'tsx', 'js', 'jsx', 'vue', 'powershell'],
 });
 
 function highlight(code, info) {
@@ -88,8 +88,8 @@ const ORIGIN = 'https://pavlovt.github.io/';
 
 /** The first paragraph of a page, as plain text of about 160 characters, for its description. */
 function summary(markdown, title, name) {
-  if (name === 'README') return "re-runes documentation: Svelte 5 runes for React and Next.js, with guides for $state, $derived, $effect, Server Components and React Compiler.";
-  if (name === 'faq') return 're-runes FAQ: supported React versions, Babel and TypeScript setup, and answers to common questions about Svelte 5 runes in React.';
+  if (name === 'README') return 're-runes documentation: Svelte 5 runes for React, Vue and Angular, with guides for $state, $derived, $effect, server rendering and the build tools.';
+  if (name === 'faq') return 're-runes FAQ: supported versions of React, Vue and Angular, TypeScript setup, and answers to common questions about Svelte 5 runes.';
   const paragraph = markdown
     .replace(/```[\s\S]*?```/g, '')
     .split(/\n\n+/)
@@ -203,43 +203,50 @@ function landing() {
   };
   return document_(
     2,
-    're-runes: Svelte 5 runes for React and Next.js',
-    "re-runes brings Svelte 5's runes to React and Next.js: $state, $derived and $effect, with plain reads and plain mutation.",
+    're-runes: Svelte 5 runes for React, Vue and Angular',
+    "re-runes brings Svelte 5's runes to React, Vue and Angular: $state, $derived and $effect, with plain reads and plain mutation.",
     `<main class="wrap">
   <div class="hero">
     <div>
     <h1>re-runes</h1>
-    <p class="lead"><strong>Svelte 5 runes for React.</strong> <code>$state</code>, <code>$derived</code> and <code>$effect</code> in React and Next.js: plain variables, plain mutation, no setters and no dependency arrays. MIT licensed.</p>
+    <p class="lead"><strong>Svelte 5 runes for React, Vue and Angular.</strong> <code>$state</code>, <code>$derived</code> and <code>$effect</code>: plain variables, plain mutation, no setters, no <code>.value</code> and no dependency arrays. MIT licensed.</p>
     <div class="actions">
       <a class="button" href="docs/">Documentation</a>
-      <a class="button secondary" href="docs/getting-started-nextjs/">Get started</a>
-      <a class="button secondary" href="${NPM}">Package on npm</a>
+      <a class="button secondary" href="docs/frameworks/">React, Vue and Angular</a>
       <a class="button secondary" href="${GITHUB}">Source on GitHub</a>
     </div>
     </div>
     <img class="hero-cover" src="../../covers/${COVER}" width="300" height="450" alt="">
   </div>
 
-  <h2>State is a variable</h2>
-  <p>A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler.</p>
-${sample('counter.tsx')}
-  <h2>Shared without a provider</h2>
-  <p>State in a <code>.rune.ts</code> file is shared by every component that imports it.</p>
-${sample('cart.rune.ts')}${sample('cart-button.tsx')}
-  <h2>Install</h2>
-${highlight('npm install re-runes\n', 'powershell')}
-  <p>Then add it to your <a href="docs/getting-started-nextjs/">Next.js config</a> or your <a href="docs/getting-started-vite/">Vite config</a>. Rollup, esbuild, webpack and Rspack have a plugin too.</p>
+  <h2>React</h2>
+  <p>A compiler plugin turns runes into ordinary React hooks, so it works with React Compiler and Next.js.</p>
+${sample('counter.tsx')}${highlight('npm install @re-runes/react\n', 'powershell')}
+  <p><a href="docs/getting-started-nextjs/">Get started with Next.js</a>, <a href="docs/getting-started-vite/">with Vite</a>, or <a href="${NPM}react">the package on npm</a>.</p>
 
+  <h2>Vue</h2>
+  <p>Runes become <code>ref</code>, <code>reactive</code> and <code>computed</code>, so <code>v-model</code>, props and the Vue devtools see them as ordinary state.</p>
+${sample('counter.vue')}${highlight('npm install @re-runes/vue\n', 'powershell')}
+  <p><a href="docs/vue-getting-started/">Get started with Vue</a>, or <a href="${NPM}vue">the package on npm</a>.</p>
+
+  <h2>Angular</h2>
+  <p>Runes become <code>signal</code>, <code>computed</code> and <code>afterRenderEffect</code>, so templates, <code>OnPush</code> and zoneless change detection follow them.</p>
+${sample('counter.ts')}${highlight('ng add @re-runes/angular\n', 'powershell')}
+  <p><a href="docs/angular-getting-started/">Get started with Angular</a>, or <a href="${NPM}angular">the package on npm</a>.</p>
+
+  <h2>Shared without a provider</h2>
+  <p>State in a <code>.rune.ts</code> file is shared by every component that imports it, in all three.</p>
+${sample('cart.rune.ts')}${sample('cart-button.tsx')}
   <h2>What you get</h2>
   <ul class="features">
     <li><strong>Deep state:</strong> push to an array or set a nested property, and the screen follows.</li>
     <li><strong>Derived values and effects</strong> that find their own dependencies.</li>
     <li><strong>Classes</strong> with <code>$state</code> fields.</li>
-    <li><strong>Server rendering</strong> and Server Components, with a guard against leaking state between requests.</li>
+    <li><strong>Server rendering</strong> with a guard against leaking state between requests (React and Angular), and a <a href="docs/server-components/">store per request</a>.</li>
     <li><strong>Errors that say how to fix them,</strong> at compile time where possible.</li>
-    <li><strong>Also</strong> <a href="docs/reactivity/">reactive <code>Map</code>, <code>Set</code>, <code>Date</code> and <code>URL</code></a>, <a href="docs/inspect/"><code>$inspect</code></a>, <a href="docs/server-components/">a store per request</a> and an <a href="docs/eslint/">ESLint plugin</a>.</li>
+    <li><strong>Also</strong> <a href="docs/reactivity/">reactive <code>Map</code>, <code>Set</code>, <code>Date</code> and <code>URL</code></a>, <a href="docs/inspect/"><code>$inspect</code></a> and, for React, an <a href="docs/eslint/">ESLint plugin</a>.</li>
   </ul>
-  <p>Read the <a href="docs/limits/">known limits</a> before relying on it.</p>
+  <p>Vue and Angular are version 0.7, the newest of the three. Read the known limits before relying on them: <a href="docs/limits/">React</a>, <a href="docs/vue-limits/">Vue</a>, <a href="docs/angular-limits/">Angular</a>.</p>
 </main>`,
     'projects/re-runes/',
   );
@@ -303,4 +310,10 @@ for (const [file, text] of written) {
   }
 }
 if (broken.length) throw new Error(`broken links:\n${broken.join('\n')}`);
+const sitemap = existsSync(join(site, 'sitemap.xml')) ? readFileSync(join(site, 'sitemap.xml'), 'utf8') : '';
+const unlisted = [...written.keys()]
+  .filter((file) => file.endsWith('index.html'))
+  .map((file) => `${ORIGIN}${relative(site, dirname(file)).replaceAll('\\', '/')}/`)
+  .filter((url) => sitemap && !sitemap.includes(`<loc>${url}</loc>`));
+if (unlisted.length) console.warn(`not in sitemap.xml of the site:\n${unlisted.join('\n')}`);
 console.log(`${written.size} files in ${join(site, 'projects', 're-runes')}, no broken links`);

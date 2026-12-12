@@ -1,0 +1,108 @@
+# Getting started with Vue
+
+`@re-runes/vue` needs Vue 3.5 or later and Vite. The plugin needs Node.js 20.19 or later. Nuxt and webpack are not tried yet.
+
+## 1. Create an app
+
+Skip this if you have one.
+
+```powershell
+npm create vite@latest my-app -- --template vue-ts
+```
+
+## 2. Install
+
+```powershell
+npm install @re-runes/vue
+```
+
+## 3. Add the plugin
+
+In `vite.config.ts`, with `reRunes()` before the Vue plugin, so that it sees your code as you wrote it:
+
+```ts file=vite.config.ts
+import vue from '@vitejs/plugin-vue';
+import reRunes from '@re-runes/vue/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [reRunes(), vue()],
+});
+```
+
+Only files that import from `@re-runes/vue` are changed.
+
+## 4. Write a component with state
+
+Create `src/Counter.vue`:
+
+```vue file=src/Counter.vue
+<script setup lang="ts">
+import { $derived, $state } from '@re-runes/vue';
+
+let count = $state(0);
+const double = $derived(count * 2);
+</script>
+
+<template>
+  <button @click="count++">Clicked {{ count }} times, doubled {{ double }}</button>
+</template>
+```
+
+In `<script setup>` a `let` that holds `$state` is a `ref`, so a template can assign it. `count++` in the template works.
+
+## 5. Share state between components
+
+State outside a component goes in a file whose name ends in `.rune.ts`. Create `src/cart.rune.ts`:
+
+```ts file=src/cart.rune.ts
+import { $state } from '@re-runes/vue';
+
+export const cart = $state({ items: [] as string[] });
+
+export function addApple() {
+  cart.items.push('apple');
+}
+```
+
+And a component that uses it, `src/Cart.vue`:
+
+```vue file=src/Cart.vue
+<script setup lang="ts">
+import { addApple, cart } from './cart.rune';
+</script>
+
+<template>
+  <button @click="addApple">Items in cart: {{ cart.items.length }}</button>
+</template>
+```
+
+Show both in `src/App.vue` and run `npm run dev`.
+
+## 6. Classes
+
+A class can have rune fields. Put it in a `.rune.ts` file, or in any file that imports from `@re-runes/vue`.
+
+```ts file=src/todo.rune.ts
+import { $derived, $state } from '@re-runes/vue';
+
+export class Todo {
+  done = $state(false);
+  text = $state.raw('');
+  label = $derived(`${this.done ? '[x]' : '[ ]'} ${this.text}`);
+}
+```
+
+## Reactive built-ins
+
+`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/vue/reactivity` and `@re-runes/vue/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Vue one. `ReactiveMap` and `ReactiveSet` are Vue's own reactive collections. The rest are built on `@re-runes/core` and reach Vue through a bridge, which follows the browser for as long as the component that made the value lives, and for ever when it is made at module level.
+
+## TypeScript
+
+Runes are identity functions for the type checker, so `let count = $state(0)` is a `number`. `vue-tsc` takes a `let` declared with a literal for a constant of that literal in a template, as it does for a plain `let`: write `$state<boolean>(true)`.
+
+## Next
+
+- [Coming from `ref` and `reactive`](vue-coming-from-ref-reactive.md)
+- [Server rendering with Vue](vue-server-rendering.md)
+- [Vue limits](vue-limits.md)

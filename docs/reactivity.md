@@ -10,7 +10,7 @@
 | `ReactiveURL` | `URL` |
 | `ReactiveURLSearchParams` | `URLSearchParams` |
 
-Each is a subclass of the built-in, so it works wherever the built-in does.
+Each is a subclass of the built-in, so it works wherever the built-in does. The same classes are in `@re-runes/vue/reactivity` and `@re-runes/angular/reactivity`, with `.current` for values as here; the examples on this page are React.
 
 ## Shared
 

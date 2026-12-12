@@ -1,5 +1,7 @@
 # What are runes?
 
+This page uses React, where the most differs. For Vue and Angular see [React, Vue and Angular](frameworks.md): the runes mean the same, but state is live everywhere and there is no render snapshot.
+
 A rune is a function whose name starts with `$` and that tells the compiler something about your code. `$state` says "this variable is state", `$derived` says "this value follows from state", `$effect` says "run this when state changes".
 
 ```tsx file=counter.tsx

@@ -1,5 +1,7 @@
 # Compared with other libraries
 
+This page is about React. For Vue see [coming from `ref` and `reactive`](vue-coming-from-ref-reactive.md), and for Angular [coming from signals](angular-coming-from-signals.md).
+
 How re-runes stands next to React's own hooks and the state libraries people use most with React: Zustand, Jotai, Redux Toolkit, MobX, Valtio and Preact Signals. Each section takes one question and answers it for all of them. The last section says when to choose something else.
 
 What is said here about other libraries is a summary, for comparison. Check their own documentation before you decide.

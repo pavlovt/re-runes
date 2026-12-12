@@ -91,4 +91,12 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
 - A monorepo whose packages link `@re-runes/angular` needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.
 
+## Documentation
+
+- [React, Vue and Angular](https://github.com/pavlovt/re-runes/blob/main/docs/frameworks.md)
+- [Getting started with Angular](https://github.com/pavlovt/re-runes/blob/main/docs/angular-getting-started.md)
+- [Coming from signals](https://github.com/pavlovt/re-runes/blob/main/docs/angular-coming-from-signals.md)
+- [Server rendering with Angular](https://github.com/pavlovt/re-runes/blob/main/docs/angular-server-rendering.md)
+- [Angular limits](https://github.com/pavlovt/re-runes/blob/main/docs/angular-limits.md): read these before relying on it.
+
 MIT licensed.

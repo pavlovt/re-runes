@@ -1,0 +1,114 @@
+# Getting started with Angular
+
+`@re-runes/angular` needs Angular 22 or later with the esbuild-based `application` builder (`@angular/build`), and TypeScript 5.9 or later. The `application` and `dev-server` builders are covered. `ng test`, `ng extract-i18n` and the webpack builders are not.
+
+## 1. Create an app
+
+Skip this if you have one.
+
+```powershell
+ng new my-app
+```
+
+## 2. Add the package
+
+```powershell
+ng add @re-runes/angular
+```
+
+This installs the package and changes the `build` and `serve` targets of `angular.json` to use `@re-runes/angular:application` and `@re-runes/angular:dev-server`. They take the options of Angular's own `@angular/build:application` and `:dev-server`. If you prefer to do it by hand, `npm install @re-runes/angular` and change the two builder names yourself.
+
+Angular's compiler reads your files through TypeScript, and these builders run the re-runes compiler on what it reads. That is why a builder is needed: a plugin cannot see the source before Angular's compiler does.
+
+## 3. Write a component with state
+
+State is a class field. A field that holds `$state` has a getter and a setter, so the template reads and assigns it by name, and Angular follows it as it follows a signal.
+
+```ts file=src/app/counter.ts
+import { Component } from '@angular/core';
+import { $derived, $state } from '@re-runes/angular';
+
+@Component({
+  selector: 'app-counter',
+  template: `<button (click)="count = count + 1">{{ count }} doubled is {{ double }}</button>`,
+})
+export class Counter {
+  count = $state(0);
+  double = $derived(this.count * 2);
+}
+```
+
+`$effect` goes in the constructor or in a field initializer, where Angular allows an effect:
+
+```ts file=src/app/title.ts
+import { Component } from '@angular/core';
+import { $effect, $state } from '@re-runes/angular';
+
+@Component({ selector: 'app-title', template: `<input [value]="name" (input)="name = $any($event.target).value" />` })
+export class Title {
+  name = $state('');
+
+  constructor() {
+    $effect(() => {
+      document.title = this.name;
+    });
+  }
+}
+```
+
+It runs in the browser after Angular has rendered.
+
+## 4. Share state between components
+
+State outside a component goes in a file whose name ends in `.rune.ts`:
+
+```ts file=src/app/cart.rune.ts
+import { $state } from '@re-runes/angular';
+
+export const cart = $state({ items: [] as string[] });
+
+export function addApple() {
+  cart.items.push('apple');
+}
+```
+
+```ts file=src/app/cart.ts
+import { Component } from '@angular/core';
+import { addApple, cart } from './cart.rune';
+
+@Component({
+  selector: 'app-cart',
+  template: `<button (click)="addApple()">Items in cart: {{ cart.items.length }}</button>`,
+})
+export class Cart {
+  cart = cart;
+  addApple = addApple;
+}
+```
+
+No service and no provider. For state that belongs to one request or to one part of the app, use a class with rune fields in an `@Injectable({ providedIn: 'root' })` service.
+
+## 5. Classes and services
+
+```ts file=src/app/session.ts
+import { Injectable } from '@angular/core';
+import { $derived, $state } from '@re-runes/angular';
+
+@Injectable({ providedIn: 'root' })
+export class Session {
+  user = $state('anon');
+  upper = $derived(this.user.toUpperCase());
+}
+```
+
+A `$derived` can read `input()` signals and other signals, and `inject()` works in a field initializer as usual.
+
+## Reactive built-ins
+
+`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/angular/reactivity` and `@re-runes/angular/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Angular one. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
+
+## Next
+
+- [Coming from signals](angular-coming-from-signals.md)
+- [Server rendering with Angular](angular-server-rendering.md)
+- [Angular limits](angular-limits.md)

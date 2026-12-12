@@ -11,5 +11,4 @@ test-results/
 playwright-report/
 
 # Copied in by `prepack`, from the root
-packages/react/README.md
 packages/*/LICENSE

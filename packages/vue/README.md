@@ -106,4 +106,12 @@ createSSRApp(App).use(hydration).mount('#app');
 - A rune cannot be destructured, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. Export an object with getters, or functions.
 - There is no ESLint plugin.
 
+## Documentation
+
+- [React, Vue and Angular](https://github.com/pavlovt/re-runes/blob/main/docs/frameworks.md)
+- [Getting started with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-getting-started.md)
+- [Coming from `ref` and `reactive`](https://github.com/pavlovt/re-runes/blob/main/docs/vue-coming-from-ref-reactive.md)
+- [Server rendering with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-server-rendering.md)
+- [Vue limits](https://github.com/pavlovt/re-runes/blob/main/docs/vue-limits.md): read these before relying on it.
+
 MIT licensed.

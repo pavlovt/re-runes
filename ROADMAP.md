@@ -486,6 +486,17 @@ After M23, so that there are two frameworks to organize for. The docs now descri
 
 **Done when:** `npm run website` passes with no broken link and the generated pages are reviewed; each package's README is right on npm's page for it.
 
+**Result (2026-12-12): done in the repo; the website is generated and checked, not published.**
+
+- **Layout: one `docs/`, flat, a section per framework in its index.** The React pages keep their names, because published READMEs and links point at them (a move would break 0.6.x's links on npm). New pages are prefixed: `vue-getting-started`, `vue-coming-from-ref-reactive`, `vue-server-rendering`, `vue-limits`, `angular-getting-started`, `angular-coming-from-signals`, `angular-server-rendering`, `angular-limits`, and `frameworks.md` (what is the same, what differs, in one table). `docs/README.md` is the index and the website's sidebar: Choose a framework, React, Vue, Angular, Migrations, Reference. `what-are-runes`, `comparison`, `reactivity`, `faq` and `limits` say at the top that they are written for React and point to the other pages; the reactive built-ins are the same classes under `@re-runes/vue/reactivity` and `@re-runes/angular/reactivity`.
+- **READMEs.** The root README covers all three (table of packages, a counter each, shared state, links). `packages/react/README.md` is now its own tracked file for React only, with links that work on npm (it was copied from the root by `prepack`, with relative links that npm resolves against the package folder; `prepack` copies only `LICENSE` now). The Vue and Angular READMEs link to their pages.
+- **Website.** `scripts/website.mjs` has a landing page with a section and a counter for each framework and links to each package's npm page, the `vue` language for highlighting, descriptions for three frameworks, and a warning for pages that are not in the site's `sitemap.xml`.
+- **Docs are tested.** The React docs test skips samples that import Vue or Angular (and still checks every link and heading anchor on every page). `packages/vue/test/docs.test.ts` puts each Vue sample of the pages and READMEs through the Vite plugin, and `packages/angular/test/docs.test.ts` through the Angular transform, so a rune in a wrong place in the docs fails. They are compiled, not type-checked.
+- **Found.** `provideRunes()` was documented but not in the Angular example; it is now in `examples/angular` and the 8 Playwright runs pass with it.
+- **Checks that ran.** `npm run build`, `npm run typecheck`, `npm test` at the root (angular 41, core 333, react 1277, transform 6, vue 60); `npm run website` into a copy of the site: 36 files, no broken link; the Playwright tests of `examples/angular`. The generated pages were not opened in a browser.
+- **Not done.** Vue and Angular samples are not type-checked; no Vue or Angular "recipes", `$derived` or `$effect` pages of their own (the rune pages are React's, with the table of what each rune becomes in the framework's page); the website is not regenerated in the site's repository.
+- **For the user.** Run `npm run website -- D:\work\pavlovt.github.io` and commit and push that repository; its `sitemap.xml` lacks the nine new pages (and `recipes`, which was already missing): the script lists them. Nothing was published or pushed.
+
 ## Decisions
 
 Decided (2026-12-07):

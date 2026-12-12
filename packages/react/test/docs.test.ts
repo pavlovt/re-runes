@@ -4,7 +4,8 @@
 //   file=cart.rune.ts   the name the sample has, for imports and for the transform
 //   error="..."         the transform refuses it with this text in the message
 //   type-error          TypeScript refuses it
-// Samples in other languages than these are for a shell or are output.
+// Samples in other languages than these are for a shell or are output. Samples that
+// import Vue or Angular are left to `packages/vue` and `packages/angular`.
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
@@ -40,6 +41,8 @@ function parsePage(path: string): Page {
   for (const match of text.matchAll(/^```([\w-]*)[ \t]*(.*)\n([\s\S]*?)^```[ \t]*$/gm)) {
     const [, language, info, code] = match as unknown as [string, string, string, string];
     const line = text.slice(0, match.index).split('\n').length;
+    // Samples for Vue and Angular are checked by the tests of those packages.
+    if (language === 'vue' || /@re-runes\/(vue|angular)|@vitejs\/plugin-vue|@angular\//.test(code)) continue;
     if (!CHECKED.includes(language)) {
       if (!OTHER.includes(language)) throw new Error(`${name}:${line}: unchecked language ${language}`);
       continue;
@@ -55,7 +58,7 @@ function parsePage(path: string): Page {
   return { name, text, samples };
 }
 
-const pages = [`${ROOT}README.md`, ...ts.sys.readDirectory(`${ROOT}docs`, ['.md'])].map(parsePage);
+const pages = [`${ROOT}README.md`, `${ROOT}packages/react/README.md`, ...ts.sys.readDirectory(`${ROOT}docs`, ['.md'])].map(parsePage);
 
 /** Where a page's samples are, as far as TypeScript knows. */
 const folder = (page: Page) => `${ROOT}.samples/${page.name.replace(/\W/g, '-')}/`;

@@ -448,6 +448,12 @@ A spike, in `spikes/angular`; `@re-runes/angular` follows it (M25). Verified wit
 - **The guard is part of the Angular package, not of core**: `provideRunesServer()` sets core's `setServerRenderCheck` and enters `AsyncLocalStorage` in an environment initializer; `provideRunes()` carries the hydration flag from the server context to the first stable state.
 - **`$effect` is `afterRenderEffect`**, so it needs an injection context (constructor or field initializer) and does not run on the server.
 
+### Decisions from M26 (docs)
+
+- **Flat `docs/`, framework prefix for new pages.** Moving the React pages into a folder would have broken their links on npm and on GitHub; a prefix keeps them and still groups the pages by the index.
+- **Each package's README is its own file**, with absolute links, because npm resolves relative ones against the package's folder. The root README is for GitHub and the website's landing page, which takes its samples from it by `file=` name.
+- **Docs samples are checked by the package they are about**: React's test type-checks and compiles its samples; Vue's and Angular's compile theirs with their own transform. A sample is for the package that its import names.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

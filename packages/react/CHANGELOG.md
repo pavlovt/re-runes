@@ -5,6 +5,7 @@
 ### Minor Changes
 
 - Released together with `@re-runes/angular`. Nothing changes in this package.
+- The README of this package is its own file (React only, with links that work on npm), no longer a copy of the repository's, which now covers all three frameworks. Nothing else changes.
 - Released together with `@re-runes/vue`, the new Vue package. Nothing changes in this package.
 
 ## 0.6.4
