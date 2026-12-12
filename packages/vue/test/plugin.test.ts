@@ -1,0 +1,144 @@
+import { createSSRApp, defineComponent, h, nextTick } from 'vue';
+import { mount } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import { isHydrating } from '@re-runes/core';
+import { MediaQuery } from '../src/reactivity.ts';
+import reRunes from '../src/vite.ts';
+import { createContextStore, hydration } from '../src/index.ts';
+import { createSubscriber } from '../src/reactivity.ts';
+
+type Hook = (this: { error: (e: unknown) => never }, code: string, id: string) => unknown;
+const plugin = reRunes();
+const run = (code: string, id: string) => {
+  const error = vi.fn((e: unknown): never => {
+    throw Object.assign(new Error('stopped'), { detail: e });
+  });
+  try {
+    return { result: (plugin.transform as unknown as Hook).call({ error }, code, id), error };
+  } catch (e) {
+    return { thrown: e as { detail?: any }, error };
+  }
+};
+
+describe('the Vite plugin', () => {
+  it('runs before the Vue plugin', () => {
+    expect(plugin.enforce).toBe('pre');
+  });
+
+  it('skips files that do not import the package, node_modules and virtual files', () => {
+    expect(run('let a = 1;', '/src/a.ts').result).toBeNull();
+    expect(run(`import '@re-runes/vue'`, '/node_modules/x/a.js').result).toBeNull();
+    expect(run(`import '@re-runes/vue'`, '\0virtual.js').result).toBeNull();
+    expect(run(`import '@re-runes/vue'`, '/src/a.css').result).toBeNull();
+  });
+
+  it('transforms a script and the <script setup> of a component', () => {
+    const script = run(`import { $state } from '@re-runes/vue';\nexport const o = $state({});`, '/src/a.rune.ts').result as { code: string };
+    expect(script.code).toContain('$$reactive');
+    const sfc = `<script setup lang="ts">\nimport { $state } from '@re-runes/vue';\nlet a = $state(1);\n</script>\n<template>{{ a }}</template>\n`;
+    const out = run(sfc, '/src/A.vue').result as { code: string };
+    expect(out.code).toContain('$$ref(1)');
+    expect(out.code).toContain('<template>{{ a }}</template>');
+  });
+
+  it('reports a mistake with its place', () => {
+    const { thrown, error } = run(`import { $state } from '@re-runes/vue';\n\nlet { a } = $state({});`, '/src/a.ts');
+    expect(error).toHaveBeenCalledOnce();
+    expect(thrown!.detail.loc).toMatchObject({ file: '/src/a.ts', line: 3 });
+    expect(thrown!.detail.frame).toContain('let { a }');
+  });
+});
+
+describe('the runes without the plugin', () => {
+  it('say how to fix it', async () => {
+    const { $state } = await import('../src/index.ts');
+    expect(() => $state(1)).toThrow(/without being compiled/);
+  });
+});
+
+describe('createContextStore', () => {
+  it('gives each provider its own store', () => {
+    const [provide, use] = createContextStore((n: number) => ({ n }));
+    const Child = defineComponent({ setup: () => () => h('i', use().n) });
+    const Root = (n: number) => defineComponent({ setup() { provide(n); return () => h(Child); } });
+    expect(mount(Root(1)).text()).toBe('1');
+    expect(mount(Root(2)).text()).toBe('2');
+  });
+
+  it('says where the provider is missing', () => {
+    const [, use] = createContextStore((n: number) => ({ n }));
+    const Lone = defineComponent({ setup: () => () => h('i', use().n) });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => mount(Lone)).toThrow(/provideStore/);
+    warn.mockRestore();
+  });
+});
+
+describe('hydration', () => {
+  it('is on while the app mounts and off after', async () => {
+    const seen: boolean[] = [];
+    const app = createSSRApp({ setup: () => () => (seen.push(isHydrating()), h('div')) });
+    app.use(hydration);
+    const el = document.createElement('div');
+    app.mount(el);
+    expect(seen[0]).toBe(true);
+    await nextTick();
+    await Promise.resolve();
+    expect(isHydrating()).toBe(false);
+  });
+
+  it('renders what the server rendered, then the real value', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listeners = new Set<() => void>();
+    window.matchMedia = (() => ({
+      matches: true,
+      addEventListener: (_: string, f: () => void) => listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    })) as unknown as typeof window.matchMedia;
+    const Comp = defineComponent({
+      setup() {
+        const wide = new MediaQuery('(min-width: 1px)');
+        return () => h('p', String(wide.current));
+      },
+    });
+    // What the server renders: there is no browser there, so the fallback.
+    const html = '<p>false</p>';
+    const el = document.createElement('div');
+    el.innerHTML = html;
+    const app = createSSRApp(Comp).use(hydration);
+    app.mount(el);
+    expect(el.textContent).toBe('false');
+    for (let i = 0; i < 5; i++) await nextTick();
+    expect(el.textContent).toBe('true');
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('mismatch'))).toEqual([]);
+    app.unmount();
+    expect(listeners.size).toBe(0);
+    warn.mockRestore();
+  });
+});
+
+describe('createSubscriber', () => {
+  it('lets a Vue effect follow a value from outside, and stops with the component', async () => {
+    let update!: () => void;
+    let stops = 0;
+    let value = 1;
+    const Comp = defineComponent({
+      setup() {
+        const subscribe = createSubscriber((u) => {
+          update = u;
+          return () => stops++;
+        });
+        return () => (subscribe(), h('i', String(value)));
+      },
+    });
+    const w = mount(Comp);
+    expect(w.text()).toBe('1');
+    value = 2;
+    update();
+    await nextTick();
+    expect(w.text()).toBe('2');
+    w.unmount();
+    await nextTick();
+    expect(stops).toBe(1);
+  });
+});

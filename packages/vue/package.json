@@ -1,0 +1,132 @@
+{
+  "name": "@re-runes/vue",
+  "version": "0.7.0",
+  "description": "Svelte 5 runes for Vue: $state, $derived and $effect",
+  "keywords": [
+    "vue",
+    "svelte",
+    "runes",
+    "signals",
+    "state",
+    "reactivity",
+    "vite"
+  ],
+  "homepage": "https://pavlovt.github.io/projects/re-runes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavlovt/re-runes.git",
+    "directory": "packages/vue"
+  },
+  "bugs": {
+    "url": "https://github.com/pavlovt/re-runes/issues"
+  },
+  "author": "Todor Pavlov",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      }
+    },
+    "./reactivity": {
+      "import": {
+        "types": "./dist/reactivity.d.ts",
+        "default": "./dist/reactivity.js"
+      },
+      "require": {
+        "types": "./dist/reactivity.d.cts",
+        "default": "./dist/reactivity.cjs"
+      }
+    },
+    "./reactivity/window": {
+      "import": {
+        "types": "./dist/window.d.ts",
+        "default": "./dist/window.js"
+      },
+      "require": {
+        "types": "./dist/window.d.cts",
+        "default": "./dist/window.cjs"
+      }
+    },
+    "./vite": {
+      "import": {
+        "types": "./dist/vite.d.ts",
+        "default": "./dist/vite.js"
+      },
+      "require": {
+        "types": "./dist/vite.d.cts",
+        "default": "./dist/vite.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\""
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "@vue/reactivity": "^3.5.0",
+    "vite": "^5 || ^6 || ^7 || ^8"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    },
+    "@vue/reactivity": {
+      "optional": false
+    }
+  },
+  "dependencies": {
+    "@babel/code-frame": "^7.29.17",
+    "@babel/parser": "^7.29.17",
+    "@babel/traverse": "^7.29.17",
+    "@babel/types": "^7.29.17",
+    "@re-runes/core": "^0.7.0",
+    "magic-string": "^0.30.21"
+  },
+  "devDependencies": {
+    "@types/babel__code-frame": "^7.27.0",
+    "@types/babel__traverse": "^7.28.0",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^29.1.1",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12",
+    "vue": "^3.5.47",
+    "@vitejs/plugin-vue": "^6.1.1"
+  }
+}

@@ -1,0 +1,109 @@
+# @re-runes/vue
+
+Svelte 5 runes (`$state`, `$derived`, `$effect`) for Vue 3.5 and later.
+
+```vue
+<script setup lang="ts">
+import { $derived, $state } from '@re-runes/vue';
+
+let count = $state(0);
+const double = $derived(count * 2);
+</script>
+
+<template>
+  <button @click="count++">{{ count }} doubled is {{ double }}</button>
+</template>
+```
+
+Plain variables and plain mutation. A compiler plugin turns runes into Vue's own `ref`, `reactive`, `computed` and `watchEffect`, so `v-model`, props, `watch` and the Vue devtools see them like any other state.
+
+```powershell
+npm install @re-runes/vue
+```
+
+In `vite.config.ts`, before the Vue plugin:
+
+```ts
+import vue from '@vitejs/plugin-vue';
+import reRunes from '@re-runes/vue/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [reRunes(), vue()],
+});
+```
+
+Only files that import from `@re-runes/vue` are changed. Nuxt and webpack are not tried yet.
+
+## Shared state
+
+```ts
+// cart.rune.ts
+import { $state } from '@re-runes/vue';
+
+export const cart = $state({ items: [] as string[] });
+```
+
+```vue
+<script setup lang="ts">
+import { cart } from './cart.rune';
+</script>
+
+<template>
+  <button @click="cart.items.push('apple')">{{ cart.items.length }} in cart</button>
+</template>
+```
+
+No store, no provider. A class can have rune fields as well:
+
+```ts
+import { $derived, $state } from '@re-runes/vue';
+
+export class Todo {
+  done = $state(false);
+  text = $state.raw('');
+  label = $derived(`${this.done ? '[x]' : '[ ]'} ${this.text}`);
+}
+```
+
+## What runs on what
+
+| Rune | Vue |
+| --- | --- |
+| `let x = $state(v)` | `ref`. In `<script setup>` a `let` is always a ref, so that a template can assign it |
+| `const x = $state({…})` | `reactive` |
+| `$state.raw(v)` | `shallowRef` |
+| `$derived(e)`, `$derived.by(fn)` | `computed`. One that is assigned keeps the assigned value until what it reads changes |
+| `$effect(fn)` | `watchEffect` that runs after the DOM changes, with the cleanup `fn` returns |
+| `$effect.pre(fn)` | the same, before the DOM changes |
+| `$effect.root(fn)` | an effect scope that no component owns. It returns what stops it |
+| `$state.snapshot(x)` | a plain copy |
+| `$inspect(a, b)` | logs in development, and `.with(fn)` calls `fn` |
+
+`untrack`, `batch` and `getAbortSignal` are imported from `@re-runes/vue`. `createContextStore` makes state per provider through `provide` and `inject`.
+
+## Reactive built-ins
+
+`@re-runes/vue/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery` and `createSubscriber`. `@re-runes/vue/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values.
+
+`ReactiveMap` and `ReactiveSet` are Vue's own reactive collections. The rest are built on `@re-runes/core` and reach Vue through a bridge. A bridged value follows the browser (a listener on a `MediaQuery`) for as long as the component that made it lives, and for ever when it is made at module level.
+
+For an app rendered on the server and hydrated, add the plugin, so that values from the browser first give what the server gave:
+
+```ts
+import { hydration } from '@re-runes/vue';
+
+createSSRApp(App).use(hydration).mount('#app');
+```
+
+## What is different from Svelte, and from `@re-runes/react`
+
+- `$effect` runs in the browser only. On the server a component's effects do not run, as in Vue.
+- `$effect.tracking` and `$inspect.trace` are errors.
+- There is no request guard. Vue's `reactive` has no hook for a write, so state that is shared by requests on a server is not checked, and one request can see another's. Keep state that depends on a user in `createContextStore`.
+- `entryState` and the Redux DevTools bridge are not available.
+- A `.vue` file is checked by `vue-tsc` from what is in the script, and `vue-tsc` takes a `let` declared with a literal for a constant in the template: write `$state<boolean>(true)`.
+- A rune cannot be destructured, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. Export an object with getters, or functions.
+- There is no ESLint plugin.
+
+MIT licensed.

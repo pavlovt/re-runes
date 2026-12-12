@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { RuneError, transform } from '../src/transform.ts';
+
+const IMPORT = `import { $state, $derived, $effect, $inspect } from '@re-runes/vue';\n`;
+const run = (body: string, file = 'x.rune.ts', options?: Parameters<typeof transform>[2]) =>
+  transform(IMPORT + body, file, options)!.code;
+
+describe('what it leaves alone', () => {
+  it('returns null for a file that does not import the package', () => {
+    expect(transform('const a = $state(1);', 'x.ts')).toBeNull();
+    expect(transform('const a = 1;', 'x.ts')).toBeNull();
+  });
+
+  it('removes the rune names from the import and keeps the rest', () => {
+    const out = transform(`import { $state, untrack } from '@re-runes/vue';\nlet a = $state(1); a++; untrack(() => a);`, 'x.ts')!.code;
+    expect(out).toContain(`import { untrack } from '@re-runes/vue'`);
+    expect(out).not.toContain('$state');
+  });
+
+  it('does not take a parameter named like a rune for the rune', () => {
+    const out = run(`export function f($state: (n: number) => number) { return $state(1); }`);
+    expect(out).toContain('return $state(1)');
+  });
+});
+
+describe('variables', () => {
+  it('makes a let a ref and a const object reactive', () => {
+    const out = run(`let a = $state(1); const o = $state({ x: 1 }); const r = $state.raw({ y: 1 }); a++; o.x++; export const f = () => [a, o, r];`);
+    expect(out).toContain('const a = $$ref(1)');
+    expect(out).toContain('const o = $$reactive({ x: 1 })');
+    expect(out).toContain('const r = $$shallowRef({ y: 1 })');
+    expect(out).toContain('a.value++');
+    expect(out).toContain('[a.value, o, r.value]');
+  });
+
+  it('writes shorthand properties out', () => {
+    const out = run(`let a = $state(1); a++; export const o = () => ({ a });`);
+    expect(out).toContain('{ a: a.value }');
+  });
+
+  it('makes a let in <script setup> always a ref, so that a template can assign it', () => {
+    const out = run(`let a = $state(1);`, 'X.vue', { component: true, script: { start: 0, end: IMPORT.length + 18, lang: 'ts' } });
+    expect(out).toContain('$$ref(1)');
+  });
+
+  it('turns $derived into computed and $derived.by too', () => {
+    const out = run(`let a = $state(1); const b = $derived(a + 1); const c = $derived.by(() => a * 2); a++; export { b, c };`.replace('export { b, c };', 'export const f = () => [b, c];'));
+    expect(out).toContain('$$computed(() => (a.value + 1))');
+    expect(out).toContain('$$computed(() => a.value * 2)');
+    expect(out).toContain('[b.value, c.value]');
+  });
+
+  it('turns an assigned $derived into a writable one', () => {
+    const out = run(`let a = $state(1); let b = $derived(a + 1); b = 5; export const f = () => b;`);
+    expect(out).toContain('$$writableDerived(');
+  });
+
+  it('keeps types out of the rewrite', () => {
+    const out = run(`let a = $state(1); a++; export type T = typeof a; export const f = (): number => a;`);
+    expect(out).toContain('typeof a;');
+  });
+});
+
+describe('effects and other calls', () => {
+  it('maps $effect, $effect.pre, $effect.root and $state.snapshot', () => {
+    const out = run(`const o = $state({}); $effect(() => {}); $effect.pre(() => {}); export const s = $effect.root(() => {}); export const c = $state.snapshot(o);`);
+    expect(out).toContain('$$effect(');
+    expect(out).toContain('$$effectPre(');
+    expect(out).toContain('$$effectRoot(');
+    expect(out).toContain('$$snapshot(o)');
+  });
+
+  it('turns $inspect into a call that reads the values', () => {
+    const out = run(`let a = $state(1); a++; $inspect(a); $inspect(a).with(console.log);`);
+    expect(out).toContain('$$inspect(() => [a.value])');
+    expect(out).toContain('$$inspect(() => [a.value], console.log)');
+  });
+});
+
+describe('classes', () => {
+  it('makes fields private refs with an accessor, and reads them as members', () => {
+    const out = run(`export class C { n = $state(1); d = $derived(this.n * 2); r = $state.raw(0); inc() { this.n++; } }`);
+    expect(out).toContain('#n = $$ref(1); get n() { return this.#n.value; } set n(v) { this.#n.value = v; }');
+    expect(out).toContain('#d = $$computed(() => (this.n * 2)); get d() { return this.#d.value; }');
+    expect(out).toContain('#r = $$shallowRef(0)');
+    expect(out).toContain('$$markRaw(this)');
+    expect(out).toContain('this.n++');
+  });
+
+  it('puts markRaw after super() in a derived class', () => {
+    const out = run(`class B {} export class C extends B { n = $state(1); constructor() { super(); this.n = 2; } }`);
+    expect(out.indexOf('super()')).toBeLessThan(out.indexOf('$$markRaw(this)'));
+  });
+
+  it('handles a field declared in the constructor', () => {
+    const out = run(`export class C { n: number; constructor(n: number) { this.n = $state(n); } }`);
+    expect(out).toContain('this.#n = $$ref(n)');
+    expect(out).toContain('get n()');
+  });
+
+  it('refuses a static field and a computed name', () => {
+    expect(() => run(`class C { static n = $state(1); }`)).toThrow(/cannot be a static field/);
+    expect(() => run(`const k = 'a'; class C { [k] = $state(1); }`)).toThrow(/computed name/);
+  });
+
+  it('refuses a private name it would use', () => {
+    expect(() => run(`class C { #n = 1; n = $state(1); }`)).toThrow(/already has a private #n/);
+  });
+});
+
+describe('mistakes', () => {
+  const fails = (body: string, message: RegExp) => {
+    let error: unknown;
+    try {
+      run(body);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(RuneError);
+    expect((error as Error).message).toMatch(message);
+    return error as RuneError;
+  };
+
+  it('refuses a rune that is not a declaration', () => {
+    fails(`export const f = () => $state(1);`, /must be the initial value/);
+  });
+
+  it('refuses a destructured declaration, var and several declarators', () => {
+    fails(`const { a } = $state({ a: 1 });`, /cannot be destructured/);
+    fails(`var a = $state(1);`, /needs let or const, not var/);
+    fails(`let a = $state(1), b = 2;`, /on its own/);
+  });
+
+  it('refuses an exported handle, an assigned $derived by destructuring and $effect.tracking', () => {
+    fails(`export let a = $state(1); a++;`, /handle cannot be exported/);
+    fails(`let a = $state(1); [a] = [2];`, /destructuring/);
+    fails(`$effect(() => { $effect.tracking(); });`, /\$effect.tracking is not available/);
+  });
+
+  it('refuses an unknown rune', () => {
+    fails(`const a = $state.nothing(1);`, /unknown rune/);
+  });
+
+  it('says where, with a code frame', () => {
+    const error = fails(`\n\nlet { a } = $state({});`, /x\.rune\.ts:4:/);
+    expect(error.loc.line).toBe(4);
+    expect(error.frame).toContain('let { a }');
+  });
+});
+
+describe('source maps', () => {
+  it('maps a line back to where it was', () => {
+    const out = transform(IMPORT + `let a = $state(1);\na++;\nexport const f = () => a;\n`, 'x.ts')!;
+    expect(out.map.sources).toEqual(['x.ts']);
+    expect(out.map.mappings.length).toBeGreaterThan(0);
+  });
+});

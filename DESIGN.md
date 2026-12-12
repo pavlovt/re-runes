@@ -420,6 +420,14 @@ A spike, in `spikes/vue`; `@re-runes/vue` follows it (M23). Verified with Vue 3.
 - **No request guard.** `reactive` has no write hook, so writing module state while a server renders cannot be refused as it is in React. The docs say so; a per-request store is the remedy.
 - **No shared transform.** About 40% of what a Vue emitter needs is shared with `transform/index.ts`. Each framework has its own transform until a second user of the class-field analysis (Angular, M24) makes splitting it worth it.
 
+### Decisions from M23 (`@re-runes/vue`)
+
+- **Hydration of bridged values.** Core's `ReactiveValue` gives its fallback while `isHydrating()`, and starts listening when first watched. In React the watch happens after render, in Vue the bridge's effect runs inside the read, before the fallback is noted, so the real value was never asked for. The bridge keeps the bridges that were read while hydrating, and the `hydration` plugin (`app.use`) clears the flag after the mount's first microtask and then bumps each one, so that Vue renders again with the real value.
+- **The plugin's type is its own.** `@re-runes/vue/vite` returns `ReRunesPlugin`, a structural type, not Vite's `Plugin`: with two copies of Vite's types in one repository the two copies were not comparable. The same shape as Vite's hooks that it uses (`name`, `enforce`, `config`, `transform`).
+- **`.vue` files** are parsed by `vue/compiler-sfc`; only the script block is parsed by Babel and edited, with offsets in the whole file, so that errors have the file's line and column and a code frame. A `let` of `<script setup>` is a ref; a `let` in another file is a ref only when assigned.
+- **`@vue/reactivity` is a peer dependency** (for `pauseTracking`), next to `vue`.
+- **`vue-tsc`** treats a `let` with a literal as a constant of that literal in templates, as it does without runes: `$state<boolean>(true)`.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

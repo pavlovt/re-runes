@@ -1,5 +1,11 @@
 # @re-runes/core
 
+## 0.7.0
+
+### Minor Changes
+
+- Released together with `@re-runes/vue`, the new Vue package, which is built on this runtime. Nothing changes for `@re-runes/react`.
+
 ## 0.6.4
 
 ### Patch Changes

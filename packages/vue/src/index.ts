@@ -1,0 +1,97 @@
+// The runes. The transform rewrites every use of them, so at run time they only
+// exist to explain what went wrong when a file was not transformed.
+import { inject, provide, type App } from 'vue';
+import { setHydrating } from '@re-runes/core';
+import { finishHydration } from './bridge';
+import { snapshot } from './internal';
+
+export { batch, getAbortSignal, untrack } from './internal';
+
+function uncompiled(name: string): never {
+  throw new Error(
+    `re-runes: ${name} ran without being compiled. Add the plugin to the Vite config ` +
+      '(`import reRunes from \'@re-runes/vue/vite\'`, before the Vue plugin), or check that it processes this file.',
+  );
+}
+
+interface Declare {
+  <T>(initial: T): T;
+  <T>(): T | undefined;
+}
+
+type EffectFn = () => void | (() => void);
+
+interface Inspection<T extends unknown[]> {
+  /** Calls `fn` instead of logging to the console. */
+  with(fn: (type: 'init' | 'update', ...values: T) => void): void;
+}
+
+export const $state = /* @__PURE__ */ Object.assign((() => uncompiled('$state')) as Declare, {
+  raw: (() => uncompiled('$state.raw')) as Declare,
+  /** A plain, serializable copy. */
+  snapshot,
+});
+
+export const $derived = /* @__PURE__ */ Object.assign(
+  (() => uncompiled('$derived')) as <T>(value: T) => T,
+  { by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T },
+);
+
+/** Logs the values when they change. Only in development, and only in the browser. */
+export const $inspect = /* @__PURE__ */ (() => uncompiled('$inspect')) as <T extends unknown[]>(...values: T) => Inspection<T>;
+
+export const $effect = /* @__PURE__ */ Object.assign(
+  (() => uncompiled('$effect')) as (fn: EffectFn) => void,
+  {
+    /** Runs before the DOM changes. */
+    pre: (() => uncompiled('$effect.pre')) as (fn: EffectFn) => void,
+    /** Effects that no component owns. Returns what stops them. */
+    root: (() => uncompiled('$effect.root')) as (fn: EffectFn) => () => void,
+  },
+);
+
+/**
+ * State for a part of the app, made when its provider is set up, so that on the server
+ * each request has its own. `provideStore(initial)` goes in the `setup` of a component
+ * that is above the users, and `useStore()` in the ones below.
+ */
+export function createContextStore<P, T>(create: (initial: P) => T): [provideStore: (initial: P) => T, useStore: () => T] {
+  const key = Symbol('re-runes.store');
+  return [
+    (initial) => {
+      const store = create(initial);
+      provide(key, store);
+      return store;
+    },
+    () => {
+      const store = inject<T | undefined>(key, undefined);
+      if (store === undefined) {
+        throw new Error('re-runes: this component uses a context store, so call its provideStore in a component above it, for example in the root.');
+      }
+      return store;
+    },
+  ];
+}
+
+/**
+ * For an app that was rendered on the server: `createSSRApp(App).use(hydration).mount('#app')`.
+ * Until the first update after the mount, values from the browser (`MediaQuery`, the window
+ * values, `persisted`) are what the server gave, so that the HTML matches.
+ */
+export const hydration = {
+  install(app: App): void {
+    const mount = app.mount.bind(app) as (...args: unknown[]) => unknown;
+    app.mount = ((...args: unknown[]) => {
+      setHydrating(true);
+      try {
+        return mount(...args);
+      } finally {
+        // After the first render the values may be read as they are, and followed again.
+        Promise.resolve().then(() => {
+          setHydrating(false);
+          finishHydration();
+        });
+      }
+    }) as App['mount'];
+  },
+};

@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.7.0
+
+### Minor Changes
+
+- Released together with `@re-runes/vue`, the new Vue package. Nothing changes in this package.
+
 ## 0.6.4
 
 ### Patch Changes

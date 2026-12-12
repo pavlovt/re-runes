@@ -5,6 +5,7 @@ The runtime that [re-runes](https://github.com/pavlovt/re-runes) is built on: a 
 It knows no framework. Most people want a framework package instead:
 
 - [`@re-runes/react`](https://www.npmjs.com/package/@re-runes/react): Svelte 5 runes for React and Next.js.
+- [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue): Svelte 5 runes for Vue.
 
 The package has these entries:
 

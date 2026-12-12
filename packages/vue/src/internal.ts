@@ -1,0 +1,154 @@
+// The runtime that generated code uses. Not for hand-written imports.
+
+import { pauseTracking, resetTracking } from '@vue/reactivity';
+import { computed, effectScope, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
+
+// Replaced by the bundler, as in Vue.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
+
+/** The abort controller of the `$effect` that is running. */
+let current: AbortController | undefined;
+
+type Cleanup = void | (() => void);
+
+function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
+  return watchEffect(
+    (onCleanup) => {
+      const controller = new AbortController();
+      // The signal aborts before the effect's own cleanup runs.
+      onCleanup(() => controller.abort());
+      const outer = current;
+      current = controller;
+      let cleanup: Cleanup;
+      try {
+        cleanup = fn();
+      } finally {
+        current = outer;
+      }
+      if (typeof cleanup === 'function') onCleanup(cleanup);
+    },
+    { flush },
+  );
+}
+
+/** `$effect`: after the DOM has changed. */
+export function effect(fn: () => Cleanup): void {
+  effectWith(fn, 'post');
+}
+
+/** `$effect.pre`: before the DOM changes. */
+export function effectPre(fn: () => Cleanup): void {
+  effectWith(fn, 'pre');
+}
+
+/** `$effect.root`: effects that no component owns. Returns what stops them. */
+export function effectRoot(fn: () => Cleanup): () => void {
+  const scope = effectScope(true);
+  let cleanup: Cleanup;
+  scope.run(() => {
+    cleanup = fn();
+  });
+  return () => {
+    if (typeof cleanup === 'function') cleanup();
+    scope.stop();
+  };
+}
+
+/**
+ * An `AbortSignal` that aborts when the `$effect` that is running runs again or stops.
+ * Call it before the first `await`.
+ */
+export function getAbortSignal(): AbortSignal {
+  if (!current) {
+    throw new Error('re-runes: getAbortSignal() can only be called while a $effect is running, before its first await.');
+  }
+  return current.signal;
+}
+
+/** Reads without being followed. */
+export function untrack<T>(fn: () => T): T {
+  pauseTracking();
+  try {
+    return fn();
+  } finally {
+    resetTracking();
+  }
+}
+
+/** Vue batches changes by itself, so this only runs `fn`: it is there for code that is shared with React. */
+export function batch<T>(fn: () => T): T {
+  return fn();
+}
+
+const UNSET = Symbol('unset');
+
+/** A `$derived` that is assigned: the assigned value stands until what it is computed from changes. */
+export function writableDerived<T>(fn: () => T): WritableComputedRef<T> {
+  const derived = computed(fn);
+  const assigned = shallowRef<T | typeof UNSET>(UNSET);
+  // What the computation reads has changed: it wins again.
+  watch(derived, () => (assigned.value = UNSET), { flush: 'sync' });
+  return computed({
+    get: () => (assigned.value === UNSET ? derived.value : assigned.value),
+    set: (value: T) => {
+      assigned.value = value;
+    },
+  });
+}
+
+/**
+ * A plain, serializable copy: refs unwrapped, proxies removed. A class instance gives
+ * what its `toJSON` returns, and without one its own fields (a field that is `$state`
+ * is an accessor of the class, so it is not one of them).
+ */
+export function snapshot<T>(value: T): T {
+  return copy(value, false, new Map()) as T;
+}
+
+function copy(value: unknown, follow: boolean, seen: Map<object, unknown>): unknown {
+  const raw = follow ? value : toRaw(value);
+  if (raw === null || typeof raw !== 'object') return raw;
+  const object = raw as object & { toJSON?: () => unknown };
+  if (seen.has(object)) return seen.get(object);
+  if (isRef(object)) return copy(object.value, follow, seen);
+  if (object instanceof Date) return new Date(object.getTime());
+  if (typeof object.toJSON === 'function' && !Array.isArray(object)) return object.toJSON();
+  if (object instanceof Map) {
+    const out = new Map();
+    seen.set(object, out);
+    for (const [k, v] of object) out.set(copy(k, follow, seen), copy(v, follow, seen));
+    return out;
+  }
+  if (object instanceof Set) {
+    const out = new Set();
+    seen.set(object, out);
+    for (const v of object) out.add(copy(v, follow, seen));
+    return out;
+  }
+  const out: Record<string, unknown> | unknown[] = Array.isArray(object) ? [] : {};
+  seen.set(object, out);
+  for (const key of Object.keys(object)) (out as Record<string, unknown>)[key] = copy((object as Record<string, unknown>)[key], follow, seen);
+  return out;
+}
+
+/**
+ * `$inspect(a, b)`: logs the values now and whenever they change. Only in development.
+ * With `log` (from `.with(fn)`) it calls that instead of `console.log`.
+ */
+export function inspect(read: () => unknown[], log?: (type: 'init' | 'update', ...values: unknown[]) => void): void {
+  if (!DEV || typeof document === 'undefined') return;
+  let type: 'init' | 'update' = 'init';
+  watchEffect(
+    () => {
+      // Followed all the way down: a change deep in an object logs too.
+      const values = read().map((v) => copy(v, true, new Map()));
+      const show = log ?? ((kind, ...rest) => console.log(kind, ...rest));
+      untrack(() => show(type, ...values));
+      type = 'update';
+    },
+    { flush: 'post' },
+  );
+}
+
+export type { ComputedRef };
