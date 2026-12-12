@@ -378,7 +378,7 @@ The wrapper is thin on purpose, so that TanStack Query can change without breaki
 
 - Options go to TanStack Query as they are, apart from `client`, `invalidates`, and a key that holds `$state`, which gets a plain copy. Options that TanStack Query adds work at once, with its own types.
 - The result's fields are taken from the result itself, not from a list, so new fields are there too. The whole result is `result`, and what it is built on is `observer`: a `QueryObserver` or `MutationObserver`, for anything the wrapper does not cover.
-- It uses only what TanStack Query's own adapters for other frameworks use: the observers, and `invalidateQueries`. It is tested against the oldest version it supports, 5.1, and the newest.
+- It uses only what TanStack Query's own adapters for other frameworks use: the observers, and `invalidateQueries`. It is tested against 5.8.2 and the newest. Down to 5.4.3, the oldest that the peer range allows, the tests pass; before 5.8.2 the type of a `queryOptions()` result does not fit `createQuery`, which is TanStack Query's own typing, so pass the options as an object there.
 
 ### What to avoid
 

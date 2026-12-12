@@ -22,13 +22,16 @@ jobs:
       - run: npm test
       - run: npm run typecheck
 
-  # @re-runes/react/query against the oldest TanStack Query it supports and the
-  # newest, so that a release which changes what it is built on shows here.
+  # @re-runes/react/query against the oldest TanStack Query it is checked with
+  # and the newest, so that a release which changes what it is built on shows
+  # here. 5.8.2 is the oldest where the types of `queryOptions()` fit (the
+  # tests also pass on 5.4.3, the oldest that `^5.1.0` allows, but not the type
+  # check). Release 5.1.0, which this once named, does not exist.
   tanstack-query:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        version: ['5.1.0', 'latest']
+        version: ['5.8.2', 'latest']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

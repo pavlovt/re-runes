@@ -5,11 +5,12 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
+        {/* No prefetch: in production it fetches the other pages in the background, and those requests fail when a test goes offline. */}
         <nav>
-          <Link href="/">Home</Link> <Link href="/effects">Effects</Link>{' '}
-          <Link href="/classes">Classes</Link>{' '}
-          <Link href="/server">Server</Link> <Link href="/actions">Actions</Link>{' '}
-          <Link href="/browser">Browser</Link> <Link href="/persisted">Persisted</Link> <Link href="/search">Search</Link> <Link href="/entry">Entry</Link>
+          <Link prefetch={false} href="/">Home</Link> <Link prefetch={false} href="/effects">Effects</Link>{' '}
+          <Link prefetch={false} href="/classes">Classes</Link>{' '}
+          <Link prefetch={false} href="/server">Server</Link> <Link prefetch={false} href="/actions">Actions</Link>{' '}
+          <Link prefetch={false} href="/browser">Browser</Link> <Link prefetch={false} href="/persisted">Persisted</Link> <Link prefetch={false} href="/search">Search</Link> <Link prefetch={false} href="/entry">Entry</Link>
         </nav>
         {children}
       </body>
