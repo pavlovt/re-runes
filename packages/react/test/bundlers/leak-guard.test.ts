@@ -18,6 +18,15 @@ const listed = async (): Promise<string[]> => {
   return [...new Set(sideEffects.map((file) => file.replace(/^\.\/dist\/(.*)\.c?js$/, '$1')))];
 };
 
+// The runtime in its source, as the tests of the package see it.
+const coreSource = path('../../../core/src/').replaceAll('\\', '/');
+const core = {
+  '@re-runes/core$': `${coreSource}index.ts`,
+  '@re-runes/core/reactivity$': `${coreSource}reactivity.ts`,
+  '@re-runes/core/reactivity/window$': `${coreSource}window.ts`,
+  '@re-runes/core/devtools$': `${coreSource}devtools.ts`,
+};
+
 // React's cache(), which remembers a call only while a request renders.
 const REACT = `export function cache(fn) {
   let made;
@@ -36,7 +45,7 @@ async function bundle(name: string, code: string): Promise<{ visit: () => void }
     devtool: false,
     entry: `${folder}entry.ts`,
     output: { path: folder, filename: 'out.js', library: { name: 'app', type: 'var' } },
-    resolve: { extensions: ['.ts', '.js'], alias: { react$: `${folder}react.js` } },
+    resolve: { extensions: ['.ts', '.js'], alias: { react$: `${folder}react.js`, ...core } },
     module: {
       rules: [
         {

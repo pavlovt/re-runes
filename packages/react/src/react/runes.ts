@@ -24,11 +24,11 @@ import {
   currentObserver,
   enqueue,
   type Subscriber,
-} from '../core/graph';
-import { inComponent, setWriteRenderCheck } from '../core/guard';
-import type { DerivedRune, StateRune } from '../core/helpers';
-import { setHydrating } from '../core/hydration';
-import {
+  inComponent,
+  setWriteRenderCheck,
+  type DerivedRune,
+  type StateRune,
+  setHydrating,
   type ReadKey,
   checkHeld,
   frozenSnapshot,
@@ -48,8 +48,8 @@ import {
   state,
   unview,
   withSnapshots,
-} from '../core/proxy';
-import { deferred } from '../core/owner';
+  deferred,
+} from '@re-runes/core';
 import { useInputs, useStarted } from './effects';
 
 export interface RuneScope {

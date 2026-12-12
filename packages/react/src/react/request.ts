@@ -8,7 +8,7 @@
 // module that is only imported, and with it what the module does.
 
 import { cache } from 'react';
-import { setServerRenderCheck } from '../core/guard';
+import { setServerRenderCheck } from '@re-runes/core';
 
 const probe = cache(() => ({}));
 

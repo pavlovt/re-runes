@@ -1,8 +1,8 @@
 // createSubscriber, MediaQuery and the window values: outside sources that runes
 // follow while something listens.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
-import { computed, effect } from '../src/core/graph';
-import { frozenSnapshot, proxyVersion } from '../src/core/proxy';
+import { computed, effect } from '../src/graph';
+import { frozenSnapshot, proxyVersion } from '../src/proxy';
 import { createSubscriber, MediaQuery } from '../src/reactivity';
 
 /** Runs `read` in an effect and records what it gave, each time. */

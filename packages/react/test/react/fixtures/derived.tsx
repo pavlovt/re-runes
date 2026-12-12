@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect } from 'react';
-import { computed } from '../../../src/core/graph';
+import { computed } from '@re-runes/core';
 import {
   useDerivedRune,
   useModuleRune,

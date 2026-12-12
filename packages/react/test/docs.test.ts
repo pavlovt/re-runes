@@ -173,6 +173,10 @@ function typeCheck(): Map<string, string[]> {
     types: [],
     baseUrl: PACKAGE,
     paths: {
+      '@re-runes/core': ['../core/src/index.ts'],
+      '@re-runes/core/reactivity': ['../core/src/reactivity.ts'],
+      '@re-runes/core/reactivity/window': ['../core/src/window.ts'],
+      '@re-runes/core/devtools': ['../core/src/devtools.ts'],
       '@re-runes/react': ['src/index.ts'],
       '@re-runes/react/reactivity': ['src/reactivity.ts'],
       '@re-runes/react/query': ['src/query.ts'],

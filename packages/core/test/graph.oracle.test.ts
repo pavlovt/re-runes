@@ -1,4 +1,4 @@
-// An oracle for the signal graph in src/core/graph.ts: what is read, what effects
+// An oracle for the signal graph in src/graph.ts: what is read, what effects
 // see, and what the graph keeps subscribed.
 //
 // The model recomputes every node from the signals alone. Production caches,
@@ -10,7 +10,7 @@
 // untrack, failures, schedulers); graph-watched.oracle.test.ts has WatchedSignal.
 import fc from 'fast-check';
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
-import { batch, computed, effect, getAbortSignal, signal, type Cleanup, type Computed, type Source } from '../src/core/graph';
+import { batch, computed, effect, getAbortSignal, signal, type Cleanup, type Computed, type Source } from '../src/graph';
 
 const SIGNALS = 3;
 const SLOTS = 3;
@@ -394,7 +394,7 @@ oracleProperty<History, Expected, Plan>({
   model,
   driver: drive,
   check,
-  owns: ['src/core/graph.ts'],
+  owns: ['src/graph.ts'],
   work: { ratio: 1 },
   calibrations: [
     {

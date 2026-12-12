@@ -20,10 +20,7 @@ import {
   type QueryObserverOptions,
   type QueryObserverResult,
 } from '@tanstack/react-query';
-import { untrack } from './core/graph';
-import { SERVER } from './core/guard';
-import { effect, effectRoot, hasOwner } from './core/owner';
-import { raw, snapshot } from './core/proxy';
+import { untrack, SERVER, effect, effectRoot, hasOwner, raw, snapshot } from '@re-runes/core';
 import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();

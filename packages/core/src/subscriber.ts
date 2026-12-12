@@ -2,9 +2,9 @@
 // outside the state graph, such as the browser's, that runes follow while
 // something listens to them.
 
-import { type Cleanup, WatchedSignal, batch } from './core/graph';
-import { isHydrating } from './core/hydration';
-import { reactiveInstance } from './core/proxy';
+import { type Cleanup, WatchedSignal, batch } from './graph';
+import { isHydrating } from './hydration';
+import { reactiveInstance } from './proxy';
 
 /**
  * Lets runes follow a value from outside. Call the returned function where the

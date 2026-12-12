@@ -1,6 +1,5 @@
 // What the transform will generate for factories and objects with getters.
-import { computed } from '../../../src/core/graph';
-import { proxy, state } from '../../../src/core/proxy';
+import { computed, proxy, state } from '@re-runes/core';
 import { assertNotRendering } from '../../../src/internal';
 import { cart } from './store';
 

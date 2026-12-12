@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // searchParam: state in one parameter of the URL.
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { effect } from '../src/core/graph';
+import { effect } from '../src/graph';
 import { SearchParam, searchParam } from '../src/reactivity';
 import { readParam, writeParam } from '../src/search-params';
 

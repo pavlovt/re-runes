@@ -2,9 +2,9 @@
 // read again when another tab writes it, and `initial` on the server and while
 // hydrating, so that the HTML matches.
 
-import { batch } from './core/graph';
-import { isHydrating } from './core/hydration';
-import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './core/proxy';
+import { batch } from './graph';
+import { isHydrating } from './hydration';
+import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './proxy';
 
 export interface PersistedOptions<T> {
   /** Where to keep it. Default `'local'`. */

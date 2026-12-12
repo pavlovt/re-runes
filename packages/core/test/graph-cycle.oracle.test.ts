@@ -1,4 +1,4 @@
-// An oracle for the effect that never stops in src/core/graph.ts: one that keeps
+// An oracle for the effect that never stops in src/graph.ts: one that keeps
 // changing a signal that it also reads.
 //
 // The model owes that the cycle is cut and reported, that the effect which made it is
@@ -6,7 +6,7 @@
 // signal has run by then is not owed, only that it moved on.
 import fc from 'fast-check';
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
-import { computed, effect, signal, type Cleanup } from '../src/core/graph';
+import { computed, effect, signal, type Cleanup } from '../src/graph';
 
 const SLOTS = 4;
 /** The signal that arms the latent effect, and the one that effects write. */
@@ -175,7 +175,7 @@ oracleProperty<History, Owed[]>({
   law: {
     statement:
       'An effect that keeps changing a signal it also reads is stopped: the write or creation that started it throws an effect-cycle error, the effect is disposed, and Q has moved on. An effect that only reads Q is not cut with it. An effect that has not started to spin runs on as before, and when a write returns, every reader of Q holds what Q holds.',
-    authority: 'The effect-cycle error in flush, src/core/graph.ts; test/graph.test.ts: reports a cycle',
+    authority: 'The effect-cycle error in flush, src/graph.ts; test/graph.test.ts: reports a cycle',
     limits:
       'How many runs it takes to cut a cycle (CYCLE_LIMIT) and how far Q has run by then are not judged. Two signals, and an effect that spins stops spinning only by being cut.',
   },
@@ -184,7 +184,7 @@ oracleProperty<History, Owed[]>({
   model,
   driver: drive,
   check,
-  owns: ['src/core/graph.ts'],
+  owns: ['src/graph.ts'],
   calibrations: [
     {
       name: 'a cycle that nobody was told of',

@@ -1,9 +1,7 @@
 // batch is public: many writes under $effect.root run an effect once.
 import { describe, expect, test } from 'vitest';
 import { batch } from '../src/index';
-import { signal } from '../src/core/graph';
-import { effect, effectRoot } from '../src/core/owner';
-
+import { signal, effect, effectRoot } from '@re-runes/core';
 describe('batch', () => {
   test('runs an effect once for several writes, and returns the result', () => {
     const a = signal(0);

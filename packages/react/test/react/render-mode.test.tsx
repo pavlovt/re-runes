@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, Suspense, startTransition, use, useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { proxyVersion } from '../../src/core/proxy';
+import { proxyVersion } from '@re-runes/core';
 import {
   Bailout,
   FlushInHandler,

@@ -1,6 +1,6 @@
 // Assigning a $derived, in the graph and in the transform.
 import { describe, expect, test } from 'vitest';
-import { computed, effect, signal } from '../../src/core/graph';
+import { computed, graphEffect as effect, signal } from '@re-runes/core';
 import { transform } from '../../src/transform';
 
 const compile = (code: string, file = 'a.tsx') =>

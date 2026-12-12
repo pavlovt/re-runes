@@ -1,7 +1,7 @@
 // The effect hooks themselves, as generated code calls them.
 import { act, render } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { state } from '../../src/core/proxy';
+import { state } from '@re-runes/core';
 import { useEffectRune, usePreEffectRune } from '../../src/internal';
 
 // Fast Refresh gives a component new code while its effects stay started, as a

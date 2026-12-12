@@ -1,6 +1,6 @@
 // $effect.tracking(): a plain call, wherever it is.
 import { describe, expect, test } from 'vitest';
-import { computed, effect, untrack } from '../../src/core/graph';
+import { computed, graphEffect as effect, untrack } from '@re-runes/core';
 import { isTracking } from '../../src/internal';
 import { transform } from '../../src/transform';
 

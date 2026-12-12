@@ -1,7 +1,7 @@
 // Which effects stop together, without React.
 import { describe, expect, test } from 'vitest';
-import { signal } from '../src/core/graph';
-import { deferred, effect, effectRoot } from '../src/core/owner';
+import { signal } from '../src/graph';
+import { deferred, effect, effectRoot } from '../src/owner';
 
 describe('$effect.root', () => {
   test('runs its effects at once and stops them when disposed', () => {

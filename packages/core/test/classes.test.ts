@@ -1,8 +1,8 @@
 // Instances of classes with rune fields. The classes are written here as the
 // transform writes them.
 import { afterEach, describe, expect, test } from 'vitest';
-import { computed, effect } from '../src/core/graph';
-import { update } from '../src/core/helpers';
+import { computed, effect } from '../src/graph';
+import { update } from '../src/helpers';
 import {
   derivedField,
   field,
@@ -13,7 +13,7 @@ import {
   setRenderCheck,
   snapshot,
   state,
-} from '../src/core/proxy';
+} from '../src/proxy';
 
 class Todo {
   #done = field(this, 'done', false);

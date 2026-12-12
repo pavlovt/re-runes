@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { computed, effect } from '../src/core/graph';
+import { computed, effect } from '../src/graph';
 import {
   frozenSnapshot,
   frozenView,
@@ -11,7 +11,7 @@ import {
   snapshot,
   state,
   withSnapshots,
-} from '../src/core/proxy';
+} from '../src/proxy';
 
 /** Runs `read` in an effect and counts how often it re-runs. */
 function watch(read: () => unknown) {

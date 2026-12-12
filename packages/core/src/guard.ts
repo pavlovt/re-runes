@@ -26,7 +26,7 @@ let depth = 0;
 
 // A Server Component is not called through `inComponent`, so the framework package
 // says whether a request is rendering (React does it with `cache()`, in
-// `src/react/request.ts`). It is not done by a module that only runs for its side
+// `packages/react/src/react/request.ts`). It is not done by a module that only runs for its side
 // effects: a bundler may leave such a module out, with what it would do.
 let alsoRendering = (): boolean => false;
 /** State that was not created during a render. */

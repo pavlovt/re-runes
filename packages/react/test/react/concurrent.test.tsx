@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, Suspense, startTransition } from 'react';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { proxyVersion } from '../../src/core/proxy';
+import { proxyVersion } from '@re-runes/core';
 import { Counter, Todos } from './fixtures/counter';
 import { Suspender } from './fixtures/render-mode';
 import { CartCount, UsesCounter } from './fixtures/shared';

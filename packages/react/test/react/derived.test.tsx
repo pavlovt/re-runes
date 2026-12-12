@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { proxyVersion } from '../../src/core/proxy';
+import { proxyVersion } from '@re-runes/core';
 import { Doubles, Late, ModuleList, OpenTodos, RawProxy, Wrapped } from './fixtures/derived';
 import { cart, count, reset } from './fixtures/store';
 import { renders } from './helpers';

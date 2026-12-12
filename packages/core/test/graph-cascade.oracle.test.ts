@@ -1,4 +1,4 @@
-// An oracle for effects that write signals in src/core/graph.ts: the queue that grows
+// An oracle for effects that write signals in src/graph.ts: the queue that grows
 // while it is walked, and the effect that writes what it reads.
 //
 // The model is the state that the writes settle at. It does not owe the order of runs
@@ -6,7 +6,7 @@
 // returns no effect is left looking at a value that is gone.
 import fc from 'fast-check';
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
-import { batch, effect, signal, type Cleanup } from '../src/core/graph';
+import { batch, effect, signal, type Cleanup } from '../src/graph';
 
 const SLOTS = 4;
 /** The signal that is written from outside, and the one that effects write. */
@@ -171,7 +171,7 @@ oracleProperty<History, Owed[]>({
   law: {
     statement:
       'When a write returns, every effect has run on what the signal it reads now holds, however many effects wrote signals in between: an effect that mirrors one signal into another, and one that writes back what it just read, included.',
-    authority: 'The comment on enqueue and flush in src/core/graph.ts: the queue can grow while it is walked',
+    authority: 'The comment on enqueue and flush in src/graph.ts: the queue can grow while it is walked',
     limits:
       'Two signals. The order in which effects run and the values that one passes through are not judged. No effect cycles forever, so the cycle limit is not reached (test/graph.test.ts has it).',
   },
@@ -180,7 +180,7 @@ oracleProperty<History, Owed[]>({
   model,
   driver: drive,
   check,
-  owns: ['src/core/graph.ts'],
+  owns: ['src/graph.ts'],
   calibrations: [
     {
       name: 'an effect left on a stale value',

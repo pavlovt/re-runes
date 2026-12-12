@@ -1,5 +1,5 @@
 // What the transform will generate for module-level state.
-import { proxy, state } from '../../../src/core/proxy';
+import { proxy, state } from '@re-runes/core';
 
 export const cart = proxy({ items: [] as { name: string }[] });
 export const count = state(0);

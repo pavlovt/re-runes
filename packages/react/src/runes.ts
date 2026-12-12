@@ -1,9 +1,9 @@
 // The runes. The transform rewrites every use of them, so at run time they only
 // exist to explain what went wrong when a file was not transformed.
-import { snapshot } from './core/proxy';
+import { snapshot } from '@re-runes/core';
 
 /** Holds back effects until `fn` returns, so that many writes run them once. */
-export { batch, getAbortSignal, untrack } from './core/graph';
+export { batch, getAbortSignal, untrack } from '@re-runes/core';
 
 function uncompiled(name: string): never {
   throw new Error(

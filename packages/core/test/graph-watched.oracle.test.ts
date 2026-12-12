@@ -1,4 +1,4 @@
-// An oracle for WatchedSignal in src/core/graph.ts: a version that runs `start` while
+// An oracle for WatchedSignal in src/graph.ts: a version that runs `start` while
 // anything listens to it, and moves on by one when the last listener leaves, so that
 // whoever reads next reads again.
 //
@@ -6,7 +6,7 @@
 // computed, which is how a component hears of a store that reads the browser.
 import fc from 'fast-check';
 import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
-import { computed, effect, isTracking, WatchedSignal, type Cleanup } from '../src/core/graph';
+import { computed, effect, isTracking, WatchedSignal, type Cleanup } from '../src/graph';
 
 const SLOTS = 3;
 
@@ -164,7 +164,7 @@ oracleProperty<History, Owed[]>({
   law: {
     statement:
       'A WatchedSignal runs its start once when its first listener arrives, directly or through a computed, and stops it once when the last one leaves, if start gave a way to stop. Each bump, and the last listener leaving, moves its value on by one, and every listener that is still there runs once for it. Start runs untracked.',
-    authority: 'The comment on WatchedSignal in src/core/graph.ts',
+    authority: 'The comment on WatchedSignal in src/graph.ts',
     limits:
       'One computed over one WatchedSignal, no start that changes state or throws, and no second signal that start reads.',
   },
@@ -173,7 +173,7 @@ oracleProperty<History, Owed[]>({
   model,
   driver: drive,
   check,
-  owns: ['src/core/graph.ts'],
+  owns: ['src/graph.ts'],
   work: { ratio: 1.03 },
   calibrations: [
     {

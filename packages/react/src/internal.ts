@@ -4,11 +4,11 @@ import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
-export { computed, isTracking } from './core/graph';
-export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
-export { accessors, update, updatePre } from './core/helpers';
-export { inspect, trace } from './core/inspect';
-export { effect, effectRoot } from './core/owner';
+export { computed, isTracking } from '@re-runes/core';
+export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from '@re-runes/core';
+export { accessors, update, updatePre } from '@re-runes/core';
+export { inspect, trace } from '@re-runes/core';
+export { effect, effectRoot } from '@re-runes/core';
 export { fresh, useEffectRune, useInspectRune, usePreEffectRune } from './react/effects';
 export {
   assertNotRendering,

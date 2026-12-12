@@ -4,8 +4,8 @@
 // $effect.root inside a $derived (not supported), and checks of Svelte's own
 // internals (reaction lists, versions, ownership counts).
 import { expect, test } from 'vitest';
-import { computed, signal } from '../../src/core/graph';
-import { effect, effectRoot } from '../../src/core/owner';
+import { computed, signal } from '../../src/graph';
+import { effect, effectRoot } from '../../src/owner';
 
 test('effect with state and derived in it', () => {
   const count = signal(0);

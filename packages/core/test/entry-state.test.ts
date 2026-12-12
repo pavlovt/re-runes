@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // entryState: state tied to the current history entry.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { effect } from '../src/core/graph';
+import { effect } from '../src/graph';
 
 // A stand-in for the Navigation API, which jsdom does not have.
 const nav = vi.hoisted(() => {

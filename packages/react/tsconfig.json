@@ -13,6 +13,10 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@re-runes/core": ["../core/src/index.ts"],
+      "@re-runes/core/reactivity": ["../core/src/reactivity.ts"],
+      "@re-runes/core/reactivity/window": ["../core/src/window.ts"],
+      "@re-runes/core/devtools": ["../core/src/devtools.ts"],
       "@re-runes/react": ["./src/index.ts"],
       "@re-runes/react/internal": ["./src/internal.ts"],
       "@re-runes/react/reactivity": ["./src/reactivity.ts"],

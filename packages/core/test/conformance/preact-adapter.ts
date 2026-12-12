@@ -1,7 +1,7 @@
 // Preact's `.value` API over our graph, so its tests run with unchanged bodies.
-import { Computed, Signal as CoreSignal, computed as coreComputed, signal as coreSignal } from '../../src/core/graph';
+import { Computed, Signal as CoreSignal, computed as coreComputed, signal as coreSignal } from '../../src/graph';
 
-export { batch, effect, untrack as untracked } from '../../src/core/graph';
+export { batch, effect, untrack as untracked } from '../../src/graph';
 
 export class Signal<T = any> {
   constructor(readonly source: CoreSignal<T> | Computed<T>) {}

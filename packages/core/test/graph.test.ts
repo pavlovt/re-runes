@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { batch, computed, effect, enqueue, signal, untrack } from '../src/core/graph';
+import { batch, computed, effect, enqueue, signal, untrack } from '../src/graph';
 
 describe('computed', () => {
   test('a diamond computes once per change', () => {

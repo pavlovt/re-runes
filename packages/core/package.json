@@ -1,0 +1,94 @@
+{
+  "name": "@re-runes/core",
+  "version": "0.6.3",
+  "description": "The framework-independent runtime of re-runes: a signal graph, proxies for $state, effects and reactive built-ins",
+  "keywords": [
+    "runes",
+    "signals",
+    "state",
+    "reactivity",
+    "svelte"
+  ],
+  "homepage": "https://pavlovt.github.io/projects/re-runes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavlovt/re-runes.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/pavlovt/re-runes/issues"
+  },
+  "author": "Todor Pavlov",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./reactivity": {
+      "import": {
+        "types": "./dist/reactivity.d.ts",
+        "default": "./dist/reactivity.js"
+      },
+      "require": {
+        "types": "./dist/reactivity.d.cts",
+        "default": "./dist/reactivity.cjs"
+      }
+    },
+    "./reactivity/window": {
+      "import": {
+        "types": "./dist/window.d.ts",
+        "default": "./dist/window.js"
+      },
+      "require": {
+        "types": "./dist/window.d.cts",
+        "default": "./dist/window.cjs"
+      }
+    },
+    "./devtools": {
+      "import": {
+        "types": "./dist/devtools.d.ts",
+        "default": "./dist/devtools.js"
+      },
+      "require": {
+        "types": "./dist/devtools.d.cts",
+        "default": "./dist/devtools.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\""
+  },
+  "devDependencies": {
+    "@tanstack/oracles": "^0.0.4",
+    "fast-check": "^4.11.0",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9",
+    "vitest": "^4.1.12"
+  }
+}

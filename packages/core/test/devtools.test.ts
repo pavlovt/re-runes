@@ -2,8 +2,8 @@
 // devtools: state shown in Redux DevTools, and a jump in time applied back. The
 // extension is a stub of the part of its API that is used.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { batch, effect } from '../src/core/graph';
-import { field, snapshot, state } from '../src/core/proxy';
+import { batch, effect } from '../src/graph';
+import { field, snapshot, state } from '../src/proxy';
 import { devtools } from '../src/devtools';
 
 type Listener = (message: unknown) => void;

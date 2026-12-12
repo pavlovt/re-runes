@@ -3,7 +3,7 @@
 // browser shows.
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { readParam, writeParam, type SearchParamOptions } from './search-params';
+import { readParam, writeParam, type SearchParamOptions } from '@re-runes/core';
 
 export type { SearchParamOptions };
 

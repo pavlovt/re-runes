@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // persisted: state kept in web storage, written on change and read from other tabs.
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { effect } from '../src/core/graph';
+import { effect } from '../src/graph';
 import { Persisted, persisted } from '../src/reactivity';
 
 /** What another tab does: writes storage, and this tab hears of it. */

@@ -1,7 +1,7 @@
 // getAbortSignal: a signal that aborts when the derived or effect that asked runs
 // again, or the effect is disposed.
 import { expect, expectTypeOf, test } from 'vitest';
-import { computed, effect, getAbortSignal, signal } from '../src/core/graph';
+import { computed, graphEffect as effect, getAbortSignal, signal } from '@re-runes/core';
 import { getAbortSignal as fromEntry } from '../src/index';
 
 test('an effect: aborted when it runs again, before its cleanup', () => {

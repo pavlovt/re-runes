@@ -1,4 +1,4 @@
-// An oracle for the life of one effect in src/core/graph.ts: its cleanup, its abort
+// An oracle for the life of one effect in src/graph.ts: its cleanup, its abort
 // signal, what it reads untracked, a failure in it, and a scheduler that holds it back.
 //
 // The model keeps two signals and, for each effect, the value it last ran with. It
@@ -15,7 +15,7 @@ import {
   signal,
   untrack,
   type Cleanup,
-} from '../src/core/graph';
+} from '../src/graph';
 
 const SLOTS = 3;
 /** The signal an effect reads, and the one that it reads without tracking. */
@@ -317,7 +317,7 @@ oracleProperty<History, Owed>({
   law: {
     statement:
       'Each effect runs once when it is created and again after each write that changes the signal it reads; what it reads through untrack never re-runs it. Its cleanup runs before its next run and once when it is disposed, and its abort signal is aborted by then too, and by no other time. A disposed effect never runs. An effect that throws in a re-run makes the write that caused it throw, and the others still run. A scheduled effect runs only when its scheduler lets it, and once, if its signal changed.',
-    authority: 'DESIGN.md, effects; the comments on getAbortSignal, effect and Scheduler in src/core/graph.ts',
+    authority: 'DESIGN.md, effects; the comments on getAbortSignal, effect and Scheduler in src/graph.ts',
     limits:
       'One signal read tracked and one untracked, and no computeds. The events of one effect are ordered; the order between two effects is not judged. No effect writes a signal, so no cycle is built. A cleanup does not throw. A scheduled effect that has nothing new may or may not run once more with the same value.',
   },
@@ -326,7 +326,7 @@ oracleProperty<History, Owed>({
   model,
   driver: drive,
   check,
-  owns: ['src/core/graph.ts'],
+  owns: ['src/graph.ts'],
   calibrations: [
     {
       name: 'a cleanup that came after the next run',

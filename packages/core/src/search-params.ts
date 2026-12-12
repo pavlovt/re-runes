@@ -1,7 +1,7 @@
 // State kept in one search parameter of the page's URL, for pages without a
 // router. `@re-runes/react/next/navigation` has the version for the Next.js App Router.
 
-import { batch } from './core/graph';
+import { batch } from './graph';
 import { ReactiveValue } from './subscriber';
 
 export interface SearchParamOptions<T> {

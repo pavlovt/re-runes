@@ -2,17 +2,16 @@
 // renders once and React has no state hooks there, so state is a plain value.
 // Nothing here may use a React hook, or import ./react/runes.
 
-import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
-import { Lazy } from './core/proxy';
+import { Signal, Source, type Cleanup, type EffectFn, Lazy } from '@re-runes/core';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
 import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
 export type { DerivedRune, RuneScope, StateRune };
-export { computed, isTracking } from './core/graph';
-export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
-export { accessors, update, updatePre } from './core/helpers';
+export { computed, isTracking } from '@re-runes/core';
+export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from '@re-runes/core';
+export { accessors, update, updatePre } from '@re-runes/core';
 
 export function useRuneScope(): RuneScope {
   return { seen: new Map() };

@@ -1,7 +1,6 @@
 // What the review found about values that are copied or kept.
 import { afterEach, expect, test } from 'vitest';
-import { computed } from '../src/core/graph';
-import { setRenderCheck } from '../src/core/proxy';
+import { computed, setRenderCheck } from '@re-runes/core';
 import { ReactiveDate, ReactiveMap, ReactiveSet } from '../src/reactivity';
 import { useModuleRune, type RuneScope } from '../src/react/runes';
 

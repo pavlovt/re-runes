@@ -1,7 +1,7 @@
 // What effects and deriveds hear of the reactive built-ins.
 import { describe, expect, test } from 'vitest';
-import { computed, effect } from '../src/core/graph';
-import { field, frozenSnapshot, proxy, snapshot } from '../src/core/proxy';
+import { computed, effect } from '../src/graph';
+import { field, frozenSnapshot, proxy, snapshot } from '../src/proxy';
 import {
   ReactiveDate,
   ReactiveMap,

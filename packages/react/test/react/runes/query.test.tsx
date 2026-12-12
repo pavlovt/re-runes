@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { isProxy } from '../../../src/core/proxy';
+import { isProxy } from '@re-runes/core';
 import { Add, Picker, Todos } from '../sources/query';
 import { client, draft, filter, received, reset, server, todos } from '../sources/query-store.rune';
 

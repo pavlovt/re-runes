@@ -3,11 +3,16 @@
 // the effect sees the screen as it now is.
 
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
-import type { Cleanup, EffectFn, Scheduler } from '../core/graph';
-import { inspection, type Inspector } from '../core/inspect';
-import { deferred, effect } from '../core/owner';
-import { isPlain } from '../core/proxy';
-
+import {
+  type Cleanup,
+  type EffectFn,
+  type Scheduler,
+  inspection,
+  type Inspector,
+  deferred,
+  effect,
+  isPlain,
+} from '@re-runes/core';
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';

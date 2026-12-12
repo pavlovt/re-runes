@@ -1,9 +1,9 @@
 // Writes to module state while a component renders on the server. These tests run
 // in Node, which counts as the server.
 import { afterEach, describe, expect, test } from 'vitest';
-import { computed } from '../src/core/graph';
-import { inComponent, setServerRenderCheck } from '../src/core/guard';
-import { derivedField, field, proxy, proxyVersion, raw, state } from '../src/core/proxy';
+import { computed } from '../src/graph';
+import { inComponent, setServerRenderCheck } from '../src/guard';
+import { derivedField, field, proxy, proxyVersion, raw, state } from '../src/proxy';
 import { ReactiveDate, ReactiveMap, ReactiveSet, ReactiveURL } from '../src/reactivity';
 
 const MESSAGE = 'while rendering on the server';

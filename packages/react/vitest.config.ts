@@ -1,4 +1,5 @@
 import { transformAsync } from '@babel/core';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { transform } from './src/transform/index.ts';
 
@@ -6,7 +7,14 @@ const FIXTURE = /[\\/]test[\\/]react[\\/](fixtures|sources)[\\/][^?]*\.tsx$/;
 const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$/;
 
 // What generated code, and code with runes, imports. A leading `/` is the project root.
+const core = (file: string) => fileURLToPath(new URL(`../core/src/${file}`, import.meta.url));
+
 const packageAliases = [
+  // The runtime in its source, so that the tests do not need it built.
+  { find: /^@re-runes\/core$/, replacement: core('index.ts') },
+  { find: /^@re-runes\/core\/reactivity$/, replacement: core('reactivity.ts') },
+  { find: /^@re-runes\/core\/reactivity\/window$/, replacement: core('window.ts') },
+  { find: /^@re-runes\/core\/devtools$/, replacement: core('devtools.ts') },
   { find: /^@re-runes\/react$/, replacement: '/src/index.ts' },
   { find: /^@re-runes\/react\/internal$/, replacement: '/src/internal.ts' },
   { find: /^@re-runes\/react\/reactivity$/, replacement: '/src/reactivity.ts' },
@@ -99,8 +107,8 @@ export default defineConfig({
       {
         resolve: { alias: packageAliases },
         test: {
-          name: 'core',
-          include: ['test/*.test.ts', 'test/{bundlers,conformance,next,transform}/*.test.ts'],
+          name: 'node',
+          include: ['test/*.test.ts', 'test/{bundlers,next,transform}/*.test.ts'],
           environment: 'node',
           // For the garbage collection tests.
           execArgv: ['--expose-gc'],
