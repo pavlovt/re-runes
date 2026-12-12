@@ -240,7 +240,7 @@ A test that made a store for each test puts the fields back in `afterEach` inste
 
 - **The log of actions.** [`devtools`](inspect.md#redux-devtools) lists each change with a snapshot, and jumps, rollbacks and resets work. An entry is named by the keys that changed, not by an action, and you cannot replay or dispatch one.
 - **One serializable store.** State can hold a class instance, a `Map` or a function. You lose the guarantee that the whole thing can be saved and sent, and the middleware that checks it.
-- **Middleware.** What a middleware did to every action, such as logging, analytics or an undo stack, has no hook here. Write it into the functions, or use an effect that reads what it needs. An undo history is a few lines with `$state.snapshot`.
+- **Middleware.** What a middleware did to every action, such as logging, analytics or an undo stack, has no hook here. Write it into the functions, or use an effect that reads what it needs. An undo history is a few lines with `$state.snapshot`: see [Recipes](recipes.md#undo-and-redo).
 - **RTK Query.** It lives in the store. If you use it, the store stays, and you move only the slices that are client state.
 
 If the action log is how your team debugs, or a lot of your code is middleware, Redux Toolkit is the right tool for that part of the app, and the two can stay side by side.

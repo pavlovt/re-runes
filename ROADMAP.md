@@ -284,7 +284,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
-**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **Checked with the real extension on 2026-12-09, in part.** In Chrome with Redux DevTools installed, on a new Vite app with the published 0.5.0, `devtools(cart, { name: 'cart' })` called `connect({ name: 'cart' })`, `init` with the state and `subscribe`, and each push to the cart called `send({ type: 'update items' }, state)` once, with no errors. **Not checked:** the panel itself (the list of entries, and a jump, rollback or reset made there), because the panel is browser UI that page automation cannot reach. The unit tests with the stub still cover how those messages are handled. Decisions in DESIGN.md under "Decisions from M18".
+**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **Checked with the real extension on 2026-12-09, in part.** In Chrome with Redux DevTools installed, on a new Vite app with the published 0.5.0, `devtools(cart, { name: 'cart' })` called `connect({ name: 'cart' })`, `init` with the state and `subscribe`, and each push to the cart called `send({ type: 'update items' }, state)` once, with no errors. **Not checked in a browser:** the panel itself (the list of entries, and a jump, rollback or reset made there), because the panel is browser UI that page automation cannot reach; the extension's standalone window cannot be opened either, since the browser tools refuse `chrome-extension://` URLs. **Checked against the extension's source on 2026-12-12** (reduxjs/redux-devtools, `main`): for an instance made with `connect`, a `DISPATCH` message reaches `subscribe` with the monitor's action as `payload` and `state` as JSON text, for `JUMP_TO_STATE` (the state at that index), `JUMP_TO_ACTION` (the state of that action) and `ROLLBACK` (the first, committed state); `COMMIT` and `RESET` carry no state (`nonReduxDispatch` in `packages/redux-devtools-app`, `connect` in `extension/src/pageScript/api`). That is what the stub in `test/devtools.test.ts` sends and what `devtools` reads, so a click in the panel is expected to work, but it is not tried. Decisions in DESIGN.md under "Decisions from M18".
 
 ### M19 — `$inspect.trace`
 
@@ -328,7 +328,7 @@ Not milestones of their own; details in [CHANGELOG.md](CHANGELOG.md).
 
 - **`await` in `$derived`** (Svelte 5.36): would map onto Suspense through `use()`, but overlaps the TanStack Query integration and needs its own design for transitions and server rendering. Revisit when users ask.
 - **SvelteKit remote functions:** this is data loading, which Next.js Server Actions and TanStack Query already cover.
-- **Undo history and MobX `reaction`:** a few lines with `$state.snapshot` and `untrack`; maybe a docs recipe.
+- **Undo history and MobX `reaction`:** done as a docs recipe, not a feature: [docs/recipes.md](docs/recipes.md) (2026-12-12). Both are a few lines with `$state.snapshot` and `untrack`, and `test/react/runes/recipes.test.tsx` runs the recipes.
 
 ## Decisions
 
@@ -344,4 +344,4 @@ Decided later:
 
 Still open:
 
-- **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension are checked (see M18).
+- **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension and the shape of its messages are checked (see M18); only the click is not. Nothing in the code is expected to change.

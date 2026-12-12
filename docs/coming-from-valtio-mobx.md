@@ -50,7 +50,8 @@ The difference to watch: with Valtio you write to `state` and read from `snap`, 
 | `computed` | `$derived`, or a getter |
 | `action` | plain functions: there is nothing to mark |
 | `observer(Component)` | nothing |
-| `autorun`, `reaction` | `$effect` inside `$effect.root` |
+| `autorun` | `$effect` inside `$effect.root` |
+| `reaction` | a few lines: [Recipes](recipes.md#run-something-when-a-value-changes) |
 | `toJS` | `$state.snapshot` |
 
 ```ts file=todo.rune.ts
