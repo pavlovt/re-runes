@@ -330,6 +330,109 @@ Not milestones of their own; details in [CHANGELOG.md](CHANGELOG.md).
 - **SvelteKit remote functions:** this is data loading, which Next.js Server Actions and TanStack Query already cover.
 - **Undo history and MobX `reaction`:** done as a docs recipe, not a feature: [docs/recipes.md](docs/recipes.md) (2026-12-12). Both are a few lines with `$state.snapshot` and `untrack`, and `test/react/runes/recipes.test.tsx` runs the recipes.
 
+## Phase 5 — Vue and Angular (proposed 2026-12-12)
+
+The aim is one way of writing state, `$state`, `$derived` and `$effect`, across React, Vue and Angular. Vue and Angular already have signals, so the case for each is Svelte's syntax, state that is deep (a proxy) and shared between components, and the same code in all three. The estimate, from reading the code: the split about 2–3 days, Vue 2–3 weeks, Angular 4–6 weeks with a high risk in its build.
+
+Two rules for the phase:
+
+- Each framework is a **spike first, with a go/no-go** (as in Phase 1): what could stop it is proved before the package is built.
+- Every package is public. `@re-runes/react` keeps its name, its `exports` map and its version line.
+
+### M21 — Split into packages
+
+A repo that holds `@re-runes/core`, `@re-runes/react` and, later, `@re-runes/vue` and `@re-runes/angular`, with no change for users of `@re-runes/react`.
+
+**What the code looks like (2026-12-12).** `src/core/` is almost free of React already. Two things tie it: [guard.ts](src/core/guard.ts) imports `cache` from `react` (it tells whether a server request is rendering), and [helpers.ts](src/core/helpers.ts) imports the type `StateRune` from `react/runes`. The rest is injected already (`setHydrating`, `setRenderCheck`, `setWriteRenderCheck`, `setServerRenderCheck`). `reactivity.ts`, `subscriber.ts`, `persisted.ts`, `window.ts`, `search-params.ts` and `devtools.ts` import only `core/`. About 18 test files test only core (counted from their imports).
+
+**Layout:**
+
+```
+package.json      private workspace root (workspaces: packages/*), shared devDependencies and scripts
+packages/core/    @re-runes/core: src/core, reactivity, subscriber, persisted, window, search-params, devtools, and their tests
+packages/react/   @re-runes/react: the rest of src/ and test/, tsup, vitest and tsconfig
+examples/, docs/, DESIGN.md, ROADMAP.md, scripts/   stay at the root until M26
+```
+
+`@re-runes/core` has the entries `.` (graph, proxy, owner, inspect, helpers: what a framework package builds on, with no promise of stability), `./reactivity`, `./reactivity/window` and `./devtools`. It has its own `tsup` build (ESM and CJS) and no dependency on any framework. `@re-runes/react` depends on it, does not bundle it, and its `./reactivity`, `./reactivity/window` and `./devtools` entries become re-exports, so the `exports` map and every import path stay as they are.
+
+**Steps.** Each ends with `build`, `test` and `typecheck` passing, with the same number of test files and tests as the baseline; a failing step stops the milestone. Each is one commit (not pushed).
+
+0. **Baseline.** Record the counts of test files and tests, the `npm pack --dry-run` file list, and the exported names of every entry in `dist`. Start from a clean tree: other sessions edit DESIGN.md and ROADMAP.md.
+1. **Free core of React, in place.** `guard.ts` gets `setRequestProbe(fn)`, and the React package registers `() => { const p = cache(() => ({})); return p() === p(); }`. `StateRune` moves into core. Then `grep "from 'react'" src/core` finds nothing.
+2. **React moves to `packages/react`**, with `git mv` to keep history, under a new private root `package.json` with workspaces and a new `package-lock.json`. Fix what the move breaks: the examples' `file:../..` (to `file:../../packages/react`) and their refresh scripts, the docs path in `test/docs.test.ts`, the paths in `tsconfig.json`, `vitest.config.ts` and `tsup.config.ts`.
+3. **Extract `packages/core`**: `git mv` of the files and their tests, a `vitest.config.ts` for them (node, `--expose-gc`), a `tsup` config, an `exports` map, the three re-export entries in react, and a core test that scans its source for `from 'react'`. Compare with the baseline: the same entries and the same exported names.
+4. **CI, release and changesets.** `ci.yml` installs from the root and builds and tests per package; the Next, Vite and TanStack jobs keep their steps with new paths. `release.yml` publishes both packages and pushes a tag for each. `.changeset/config.json` puts the packages in one `fixed` group, so they share one version (core joins at react's current one). `RELEASING.md`: the steps for a new package.
+5. **Paths and notes.** The `src/...` paths in DESIGN.md and ROADMAP.md, a "Repo layout" section in DESIGN.md.
+6. **Version.** A patch bump with a changeset saying that nothing changes for users, and that react now depends on `@re-runes/core`. The tarball of `@re-runes/react` must list the same files and `exports` as before.
+
+**Risks:**
+
+- `package.json` has `"sideEffects": false`, and `guard.ts` warns that a bundler can drop a module that is only passed through. The registration of the probe in step 1 must survive that. If it does not, put the file in `sideEffects`, or pass the probe explicitly where `index.server` and `internal.server` call into core. Covered by `server.test.ts`, `guard.test.ts`, `bundlers/leak-guard.test.ts` and the Next example's build test.
+- A new package on npm: trusted publishing (see RELEASING.md) can be set up only for a package that exists, so its first version is published by the user by hand. I do not publish.
+- Steps 2 and 3 move many files: no other session may change `src/` or `test/` meanwhile.
+
+**Not in this milestone:** splitting the transform (M22 decides it with a second user in hand), any Vue or Angular code, moving `docs/`.
+
+**Done when:** the six steps pass; `npm pack` of both packages reviewed; the tarballs install into both examples and their tests pass; the Vite example's Playwright tests pass locally and all CI jobs pass; the user has set up `@re-runes/core` on npm and approved publishing.
+
+### M22 — Vue spike (go/no-go)
+
+Vue runs a component's setup once and has `ref`, `reactive`, `computed` and `watchEffect`, so none of React's problems (snapshots, hook rules, render mode) exist. The question is whether the Svelte syntax can be rewritten reliably and how our shared state reaches Vue's tracking.
+
+Find out:
+
+- **The rewrite.** In `<script setup>` of a `.vue` file and in `*.rune.ts` files: `$state` to `ref` or `reactive`, `$state.raw` to `shallowRef`, `$derived` to `computed`, `$effect` to `watchEffect` (and `onScopeDispose` for cleanup), `$state.snapshot` to a copy of `toRaw`. Reads and writes of an assigned `let` get `.value`. Vue's own Reactivity Transform (`$ref`) did this and was removed in 3.4; Vue Macros still has one, so look at how it handles a `.vue` file before the SFC compiler (a plugin before `@vitejs/plugin-vue`, working on the text of the script block).
+- **Templates.** Whether `{{ count }}` and `@click="count++"` work on a transformed `let` (the template compiler knows a `let` of `<script setup>` as a possible ref); also destructuring from `defineProps` and `v-model` on state.
+- **Which reactivity.** The design question: values built on core's graph (`persisted`, `searchParam`, `MediaQuery`, `ReactiveDate`, `ReactiveURL`, and the proxies) are invisible to Vue's tracking. Decide between (a) a bridge that makes each core signal readable by Vue (a `customRef` that subscribes while Vue tracks it), (b) the graph backed by Vue's `ref` and effect through a small interface in core, or (c) Vue's own versions of these classes, with `reactive(new Map())` for the ones Vue has natively. Measure the cost of each for the 10 most used entries, and record the decision in DESIGN.md.
+- **The transform.** How much of [transform/index.ts](src/transform/index.ts) a Vue emitter would reuse: parsing, finding runes, the errors, class fields. Split it into shared analysis and per-framework output if (and only if) at least half of what the Vue emitter needs is shared. Where the shared half lives (a `@re-runes/compiler` package, or a directory of core) is decided here.
+- **Classes, SSR and Vue devtools.** Class fields with accessors on a `ref`; Nuxt-style server rendering with the request guard (M21 step 1); that Vue devtools shows the state.
+
+**Done when:** a throwaway `<script setup>` counter, a todo list with a shared `*.rune.ts` store, and one class, running under Vite in dev and production; the answer to each question above in this milestone's result, with go or no-go; if go, the plan of M23 revised with what the spike found.
+
+### M23 — `@re-runes/vue`
+
+Built after a go from M22, in `packages/vue`. Its pieces are named by the spike; expected:
+
+- The runes as Vue's types (`$state` and the rest from `@re-runes/vue`, with real types, as in React), and the errors for a file that was not compiled.
+- The transform for `.vue` and `*.rune.ts`, with the Vite plugin (`@re-runes/vue/vite`) and the ESLint rules that apply (the React ones about hooks and snapshots do not).
+- Shared state in `*.rune.ts` files, the reactive classes, `persisted`, `searchParam`, `MediaQuery` and the window values, as M22 decided.
+- A Vue example in `examples/vue` with Playwright tests (dev and production), the counter, todos, a shared store, a class, `persisted` and a reload, and a CI job.
+- Tests: the conformance samples of Svelte's rune tests that apply (as in "Conformance with Svelte's rune samples"), transform fixtures, and behaviour tests on transformed source.
+- Docs in the repo's `docs/` structure (see M26): getting started, what differs from `ref` and `reactive`, coming from Vue's reactivity, limits.
+
+**Done when:** the example's tests pass in CI; the package is in the `fixed` group with a changeset; `npm pack` reviewed; a clean install from the tarball into a new Vue app works; the user has set up the package on npm and approved publishing.
+
+### M24 — Angular spike (go/no-go)
+
+Angular has signals (`signal`, `computed`, `effect`) but flat ones, templates read them as `count()`, and its compiler is its own pipeline. The build is what could stop this: do this spike first, and keep to a day or two for that question before the rest.
+
+Find out, in this order:
+
+1. **A way in to the build (decides go or no-go).** Whether a source transform can run before Angular's compiler in the Angular CLI: the esbuild-based `application` builder (does it accept a plugin that sees `.ts` files before its own?), the webpack-based builder (`@ngtools/webpack` takes TypeScript `before` transformers), or a custom builder. If there is no way that works with `ng serve` and `ng build` without patching Angular, stop and record why.
+2. **The rewrite.** A class field `count = $state(0)` as a private signal with `get` and `set`, so that `{{ count }}` in a template is tracked by Angular itself (the existing class transform of M6 already makes this shape); `$derived` fields as `computed`, `$effect` as `effect()` in a field initializer or the constructor (an injection context), and cleanup.
+3. **Deep and shared state.** Angular's signals are not deep, so `$state({ items: [] })` and the state of `*.rune.ts` files need our proxy; same design question as in M22 (a bridge from core's graph to Angular's reactive context, for instance a version signal that our graph bumps, or the graph backed by Angular's signals through `@angular/core/primitives/signals`, which is semi-public).
+4. **Change detection and server rendering.** Zoneless and `OnPush` components; Angular's SSR and hydration with the request guard; `@Component` decorators and AOT with the rewritten fields; `inject()` in a shared module.
+
+**Done when:** an Angular counter, a todo list with a shared rune store, and one class, running in `ng serve` and in a production build; the answer to each question above with go or no-go; if go, M25 revised with what the spike found.
+
+### M25 — `@re-runes/angular`
+
+Built after a go from M24, in `packages/angular`, in the same shape as M23: the runes and their types, the transform and the integration found in the spike, the ESLint rules that apply, an example in `examples/angular` with Playwright tests and a CI job, tests (fixtures, behaviour, conformance), docs, the `fixed` group, a changeset.
+
+**Done when:** as in M23, with a clean install into a new Angular app (`ng new`) and `ng build` of it.
+
+### M26 — Docs and website for three frameworks
+
+After M23, so that there are two frameworks to organize for. The docs now describe React.
+
+- Decide the layout: one `docs/` with a section per framework, or `docs/` inside each package. Decide the website's pages and its navigation, and change `scripts/website.mjs` to match.
+- A root README that says what re-runes is across frameworks and links to each package, and a README in each package (the one npm shows).
+- `docs/comparison.md` and `docs/what-are-runes.md`: the framework-independent parts once, the rest per framework.
+- Move the examples and `docs/` if the layout says so; fix every link (the website script fails on a broken one).
+
+**Done when:** `npm run website` passes with no broken link and the generated pages are reviewed; each package's README is right on npm's page for it.
+
 ## Decisions
 
 Decided (2026-12-07):
@@ -342,6 +445,16 @@ Decided later:
 
 - **When to go public:** at M11. The repo is public and the package is published (see M11).
 
+Decided (2026-12-12), for Phase 5:
+
+- **Every package is public**, `@re-runes/core` included. It is published and not bundled into the framework packages, so a fix to core is one release and there is one copy of the runtime.
+- **React moves to `packages/react`**, as the other frameworks will. Its name and `exports` stay.
+- **One version for all packages** (a changesets `fixed` group). Assumed, to be changed if it gets in the way.
+- **The transform is split with the Vue spike (M22)**, not before: the line between shared analysis and per-framework output is drawn with a second user of it. Until then it moves intact into `packages/react`.
+- **Vue and Angular start with a spike** and go on only on a go.
+
 Still open:
+
+- **Which reactivity Vue and Angular use** for values built on core's graph (M22, M24).
 
 - **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension and the shape of its messages are checked (see M18); only the click is not. Nothing in the code is expected to change.
