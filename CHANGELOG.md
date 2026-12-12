@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.6.3
+
+### Patch Changes
+
+- New docs page, [Recipes](docs/recipes.md): undo and redo with `$state.snapshot`, and a `reaction(expression, run)` in a few lines, as MobX has. Both are run by the tests and need no new API. Also a note on the Redux DevTools messages that `devtools` reads, which were checked against the extension's source.
+
 ## 0.6.2
 
 ### Patch Changes
