@@ -90,7 +90,7 @@ Needs React 19.
 
 ## Development
 
-The repository is an npm workspace: `packages/react` is `@re-runes/react`, `packages/vue` is [`@re-runes/vue`](packages/vue/README.md), and `packages/core` is `@re-runes/core`, the runtime that both are built on. The commands below run from the root, for all of them.
+The repository is an npm workspace: `packages/react` is `@re-runes/react`, `packages/vue` is [`@re-runes/vue`](packages/vue/README.md), `packages/angular` is [`@re-runes/angular`](packages/angular/README.md), `packages/transform` is the compiler that those two share, and `packages/core` is `@re-runes/core`, the runtime that both are built on. The commands below run from the root, for all of them.
 
 ```powershell
 npm install

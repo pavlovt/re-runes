@@ -9,7 +9,7 @@
 
 ## A new package
 
-Every package of the repository (`packages/*`) is public and shares one version with the others: `.changeset/config.json` puts them in one `fixed` group. A new package, such as `@re-runes/core` or `@re-runes/vue`:
+Every package of the repository (`packages/*`) is public and shares one version with the others: `.changeset/config.json` puts them in one `fixed` group. A new package, such as `@re-runes/core`, `@re-runes/transform`, `@re-runes/vue` or `@re-runes/angular` (publish `core` and `transform` first: the others depend on them):
 
 1. Gets `publishConfig` (`access: public`, `provenance: true`), `repository.directory`, a `README.md` and `files: ["dist"]` in its `package.json`, as `packages/core` has. `LICENSE` is copied in by its `prepack` script.
 2. Is published once by hand, with `npm publish --access public` from its folder, after `npm run build` and a look at `npm pack --dry-run`. npm can set up a trusted publisher only for a package that exists.

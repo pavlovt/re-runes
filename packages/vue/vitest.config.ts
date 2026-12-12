@@ -15,6 +15,7 @@ export default defineConfig({
       { find: /^@re-runes\/core\/reactivity$/, replacement: core('reactivity.ts') },
       { find: /^@re-runes\/core\/reactivity\/window$/, replacement: core('window.ts') },
       { find: /^@re-runes\/core\/devtools$/, replacement: core('devtools.ts') },
+      { find: /^@re-runes\/transform$/, replacement: fileURLToPath(new URL('../transform/src/index.ts', import.meta.url)) },
       { find: /^@re-runes\/vue$/, replacement: '/src/index.ts' },
       { find: /^@re-runes\/vue\/internal$/, replacement: '/src/internal.ts' },
       { find: /^@re-runes\/vue\/reactivity$/, replacement: '/src/reactivity.ts' },

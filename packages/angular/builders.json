@@ -1,0 +1,14 @@
+{
+  "builders": {
+    "application": {
+      "implementation": "./dist/builders/application.cjs",
+      "schema": "./dist/builders/application.schema.json",
+      "description": "Angular's application builder, with runes."
+    },
+    "dev-server": {
+      "implementation": "./dist/builders/dev-server.cjs",
+      "schema": "./dist/builders/dev-server.schema.json",
+      "description": "Angular's development server, with runes."
+    }
+  }
+}

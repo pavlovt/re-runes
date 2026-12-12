@@ -1,0 +1,132 @@
+{
+  "name": "@re-runes/angular",
+  "version": "0.7.0",
+  "description": "Svelte 5 runes for Angular: $state, $derived and $effect on signals",
+  "keywords": [
+    "angular",
+    "svelte",
+    "runes",
+    "signals",
+    "state",
+    "reactivity"
+  ],
+  "homepage": "https://pavlovt.github.io/projects/re-runes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavlovt/re-runes.git",
+    "directory": "packages/angular"
+  },
+  "bugs": {
+    "url": "https://github.com/pavlovt/re-runes/issues"
+  },
+  "author": "Todor Pavlov",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "builders.json",
+    "collection.json"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "builders": "./builders.json",
+  "schematics": "./collection.json",
+  "ng-add": {
+    "save": "devDependencies"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      }
+    },
+    "./reactivity": {
+      "import": {
+        "types": "./dist/reactivity.d.ts",
+        "default": "./dist/reactivity.js"
+      },
+      "require": {
+        "types": "./dist/reactivity.d.cts",
+        "default": "./dist/reactivity.cjs"
+      }
+    },
+    "./reactivity/window": {
+      "import": {
+        "types": "./dist/window.d.ts",
+        "default": "./dist/window.js"
+      },
+      "require": {
+        "types": "./dist/window.d.cts",
+        "default": "./dist/window.cjs"
+      }
+    },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
+    },
+    "./builders.json": "./builders.json",
+    "./collection.json": "./collection.json",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && node scripts/schemas.mjs && tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\""
+  },
+  "peerDependencies": {
+    "@angular/build": "^22.0.0",
+    "@angular/core": "^22.0.0",
+    "typescript": ">=5.9"
+  },
+  "dependencies": {
+    "@re-runes/core": "^0.7.0",
+    "@re-runes/transform": "^0.7.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/architect": "^0.2203.1",
+    "@angular/build": "^22.3.1",
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/compiler-cli": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@types/node": "^22.12.0",
+    "jsdom": "^29.1.1",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0",
+    "tsup": "^8.5.1",
+    "typescript": "~6.0.2",
+    "vitest": "^4.1.12"
+  }
+}

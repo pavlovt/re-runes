@@ -8,7 +8,7 @@
 // ever for an object made at module level.
 
 import { getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from 'vue';
-import { graphEffect, isHydrating, untrack } from '@re-runes/core';
+import { graphEffect, isHydrating, SERVER, untrack } from '@re-runes/core';
 
 interface Bridge {
   version: ShallowRef<number>;
@@ -38,6 +38,8 @@ export function bridgeOwner<T extends object>(owner: T): T {
 
 /** Runs `read`, which reads core state, so that the Vue effect that runs this follows it. */
 export function bridgeRead<T>(owner: object, key: PropertyKey, read: () => T): T {
+  // Nothing follows a value on the server, and starting to would listen to a `window` that is not there.
+  if (SERVER) return read();
   let byKey = bridges.get(owner);
   if (!byKey) bridges.set(owner, (byKey = new Map()));
   let bridge = byKey.get(key);

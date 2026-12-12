@@ -4,6 +4,7 @@
 
 ### Minor Changes
 
+- Released together with `@re-runes/angular`. Nothing changes in this package.
 - Released together with `@re-runes/vue`, the new Vue package. Nothing changes in this package.
 
 ## 0.6.4

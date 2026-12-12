@@ -6,6 +6,7 @@ It knows no framework. Most people want a framework package instead:
 
 - [`@re-runes/react`](https://www.npmjs.com/package/@re-runes/react): Svelte 5 runes for React and Next.js.
 - [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue): Svelte 5 runes for Vue.
+- [`@re-runes/angular`](https://www.npmjs.com/package/@re-runes/angular): Svelte 5 runes for Angular.
 
 The package has these entries:
 

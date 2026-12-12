@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "experimentalDecorators": true,
+    "paths": {
+      "@re-runes/core": ["../core/src/index.ts"],
+      "@re-runes/core/reactivity": ["../core/src/reactivity.ts"],
+      "@re-runes/core/reactivity/window": ["../core/src/window.ts"],
+      "@re-runes/transform": ["../transform/src/index.ts"],
+      "@re-runes/angular": ["./src/index.ts"],
+      "@re-runes/angular/internal": ["./src/internal.ts"],
+      "@re-runes/angular/reactivity": ["./src/reactivity.ts"],
+      "@re-runes/angular/reactivity/window": ["./src/window.ts"]
+    }
+  },
+  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
+}

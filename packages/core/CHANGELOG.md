@@ -4,6 +4,7 @@
 
 ### Minor Changes
 
+- Used by `@re-runes/angular` as well as `@re-runes/vue`. Nothing changes for `@re-runes/react`.
 - Released together with `@re-runes/vue`, the new Vue package, which is built on this runtime. Nothing changes for `@re-runes/react`.
 
 ## 0.6.4

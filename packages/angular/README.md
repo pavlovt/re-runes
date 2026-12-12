@@ -1,0 +1,94 @@
+# @re-runes/angular
+
+Svelte 5 runes (`$state`, `$derived`, `$effect`) for Angular 22 and later.
+
+```ts
+import { Component } from '@angular/core';
+import { $derived, $state } from '@re-runes/angular';
+
+@Component({
+  selector: 'app-counter',
+  template: `<button (click)="count = count + 1">{{ count }} doubled is {{ double }}</button>`,
+})
+export class Counter {
+  count = $state(0);
+  double = $derived(this.count * 2);
+}
+```
+
+Plain fields and plain assignment. A compiler turns runes into Angular's own `signal`, `computed`, `linkedSignal` and `afterRenderEffect`, so templates, `computed`, `input()` and OnPush or zoneless change detection follow them like any other signal.
+
+```powershell
+ng add @re-runes/angular
+```
+
+`ng add` installs the package and sets the builders of `build` and `serve` in `angular.json` to `@re-runes/angular:application` and `@re-runes/angular:dev-server`. They take the options of Angular's own (`@angular/build:application` and `:dev-server`) and run the compiler before Angular's, which has no place for a plugin that sees the source.
+
+## Shared state
+
+```ts
+// cart.rune.ts
+import { $state } from '@re-runes/angular';
+
+export const cart = $state({ items: [] as string[] });
+```
+
+```ts
+import { Component } from '@angular/core';
+import { cart } from './cart.rune';
+
+@Component({
+  selector: 'app-cart',
+  template: `<button (click)="cart.items.push('apple')">{{ cart.items.length }} in cart</button>`,
+})
+export class Cart {
+  cart = cart;
+}
+```
+
+No service, no provider. For state of one request or one part of the app, use a class with rune fields in an `@Injectable({ providedIn: 'root' })` service (a root service is made for each server request).
+
+## What runs on what
+
+| Rune | Angular |
+| --- | --- |
+| `count = $state(0)` | a private `signal` with a getter and a setter, so `{{ count }}` is tracked |
+| `$state({…})`, `$state([…])` | a deep proxy of `@re-runes/core`, followed through one signal for the whole object |
+| `$state.raw(v)` | a signal that does not look inside |
+| `$derived(e)`, `$derived.by(fn)` | `computed`. One that is assigned is a `linkedSignal` |
+| `$effect(fn)` | `afterRenderEffect`, with the cleanup `fn` returns. In a constructor or a field initializer; not on the server |
+| `$effect.pre(fn)` | `effect` |
+| `$effect.root(fn)` | effects that no component owns, without an injector. It returns what stops them |
+| `$state.snapshot(x)` | a plain copy |
+| `$inspect(a, b)` | logs in development, and `.with(fn)` calls `fn` |
+
+`untrack`, `batch` and `getAbortSignal` are imported from `@re-runes/angular`.
+
+## Reactive built-ins
+
+`@re-runes/angular/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery` and `createSubscriber`. `@re-runes/angular/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
+
+## Server rendering
+
+Add `provideRunes()` to the app config, so that while hydrating, values from the browser first give what the server gave, and `provideRunesServer()` from `@re-runes/angular/server` to the server config. It is the request guard: module state is shared by every request, so a write to it while a request renders is refused, as in `@re-runes/react`.
+
+```ts
+// app.config.ts
+providers: [provideRunes(), provideClientHydration()];
+
+// app.config.server.ts
+providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer()];
+```
+
+## What is different from Svelte, and from `@re-runes/vue`
+
+- State lives in class fields and in `*.rune.ts` files: a component has no `let` in a script. A `$state` field of a class has a getter and a setter, which Angular's decorators work with as with any property.
+- `$effect` runs in the browser only, after Angular has rendered. Call it where Angular allows an effect, and do not write the state it reads, or it runs again (Angular reports an infinite change detection). Use `untrack` for a read that must not be followed.
+- Changes to a deep object (`$state({…})`) re-run every binding that read that object, not only those that read the part that changed. In an OnPush or zoneless app this only re-runs template functions.
+- `$effect.tracking` and `$inspect.trace` are errors. `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
+- Only `application` and `dev-server` have builders. `ng test`, `ng extract-i18n` and the webpack builders are not tried.
+- Parallel TypeScript compilation is turned off for the build (`NG_BUILD_PARALLEL_TS=0`), so that the compiler can read the changed files in the thread that it patches.
+- A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
+- A monorepo whose packages link `@re-runes/angular` needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.
+
+MIT licensed.

@@ -440,6 +440,14 @@ A spike, in `spikes/angular`; `@re-runes/angular` follows it (M25). Verified wit
 - **Effects.** `$effect` is `afterRenderEffect` (not on the server), `$effect.pre` is `effect`, `$effect.root` is `createWatch` (`@angular/core/primitives/signals`, semi-public) so that module-level roots need no injector.
 - **The request guard is possible**, with `AsyncLocalStorage.enterWith` in an environment initializer for the request and core's `created` and `checkWrite` in the handle. A `providedIn: 'root'` service with rune fields is the store per request.
 
+### Decisions from M25 (`@re-runes/angular`, `@re-runes/transform`)
+
+- **One published compiler.** `@re-runes/transform` is public, like every package: Vue and Angular depend on it and pass a `Target` (names and the runtime module). A private package that both bundled was the spike's proposal; a public one costs one more name to publish, and nobody has to read bundled copies.
+- **The builders load `@angular/build` from the workspace root**, so that they share the app's `typescript` (and `@angular/core`); the `readFile` patch must be made on the copy that Angular's compiler uses.
+- **The bridge does nothing on the server.** Both bridges return the plain read when core is on the server, so no browser listener is started during a server render.
+- **The guard is part of the Angular package, not of core**: `provideRunesServer()` sets core's `setServerRenderCheck` and enters `AsyncLocalStorage` in an environment initializer; `provideRunes()` carries the hydration flag from the server context to the first stable state.
+- **`$effect` is `afterRenderEffect`**, so it needs an injection context (constructor or field initializer) and does not run on the server.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

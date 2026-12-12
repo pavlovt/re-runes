@@ -1,0 +1,34 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+import { transform } from './src/transform.ts';
+
+const src = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
+
+// Rewrites the runes in test/sources, as the builders do.
+function runes() {
+  return {
+    name: 're-runes:angular',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      return /[\\/]test[\\/]sources[\\/][^?]*\.ts$/.test(id) ? transform(code, id) : null;
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [runes()],
+  resolve: {
+    alias: [
+      // The packages in their source, so that the tests do not need them built.
+      { find: /^@re-runes\/core$/, replacement: src('core/src/index.ts') },
+      { find: /^@re-runes\/core\/reactivity$/, replacement: src('core/src/reactivity.ts') },
+      { find: /^@re-runes\/core\/reactivity\/window$/, replacement: src('core/src/window.ts') },
+      { find: /^@re-runes\/transform$/, replacement: src('transform/src/index.ts') },
+      { find: /^@re-runes\/angular$/, replacement: src('angular/src/index.ts') },
+      { find: /^@re-runes\/angular\/internal$/, replacement: src('angular/src/internal.ts') },
+      { find: /^@re-runes\/angular\/reactivity$/, replacement: src('angular/src/reactivity.ts') },
+      { find: /^@re-runes\/angular\/reactivity\/window$/, replacement: src('angular/src/window.ts') },
+    ],
+  },
+  test: { include: ['test/*.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'] },
+});

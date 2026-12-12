@@ -1,0 +1,8 @@
+{
+  "schematics": {
+    "ng-add": {
+      "description": "Uses the builders of @re-runes/angular for build and serve.",
+      "factory": "./dist/schematics/ng-add.cjs#ngAdd"
+    }
+  }
+}

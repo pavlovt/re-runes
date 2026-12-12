@@ -16,6 +16,7 @@
       "@re-runes/core/reactivity": ["../core/src/reactivity.ts"],
       "@re-runes/core/reactivity/window": ["../core/src/window.ts"],
       "@re-runes/core/devtools": ["../core/src/devtools.ts"],
+      "@re-runes/transform": ["../transform/src/index.ts"],
       "@re-runes/vue": ["./src/index.ts"],
       "@re-runes/vue/internal": ["./src/internal.ts"],
       "@re-runes/vue/reactivity": ["./src/reactivity.ts"],
