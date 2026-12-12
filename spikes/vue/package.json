@@ -1,0 +1,17 @@
+{
+  "name": "re-runes-spike-vue",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": { "vue": "3.5.47" },
+  "devDependencies": {
+    "@babel/generator": "^7.29.17",
+    "@babel/parser": "^7.29.17",
+    "@babel/traverse": "^7.29.17",
+    "@babel/types": "^7.29.17",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/compiler-sfc": "3.5.47",
+    "@vue/server-renderer": "3.5.47",
+    "vite": "8.4.2"
+  }
+}

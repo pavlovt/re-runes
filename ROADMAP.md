@@ -401,13 +401,25 @@ Find out:
 
 **Done when:** a throwaway `<script setup>` counter, a todo list with a shared `*.rune.ts` store, and one class, running under Vite in dev and production; the answer to each question above in this milestone's result, with go or no-go; if go, the plan of M23 revised with what the spike found.
 
+**Result (2026-12-12): go.** The prototype is in [spikes/vue](spikes/vue) (Vue 3.5.47, Vite 8.4.2, `@vitejs/plugin-vue` 6.1.1); it is not a package, and M23 replaces it. Decisions in DESIGN.md under "Decisions from M22".
+
+- **The rewrite works.** 15 checks in a real browser pass in dev and in a production build, with no console warning: `$derived`, `$derived.by` and `$effect` with cleanup in `<script setup>`; a write from the template (`count = 0`); `v-model` on `$state`, also through a child; `$derived` from a prop and from destructured `defineProps`; a cart in a `*.rune.ts` file with a getter, a module-private assigned `$state` and an `$effect.root`; a class with `$state`, `$state.raw` and `$derived` fields, written from a template, in an array that a `$derived` filters. The rewrite is about 230 lines of Babel.
+- **What the spike found about the rewrite.** A template can assign (`v-model`, `@click="n++"`), which the script cannot see, so in a component a `let` is always a `ref` (a `const` object is `reactive`); in a rune file "assigned in this file" decides, as in React. Handles must be `const`, or the template compiler refuses `v-model`. A class instance with rune fields must be `markRaw`: `reactive([...])` wraps it in a proxy that cannot reach private fields. `untrack` is `pauseTracking`/`resetTracking` from `@vue/reactivity` (public, tested); `batch` is not needed, Vue's scheduler batches. `$effect` is `watchEffect` with `flush: 'post'`, `$effect.pre` is `'pre'`.
+- **Which reactivity: (a), the bridge, for what is built on core's graph.** Tested with `MediaQuery` and `ReactiveDate`: a change reaches the Vue template. Vue gives no hook for "the last one that read it is gone", and a read during render has no scope or instance, so a subscription made when read leaked (listeners 1, then 2 after a remount). Tied to the scope that was current when the object was made (in `setup`), it is released at unmount (0, then 1 after a remount). It lasts as long as its owner, where Svelte's lasts as long as something reads it; an object made at module level lasts for ever. `ReactiveMap` and `ReactiveSet` become `reactive(new Map())` and `reactive(new Set())`. `ReactiveURL` and `ReactiveURLSearchParams`, `persisted`, `searchParam` and the window values were not tried, and are expected to follow `MediaQuery` and `ReactiveDate`: a generic wrapper that reads through the bridge, about 60 lines plus a line or two per class. Rejected: (b), a graph backed by Vue's reactivity (a rewrite of batch, owners, abort signals and the guard for nothing a user sees), and compiling `$state` to core signals with a bridge in every template, as React does (two reactivity systems on the main path, `watch` on state would not work, devtools would show opaque refs).
+- **Lost: the request guard.** `reactive` has no write hook, so "module state changed while rendering on the server" cannot be refused. Server rendering twice showed the second request with the first one's items (1, then 2). A component's `$effect` does not run on the server; an `$effect.root` in a rune file runs at import, as in React. To do in M23: the limit in the docs, a per-request store (provide/inject) as `createContextStore` is for React, and `setHydrating` around the mount of a server-rendered app.
+- **The transform: not split.** In `transform/index.ts` the `Transform` class is 1,621 of 2,273 lines. What a Vue emitter could take from it is the class-field analysis (`findField`, `checkField`, `checkDerivedField`, `privateUses`: about 230 lines, with an emitter of its own), the finding and checking of runes (about 100) and helpers (about 80). The Vue emitter is about 230 lines, and at most about 100 of them would be shared: well under half, and it would mean taking apart a class that React's tests depend on. So `packages/vue` gets its own transform and there is no `@re-runes/compiler`. Angular is class-based and needs the class-field analysis; split it then, with two users (M24).
+- **Not checked.** Vue devtools (the extension): `ref`, `reactive` and `computed` in `<script setup>` are plain Vue handles and it shows them, but accessors on a class prototype probably show as nothing; check in M23. Source maps (the spike replaces the script block without one), `vue-tsc` on the templates, webpack and `vue-cli`, Nuxt, HMR.
+- **Known gaps of the prototype,** for M23: a type-only field declaration (`n: number;`) hides the accessors (React's `shadows`); an assigned `export let` is not refused; writable `$derived`; `getAbortSignal`; `$inspect`.
+
 ### M23 — `@re-runes/vue`
 
 Built after a go from M22, in `packages/vue`. Its pieces are named by the spike; expected:
 
 - The runes as Vue's types (`$state` and the rest from `@re-runes/vue`, with real types, as in React), and the errors for a file that was not compiled.
 - The transform for `.vue` and `*.rune.ts`, with the Vite plugin (`@re-runes/vue/vite`) and the ESLint rules that apply (the React ones about hooks and snapshots do not).
-- Shared state in `*.rune.ts` files, the reactive classes, `persisted`, `searchParam`, `MediaQuery` and the window values, as M22 decided.
+- Its own transform (from `spikes/vue`, with source maps and the gaps listed in M22), in `packages/vue`: no shared compiler package.
+- Shared state in `*.rune.ts` files; `ReactiveMap` and `ReactiveSet` as `reactive(new Map())` and `reactive(new Set())`; `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values through the bridge to `@re-runes/core`, which lasts as long as its owner (M22). Try the three the spike did not.
+- Server rendering: a per-request store, `setHydrating` around `app.mount`, and the missing request guard in the docs. Check Vue devtools and `vue-tsc`.
 - A Vue example in `examples/vue` with Playwright tests (dev and production), the counter, todos, a shared store, a class, `persisted` and a reload, and a CI job.
 - Tests: the conformance samples of Svelte's rune tests that apply (as in "Conformance with Svelte's rune samples"), transform fixtures, and behaviour tests on transformed source.
 - Docs in the repo's `docs/` structure (see M26): getting started, what differs from `ref` and `reactive`, coming from Vue's reactivity, limits.
@@ -461,11 +473,11 @@ Decided (2026-12-12), for Phase 5:
 - **Every package is public**, `@re-runes/core` included. It is published and not bundled into the framework packages, so a fix to core is one release and there is one copy of the runtime.
 - **React moves to `packages/react`**, as the other frameworks will. Its name and `exports` stay.
 - **One version for all packages** (a changesets `fixed` group). Assumed, to be changed if it gets in the way.
-- **The transform is split with the Vue spike (M22)**, not before: the line between shared analysis and per-framework output is drawn with a second user of it. Until then it moves intact into `packages/react`.
+- **The transform is not split for Vue** (M22, 2026-12-12): less than half of what a Vue emitter needs is shared with React's. `packages/vue` has its own. The class-field analysis is split out when Angular needs it (M24), with two users.
 - **Vue and Angular start with a spike** and go on only on a go.
 
 Still open:
 
-- **Which reactivity Vue and Angular use** for values built on core's graph (M22, M24).
+- **Which reactivity Angular uses** for values built on core's graph (M24). Vue's is decided: Vue's own for `$state`, `$derived` and `$effect`, and a bridge for what core's graph builds (M22).
 
 - **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension and the shape of its messages are checked (see M18); only the click is not. Nothing in the code is expected to change.

@@ -395,6 +395,31 @@ In the Next.js App Router the router owns the URL, and a Server Component gets i
 
 **Verification.** The unit tests use a stub of the part of the extension's API that is listed here, written from the extension's documentation. The real extension has not been tried: that needs it installed in a browser.
 
+### Decisions from M22 (Vue)
+
+A spike, in `spikes/vue`; `@re-runes/vue` follows it (M23). Verified with Vue 3.5.47 and Vite 8.4.2.
+
+**Vue's own reactivity** is used for the runes: Vue runs `setup` once and already has `ref`, `reactive`, `computed` and `watchEffect`, so none of the React runtime (snapshots, hook rules, render mode) is needed. `@re-runes/core`'s graph is not used for `$state`, `$derived` and `$effect` in Vue.
+
+| Written | Becomes |
+|---|---|
+| `let x = $state(v)` in `<script setup>` | `const x = ref(v)`, reads and writes get `.value` |
+| `const x = $state({…})` in `<script setup>` | `const x = reactive({…})`, read as written |
+| `$state` in a `*.rune.ts` file | `reactive` if never assigned in the file and an object; otherwise `ref`, as in React |
+| `$state.raw(v)` | `shallowRef(v)` |
+| `$derived(e)`, `$derived.by(fn)` | `computed(() => e)`, `computed(fn)` |
+| `$effect(fn)`, `$effect.pre(fn)` | `watchEffect` with `flush: 'post'`, `'pre'`; the function's return value is the cleanup |
+| `$effect.root(fn)` | an `effectScope`, returning its stop |
+| `$state.snapshot(v)` | a plain copy of `toRaw(v)` |
+| class field `done = $state(false)` | a private `ref` with a getter and setter; the constructor calls `markRaw(this)` |
+
+- **A `let` of `<script setup>` is always a `ref`.** A template can assign (`v-model`, `@click="n++"`), and the script cannot see it. The handle is declared `const`, which Vue needs for `v-model`.
+- **A class instance with rune fields is `markRaw`.** `reactive` would wrap it in a proxy, through which a private field cannot be reached. As in Svelte, instances are not proxied; the fields carry the reactivity.
+- **`untrack` is `pauseTracking` and `resetTracking`** of `@vue/reactivity`. There is no `batch`: Vue's scheduler batches.
+- **What core's graph builds reaches Vue through a bridge.** `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values keep working on core's graph; a read that Vue makes also reads a `shallowRef` that a core effect bumps when the value changes. Vue has no hook for "nobody reads it any more", and a read during render has no scope or instance to tie a release to. So the core effect lives as long as the scope that was current when the object was made (`setup`), and for ever for an object made at module level. `ReactiveMap` and `ReactiveSet` are Vue's own `reactive(new Map())` and `reactive(new Set())`.
+- **No request guard.** `reactive` has no write hook, so writing module state while a server renders cannot be refused as it is in React. The docs say so; a per-request store is the remedy.
+- **No shared transform.** About 40% of what a Vue emitter needs is shared with `transform/index.ts`. Each framework has its own transform until a second user of the class-field analysis (Angular, M24) makes splitting it worth it.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
