@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.6.4
+
+### Patch Changes
+
+- The runtime that has no React in it is now its own package, `@re-runes/core`, which `@re-runes/react` depends on. Nothing changes for users: every entry of `@re-runes/react`, `./reactivity`, `./reactivity/window` and `./devtools` included, has the same exports. `package.json` now lists the entries that check, on the server, whether a request is rendering under `sideEffects`, where it said that nothing has side effects, so that a bundler cannot drop that check.
+
 ## 0.6.3
 
 ### Patch Changes
