@@ -4,6 +4,9 @@
 
 import { batch, effect } from './core/graph';
 import { proxyVersion, snapshot } from './core/proxy';
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };

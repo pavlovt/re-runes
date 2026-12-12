@@ -26,6 +26,7 @@ import {
   type Subscriber,
 } from '../core/graph';
 import { inComponent, setWriteRenderCheck } from '../core/guard';
+import type { DerivedRune, StateRune } from '../core/helpers';
 import { setHydrating } from '../core/hydration';
 import {
   type ReadKey,
@@ -58,14 +59,7 @@ export interface RuneScope {
   readonly store?: ScopeStore;
 }
 
-export interface StateRune<T> {
-  get(): T;
-  set(value: T): T;
-}
-
-export interface DerivedRune<T> {
-  get(): T;
-}
+export type { DerivedRune, StateRune };
 
 // Whether a rune component is rendering. It starts in useRuneScope and ends at
 // the first of: the commit, a throw (see withRunes), or the next microtask.

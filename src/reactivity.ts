@@ -4,6 +4,9 @@
 
 import { batch, isTracking, signal, type Signal } from './core/graph';
 import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './core/proxy';
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
 
 /** What code sees of a value that is held: a snapshot of state, during render. */
 const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);

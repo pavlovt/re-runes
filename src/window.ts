@@ -4,6 +4,9 @@
 
 import type { Cleanup } from './core/graph';
 import { ReactiveValue } from './subscriber';
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
 
 type Start = (update: () => void) => Cleanup;
 

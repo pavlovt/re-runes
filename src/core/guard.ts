@@ -3,8 +3,6 @@
 // in production too. In development the same writes throw in the browser as well,
 // where they would update other components in the middle of a render.
 
-import { cache } from 'react';
-
 // Not `window`, which some servers define.
 export const SERVER = typeof document === 'undefined';
 
@@ -26,19 +24,11 @@ export function setWriteRenderCheck(check: () => boolean): void {
 /** How many components are being called. */
 let depth = 0;
 
-// A Server Component is not called through `inComponent`. React remembers a cached
-// call only while it renders a request, so two calls give the same object only then:
-// not in a Server Action or route handler, and never with the React that renders in
-// the browser or to HTML. This is not set up by whoever builds for the server: a
-// bundler may leave out a module that is only passed through, with what it would do.
-const probe = cache(() => ({}));
-let alsoRendering = (): boolean => {
-  try {
-    return probe() === probe();
-  } catch {
-    return false;
-  }
-};
+// A Server Component is not called through `inComponent`, so the framework package
+// says whether a request is rendering (React does it with `cache()`, in
+// `src/react/request.ts`). It is not done by a module that only runs for its side
+// effects: a bundler may leave such a module out, with what it would do.
+let alsoRendering = (): boolean => false;
 /** State that was not created during a render. */
 const shared = new WeakSet<object>();
 
@@ -54,7 +44,7 @@ export function inComponent<R>(render: () => R): R {
   }
 }
 
-/** Lets a test say that a request is being rendered. */
+/** Lets the framework layer, or a test, say that a request is being rendered. */
 export function setServerRenderCheck(check: () => boolean): void {
   alsoRendering = check;
 }

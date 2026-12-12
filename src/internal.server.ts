@@ -5,6 +5,9 @@
 import { Signal, Source, type Cleanup, type EffectFn } from './core/graph';
 import { Lazy } from './core/proxy';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
 
 export type { DerivedRune, RuneScope, StateRune };
 export { computed, isTracking } from './core/graph';

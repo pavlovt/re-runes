@@ -24,6 +24,9 @@ import { untrack } from './core/graph';
 import { SERVER } from './core/guard';
 import { effect, effectRoot, hasOwner } from './core/owner';
 import { raw, snapshot } from './core/proxy';
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
 
 let defaultClient: QueryClient | undefined;
 

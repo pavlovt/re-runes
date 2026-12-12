@@ -27,7 +27,20 @@
   "files": [
     "dist"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/internal.js",
+    "./dist/internal.cjs",
+    "./dist/internal.server.js",
+    "./dist/internal.server.cjs",
+    "./dist/reactivity.js",
+    "./dist/reactivity.cjs",
+    "./dist/window.js",
+    "./dist/window.cjs",
+    "./dist/devtools.js",
+    "./dist/devtools.cjs",
+    "./dist/query.js",
+    "./dist/query.cjs"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,13 +1,22 @@
 // The guard against writing shared state while a server renders must survive a
 // production bundler, however little of the runtime an app uses. package.json says
-// the package has no side effects, so nothing may depend on a module being run.
+// that only the entries which call `serverRenderCheck()` have side effects, so that
+// a bundler keeps them even when an app imports only names they pass on.
 import { rspack } from '@rspack/core';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'vitest';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const source = path('../../src/').replaceAll('\\', '/');
+
+// The entries that package.json lists, from `./dist/x.js` to `src/x.ts`.
+const listed = async (): Promise<string[]> => {
+  const { sideEffects } = JSON.parse(await readFile(path('../../package.json'), 'utf8')) as {
+    sideEffects: string[];
+  };
+  return [...new Set(sideEffects.map((file) => file.replace(/^\.\/dist\/(.*)\.c?js$/, '$1')))];
+};
 
 // React's cache(), which remembers a call only while a request renders.
 const REACT = `export function cache(fn) {
@@ -21,6 +30,7 @@ async function bundle(name: string, code: string): Promise<{ visit: () => void }
   await mkdir(folder, { recursive: true });
   await writeFile(`${folder}entry.ts`, code.replaceAll('SRC/', source));
   await writeFile(`${folder}react.js`, REACT);
+  const entries = await listed();
   const compiler = rspack({
     mode: 'production',
     devtool: false,
@@ -29,6 +39,10 @@ async function bundle(name: string, code: string): Promise<{ visit: () => void }
     resolve: { extensions: ['.ts', '.js'], alias: { react$: `${folder}react.js` } },
     module: {
       rules: [
+        {
+          test: (file: string) => entries.some((entry) => file.replaceAll('\\', '/').endsWith(`/src/${entry}.ts`)),
+          sideEffects: true,
+        },
         { test: /\.ts$/, loader: 'builtin:swc-loader', options: { jsc: { parser: { syntax: 'typescript' } } } },
       ],
     },
@@ -66,4 +80,15 @@ test.each([
   expect(() => app.visit()).not.toThrow();
   stage.requestRenders = true;
   expect(() => app.visit()).toThrow('module-level state was changed while rendering on the server');
+});
+
+test('every entry that calls serverRenderCheck() is listed in sideEffects', async () => {
+  const listedEntries = await listed();
+  const calling: string[] = [];
+  for (const file of await readdir(path('../../src/'))) {
+    if (file.endsWith('.ts') && (await readFile(path(`../../src/${file}`), 'utf8')).includes('\nserverRenderCheck();')) {
+      calling.push(file.replace(/\.ts$/, ''));
+    }
+  }
+  expect(calling.sort()).toEqual(listedEntries.sort());
 });

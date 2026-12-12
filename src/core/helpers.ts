@@ -1,6 +1,15 @@
-// Parts of the generated code that need no React, so the server build has them too.
+// Parts of the generated code that need no framework, so the server build has them too.
 
-import type { StateRune } from '../react/runes';
+/** What generated code holds for a variable of `$state`: read and write through it. */
+export interface StateRune<T> {
+  get(): T;
+  set(value: T): T;
+}
+
+/** The same for a value that is only read, such as a `$derived`. */
+export interface DerivedRune<T> {
+  get(): T;
+}
 
 /** For object literals with accessors, which React Compiler does not accept. */
 export function accessors<T extends object>(target: T, definitions: PropertyDescriptorMap): T {

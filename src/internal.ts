@@ -1,4 +1,9 @@
 // The runtime that generated code uses. Not for hand-written imports.
+
+import { serverRenderCheck } from './react/request';
+
+serverRenderCheck();
+
 export { computed, isTracking } from './core/graph';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from './core/proxy';
 export { accessors, update, updatePre } from './core/helpers';
