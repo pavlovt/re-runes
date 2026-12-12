@@ -11,7 +11,9 @@ import { describe, expect, test } from 'vitest';
 import { sharedImports } from '../src/follow';
 import { transform } from '../src/transform';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
+// The repository, where docs/ and README.md are, and the package they describe.
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replaceAll('\\', '/');
+const PACKAGE = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
 const CHECKED = ['ts', 'tsx', 'js', 'jsx'];
 const OTHER = ['', 'powershell', 'sh', 'text'];
 
@@ -169,7 +171,7 @@ function typeCheck(): Map<string, string[]> {
     checkJs: true,
     allowImportingTsExtensions: true,
     types: [],
-    baseUrl: ROOT,
+    baseUrl: PACKAGE,
     paths: {
       '@re-runes/react': ['src/index.ts'],
       '@re-runes/react/reactivity': ['src/reactivity.ts'],
@@ -194,7 +196,7 @@ function typeCheck(): Map<string, string[]> {
       : ts.createSourceFile(file, text, language);
   };
 
-  const program = ts.createProgram([...files.keys(), `${ROOT}src/node.d.ts`], options, host);
+  const program = ts.createProgram([...files.keys(), `${PACKAGE}src/node.d.ts`], options, host);
   const found = new Map<string, string[]>();
   for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
     const file = diagnostic.file?.fileName ?? '';

@@ -9,3 +9,7 @@ coverage/
 next-env.d.ts
 test-results/
 playwright-report/
+
+# Copied in by `prepack`, from the root
+packages/*/README.md
+packages/*/LICENSE
