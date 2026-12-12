@@ -84,4 +84,30 @@ devtools(cart, { name: 'cart' });
 - **Time travel:** jumping to an entry, `Rollback` and `Reset` set the state in place, so every component and effect that reads it updates, and the jump is not listed as a change. `Commit` makes the current state the new starting point. Importing a state and replaying actions are not supported: the entries are descriptions of changes, not actions that can be dispatched.
 - **Only in development.** It does nothing in a production build, on the server, or when the extension is not installed. The state is not changed by anything else the extension can do.
 - **Primitives:** a `$state` number or string is copied when passed, so it cannot be shown. Keep it in an object.
+### Using it
 
+1. **Install the extension.** Redux DevTools is in the extension store of Chrome, Edge and Firefox (see its [repository](https://github.com/reduxjs/redux-devtools)). Install it once; nothing else is needed in the project.
+2. **Call `devtools`** where the state is made, as above, and run the app in development (`vite` or `next dev`).
+3. **Open the page, then your browser's developer tools, and the Redux tab.** The extension lists each connection by the `name` you gave it, so pick `cart` there. Its first entry is the state when `devtools` was called. Each change you make in the page adds an entry, and the state shown is that entry's snapshot.
+4. **Click an entry to go back to it.** The state is set to that snapshot, and everything that reads it, components and effects, updates. Click the last entry to return. `Reset` goes back to the first entry, and `Rollback` to the last `Commit` (or the first entry).
+
+A class instance is passed the same way. Its rune fields are shown, and a jump writes them back through their setters:
+
+```ts file=todo-devtools.rune.ts
+import { $state } from '@re-runes/react';
+import { devtools } from '@re-runes/react/devtools';
+
+class Todo {
+  done = $state(false);
+  text = $state('milk');
+}
+
+export const todo = new Todo();
+
+devtools(todo, { name: 'todo' });
+```
+
+- **Several stores:** call `devtools` once for each, with a different `name`. Each is its own instance in the extension, with its own list of entries.
+- **Next.js:** call it in the `'use client'` file, or a `*.rune` file that one imports, that makes the state. On the server it does nothing, so the same file is safe to render there; in the browser it connects when the module loads.
+- **Without the extension, and in production,** the call does nothing, so it can stay in the code.
+- **Tried so far:** the connection, the entries and the messages for jumps, rollback, reset and commit are tested, and the entries were seen with the real extension. A jump made by clicking in its panel has not been tried by hand yet; if it does not do what step 4 says, please [open an issue](https://github.com/pavlovt/re-runes/issues).
