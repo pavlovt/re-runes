@@ -24,7 +24,7 @@ The aim is to prove the risky parts work before building everything: tracking wh
 
 ### M1 — Signal core (no React)
 
-Folder `src/core/`. A small push-pull reactive graph:
+Folder `packages/core/src/`. A small push-pull reactive graph:
 
 - `signal(v)`: `get`, `set`, equality check (`Object.is`).
 - `computed(fn)`: lazy, cached, auto-tracked dependencies, recomputes only when a dependency changed.
@@ -41,7 +41,7 @@ Folder `src/core/`. A small push-pull reactive graph:
 
 ### M2 — React binding and the render-scope spike (go/no-go #1)
 
-Folder `src/react/`. Write the code the transform will later generate **by hand**, to test the runtime in React first.
+Folder `packages/react/src/react/`. Write the code the transform will later generate **by hand**, to test the runtime in React first.
 
 - `useRuneScope`, `useStateRune`, `useRawRune`, `useDerivedRune`.
 - Subscription through `useSyncExternalStore`, keyed on a version number of the signals read in the last committed render.
@@ -62,7 +62,7 @@ Test setup: React 19, `@testing-library/react`, and the React Compiler Babel plu
 
 ### M3 — The transform
 
-Folder `src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/generator` internally (mature, gives source maps; the user never configures Babel). Revisit oxc only if speed is a problem.
+Folder `packages/react/src/transform/`. Parser: `@babel/parser` + `@babel/traverse` + `@babel/generator` internally (mature, gives source maps; the user never configures Babel). Revisit oxc only if speed is a problem.
 
 - Rewrite files that import from `@re-runes/react` or from a `*.rune` path; skip all others (text check before parsing). Runes outside components and hooks only in `*.rune` files.
 - Find runes by their import binding, not by name, so aliasing and shadowing work.
@@ -157,7 +157,7 @@ As in Svelte: `class Todo { done = $state(false); text = $state.raw(''); label =
 
 **Done when:** every item in the list above has its page or section; a fresh Next.js app (`create-next-app`) works by following only the getting-started page; every code sample in the docs is checked by a test or the type checker.
 
-**Result (2026-12-08):** done. The pages are in `docs/`; `test/docs.test.ts` type-checks and compiles every sample and checks the links. A new `create-next-app` app worked by following the getting-started page, with the packed package, in `next dev` and `next start`. The Vite page was tried on 2026-12-09 on a new `create-vite` react-ts app (Vite 8.4, TypeScript 7, the published 0.5.0): `tsc -b` and `vite build` pass, and in `vite dev` the counter, the derived value and the shared cart update on click, with no console errors.
+**Result (2026-12-08):** done. The pages are in `docs/`; `packages/react/test/docs.test.ts` type-checks and compiles every sample and checks the links. A new `create-next-app` app worked by following the getting-started page, with the packed package, in `next dev` and `next start`. The Vite page was tried on 2026-12-09 on a new `create-vite` react-ts app (Vite 8.4, TypeScript 7, the published 0.5.0): `tsc -b` and `vite build` pass, and in `vite dev` the counter, the derived value and the shared cart update on click, with no console errors.
 
 ### M10 — Website
 
@@ -214,10 +214,10 @@ Tracking reads at run time does not work here: React Compiler skips cached reads
 **Spike result (2026-12-08): go, one key level, for proxies and for class instances.**
 
 - The runtime already has what the hook needs. A proxy keeps one signal per key (`Meta.props`, bumped on every write to that key), and each object below it has its own deep version. A class instance has one signal per rune field.
-- Measured with a script over every component and hook in both examples and `test/react/sources` that reads an exported `$state` object: 12 of 12 would narrow, and none falls back. Array reads (`todos.items.map`) are on a key of the object (`items`), so they narrow too.
+- Measured with a script over every component and hook in both examples and `packages/react/test/react/sources` that reads an exported `$state` object: 12 of 12 would narrow, and none falls back. Array reads (`todos.items.map`) are on a key of the object (`items`), so they narrow too.
 - But every exported object there has a single key (`{ items }`, `{ names }`), because our own code follows the "split the state into several exports" advice. So narrowing would skip no render in this code, and the measured gain is zero. The gain is for stores with several keys, such as `$state({ user, theme, sidebarOpen })`, and for classes with several fields (`todoList.items` and `todoList.filter`), which Svelte 5 users write a lot. Class instances are subscribed as a whole today (`useShown` registers the instance's deep version), so the same narrowing should apply to their fields.
 - Does not help: a list re-rendering when one item inside it changes (`todos.items` changes when one todo is toggled). `memo` rows still skip.
-- Needs first: the transform and `src/react/runes.ts` changes for plain calls, methods and nested getters (Known limits) to land, since they touch the same hooks.
+- Needs first: the transform and `packages/react/src/react/runes.ts` changes for plain calls, methods and nested getters (Known limits) to land, since they touch the same hooks.
 - Add a test store with several keys and a class with several fields, so the tests show renders being skipped.
 
 **Done when:** a component reading `cart.owner` does not re-render when `cart.items` changes, and one reading `list.filter` does not when `list.items` changes, with and without React Compiler; every fallback case has a fixture and a behaviour test that it still updates; the Next.js and Vite examples pass; `limits.md` and `comparison.md` ("What re-renders") are updated.
@@ -284,7 +284,7 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 
 **Done when:** unit tests with a stub of the extension's API; a manual check with the real extension recorded in the milestone result.
 
-**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **Checked with the real extension on 2026-12-09, in part.** In Chrome with Redux DevTools installed, on a new Vite app with the published 0.5.0, `devtools(cart, { name: 'cart' })` called `connect({ name: 'cart' })`, `init` with the state and `subscribe`, and each push to the cart called `send({ type: 'update items' }, state)` once, with no errors. **Not checked in a browser:** the panel itself (the list of entries, and a jump, rollback or reset made there), because the panel is browser UI that page automation cannot reach; the extension's standalone window cannot be opened either, since the browser tools refuse `chrome-extension://` URLs. **Checked against the extension's source on 2026-12-12** (reduxjs/redux-devtools, `main`): for an instance made with `connect`, a `DISPATCH` message reaches `subscribe` with the monitor's action as `payload` and `state` as JSON text, for `JUMP_TO_STATE` (the state at that index), `JUMP_TO_ACTION` (the state of that action) and `ROLLBACK` (the first, committed state); `COMMIT` and `RESET` carry no state (`nonReduxDispatch` in `packages/redux-devtools-app`, `connect` in `extension/src/pageScript/api`). That is what the stub in `test/devtools.test.ts` sends and what `devtools` reads, so a click in the panel is expected to work, but it is not tried. Decisions in DESIGN.md under "Decisions from M18".
+**Result (2026-12-08):** done, with one check missing. `devtools(state, { name })` in `@re-runes/react/devtools`: a snapshot per change, jumps, rollback, reset and commit applied back. The unit tests pass against a stub of the extension's API. **Checked with the real extension on 2026-12-09, in part.** In Chrome with Redux DevTools installed, on a new Vite app with the published 0.5.0, `devtools(cart, { name: 'cart' })` called `connect({ name: 'cart' })`, `init` with the state and `subscribe`, and each push to the cart called `send({ type: 'update items' }, state)` once, with no errors. **Not checked in a browser:** the panel itself (the list of entries, and a jump, rollback or reset made there), because the panel is browser UI that page automation cannot reach; the extension's standalone window cannot be opened either, since the browser tools refuse `chrome-extension://` URLs. **Checked against the extension's source on 2026-12-12** (reduxjs/redux-devtools, `main`): for an instance made with `connect`, a `DISPATCH` message reaches `subscribe` with the monitor's action as `payload` and `state` as JSON text, for `JUMP_TO_STATE` (the state at that index), `JUMP_TO_ACTION` (the state of that action) and `ROLLBACK` (the first, committed state); `COMMIT` and `RESET` carry no state (`nonReduxDispatch` in `packages/redux-devtools-app`, `connect` in `extension/src/pageScript/api`). That is what the stub in `packages/core/test/devtools.test.ts` sends and what `devtools` reads, so a click in the panel is expected to work, but it is not tried. Decisions in DESIGN.md under "Decisions from M18".
 
 ### M19 — `$inspect.trace`
 
@@ -306,15 +306,15 @@ SvelteKit's `snapshot` keeps state, such as a form being filled in or an open pa
 - **Blind spot (no-go):** an untransformed component with no runes component rendering around it. `rendering` is set only by `useRuneScope`, so nothing says a render is running. React's own dispatcher (`ReactSharedInternals.H`) cannot replace it: in development it is also non-null while event handlers run, and it gave false positives in 10 of the 13 Vite tests that ran. No other reliable signal was found. Those cases stay in `limits.md`.
 - **Already covered:** a factory or class that creates state while a runes component renders throws in development with a message that names `useFactory` (`instanceMeta`). A check of plain `state()` and `raw()` calls found nothing more, so it is not worth adding. It has the same blind spot.
 - **Not examined:** a plain object changed after it was put into state (it cannot be seen at run time without freezing the user's object, which is too invasive; at most a lint rule for the literal case), a render prop given live state, a `$derived` that reads a `MediaQuery` only in a handler, and the useEffect deps loop of the Limits page.
-- **For the build:** the spike attributed reads to the scope that began last. It needs one scope per render, and a test with StrictMode, Suspense and `startTransition`. The message needs wording; once per object and key. The prototype was a patch of about 190 lines to `src/core/proxy.ts` and `src/react/runes.ts`; it is not in the repo.
+- **For the build:** the spike attributed reads to the scope that began last. It needs one scope per render, and a test with StrictMode, Suspense and `startTransition`. The message needs wording; once per object and key. The prototype was a patch of about 190 lines to `packages/core/src/proxy.ts` and `packages/react/src/react/runes.ts`; it is not in the repo.
 
 **Done when:** the warning exists with a test for each case it covers and a test that the cases above do not warn; the Vite and Next.js examples pass with the warning on; `limits.md` says which silent cases now warn and which still do not.
 
-**Result (2026-12-09):** done, released as 0.6.0. The reads are recorded in `src/core/proxy.ts` (the `get` trap and `FieldSignal.get`, development only) and checked in `src/react/runes.ts` at the layout-effect commit. One session holds everything read from the first rune scope until the commit, and a read counts as followed if any scope of the session follows it, because a custom hook with runes is a scope of its own; this can miss a warning (a plain child that reads what its runes parent follows) but not give a false one. 9 tests in `test/react/runes/silent-gaps.test.tsx`, with and without React Compiler; the Vite example (23 tests) and the Next.js example in dev with webpack and Turbopack (56 tests) ran with the warning captured and gave none. The warning is once for each state and key for the life of the page.
+**Result (2026-12-09):** done, released as 0.6.0. The reads are recorded in `packages/core/src/proxy.ts` (the `get` trap and `FieldSignal.get`, development only) and checked in `packages/react/src/react/runes.ts` at the layout-effect commit. One session holds everything read from the first rune scope until the commit, and a read counts as followed if any scope of the session follows it, because a custom hook with runes is a scope of its own; this can miss a warning (a plain child that reads what its runes parent follows) but not give a false one. 9 tests in `packages/react/test/react/runes/silent-gaps.test.tsx`, with and without React Compiler; the Vite example (23 tests) and the Next.js example in dev with webpack and Turbopack (56 tests) ran with the warning captured and gave none. The warning is once for each state and key for the life of the page.
 
 ### Conformance with Svelte's rune samples
 
-**Result (2026-12-08):** done. `test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Two differences are documented: a cleanup reads a `$derived` as it is now, and a snapshot from render put into new state is a copy. The port also found a bug, fixed the same day: a plain object that holds itself, given to `$state` and rendered, overflowed the stack. Within one state tree, an object met again below itself now resolves to the proxy above it; two separate `$state` of one object stay independent.
+**Result (2026-12-08):** done. `packages/react/test/react/runes/svelte.test.tsx` ports 32 samples of Svelte's `runtime-runes` (state proxies, snapshots, deriveds, class fields) to React, with and without React Compiler. Samples that test Svelte's DOM, `bind:` or warnings are left out, and the header of the file lists them and each change made to a port. Two differences are documented: a cleanup reads a `$derived` as it is now, and a snapshot from render put into new state is a copy. The port also found a bug, fixed the same day: a plain object that holds itself, given to `$state` and rendered, overflowed the stack. Within one state tree, an object met again below itself now resolves to the proxy above it; two separate `$state` of one object stay independent.
 
 ### Released after M19
 
@@ -328,7 +328,7 @@ Not milestones of their own; details in [CHANGELOG.md](CHANGELOG.md).
 
 - **`await` in `$derived`** (Svelte 5.36): would map onto Suspense through `use()`, but overlaps the TanStack Query integration and needs its own design for transitions and server rendering. Revisit when users ask.
 - **SvelteKit remote functions:** this is data loading, which Next.js Server Actions and TanStack Query already cover.
-- **Undo history and MobX `reaction`:** done as a docs recipe, not a feature: [docs/recipes.md](docs/recipes.md) (2026-12-12). Both are a few lines with `$state.snapshot` and `untrack`, and `test/react/runes/recipes.test.tsx` runs the recipes.
+- **Undo history and MobX `reaction`:** done as a docs recipe, not a feature: [docs/recipes.md](docs/recipes.md) (2026-12-12). Both are a few lines with `$state.snapshot` and `untrack`, and `packages/react/test/react/runes/recipes.test.tsx` runs the recipes.
 
 ## Phase 5 — Vue and Angular (proposed 2026-12-12)
 
@@ -375,6 +375,17 @@ examples/, docs/, DESIGN.md, ROADMAP.md, scripts/   stay at the root until M26
 **Not in this milestone:** splitting the transform (M22 decides it with a second user in hand), any Vue or Angular code, moving `docs/`.
 
 **Done when:** the six steps pass; `npm pack` of both packages reviewed; the tarballs install into both examples and their tests pass; the Vite example's Playwright tests pass locally and all CI jobs pass; the user has set up `@re-runes/core` on npm and approved publishing.
+
+**Result (2026-12-12):** done, **not published**. The steps are as written, in four commits, with these differences:
+
+- **Step 1.** A bundler skipped `internal.server`, which only passes names on, and with it the call that registers the request check; `leak-guard.test.ts` failed, as the risk said it could. Fix: `src/react/request.ts` has `serverRenderCheck()`, each entry that can create state calls it at the top of its module, and those entries are listed under `sideEffects` in `package.json`. The test builds with that list and checks that it matches the entries that call it. The shipped `dist` was also bundled with rspack in production mode and refuses the write.
+- **Step 3.** Core's index exports `effect` (the one with an owner) and `graphEffect` (the graph's own), since both modules had one; `readParam` and `writeParam` are exported for `next/navigation`. The react tests that need core's source read it through aliases in `vitest.config.ts` and `paths` in `tsconfig.json`, so they do not need it built.
+- **Step 4.** The Publish workflow publishes each package whose version is not on npm; `RELEASING.md` has a "A new package" section.
+- **Version.** 0.6.4 for both packages.
+
+**Checked:** 143 test files and 1594 tests (2 expected failures), as before the split: 18 files in core, 125 in react. The exports map of `@re-runes/react` and the names each entry exports are the same as before, and its tarball lists the same files (only type chunks that moved to core are gone). The Vite example passes 49 of 49 and the Next.js example 108 of 108 (Turbopack and webpack, dev and production) against the packages in `packages/`. Not checked: CI on GitHub, and `npm publish` of either package.
+
+**Left for the user:** publish `@re-runes/core` once by hand and set up its trusted publisher (see RELEASING.md), then publish 0.6.4 of both.
 
 ### M22 — Vue spike (go/no-go)
 

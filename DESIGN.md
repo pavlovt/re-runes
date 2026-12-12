@@ -296,7 +296,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 ### Decisions from M8
 
-**One plugin** (`src/unplugin.ts`) serves Vite, Rollup, esbuild, webpack and Rspack, as `@re-runes/react/vite` and so on, each the default export. Next.js keeps its own setup, because Turbopack takes loaders only. Both follow imports to rune files with the same code (`src/follow.ts`), through each bundler's own resolver.
+**One plugin** (`packages/react/src/unplugin.ts`) serves Vite, Rollup, esbuild, webpack and Rspack, as `@re-runes/react/vite` and so on, each the default export. Next.js keeps its own setup, because Turbopack takes loaders only. Both follow imports to rune files with the same code (`packages/react/src/follow.ts`), through each bundler's own resolver.
 
 **Vite** keeps what it has for a file when a barrel it imports changes, so the plugin invalidates the files whose rewrite depended on that barrel. It also has Vite prepare `@re-runes/react/internal` up front, which only rewritten code imports.
 
@@ -365,7 +365,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 In the Next.js App Router the router owns the URL, and a Server Component gets it as a prop; an instance outside React cannot see either, so state read there would differ between the server render and the first client render. So the Next.js version is a hook, `useSearchParam` from `@re-runes/react/next/navigation`, that wraps `useSearchParams`, `usePathname` and `useRouter`: server rendering and the browser read the same value, and a change goes through `router.replace` or `push` with `scroll: false`. It is not state of re-runes (React re-renders it through Next.js), so it needs nothing from the transform.
 
-**Its own entry.** `@re-runes/react/next` imports `node:url` for the loader path, which a Client Component cannot bundle. `next` is an optional peer dependency; the package builds against a small ambient declaration of the three hooks (`src/next-modules.d.ts`).
+**Its own entry.** `@re-runes/react/next` imports `node:url` for the loader path, which a Client Component cannot bundle. `next` is an optional peer dependency; the package builds against a small ambient declaration of the three hooks (`packages/react/src/next-modules.d.ts`).
 
 **`set(value)`, not `current = value`, in the hook.** React Compiler rejects assignments to what a hook returns ("This value cannot be modified"), and the milestone's component tests ran with it. The hook returns `{ current, set }`.
 
@@ -450,6 +450,18 @@ declare function $derived<T>(value: T): T;
 - `@re-runes/react/next/navigation`: `useSearchParam`, for Client Components
 - `@re-runes/react/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
+
+### Repo layout (M21, 2026-12-12)
+
+The repository is an npm workspace. Every package is public and shares one version (a changesets `fixed` group).
+
+- `packages/core`, `@re-runes/core`: what knows no framework. The signal graph, the proxies for `$state`, effects and their owners, the request guard, and the reactive built-ins (`reactivity`, `reactivity/window`, `devtools`). Its entry `.` is for the framework packages and has no promise of stability. It does not import React or any other framework: a framework package tells it what it needs to know (`setHydrating`, `setRenderCheck`, `setWriteRenderCheck`, `setServerRenderCheck`).
+- `packages/react`, `@re-runes/react`: the transform, the React runtime, the bundler plugins, Next.js, TanStack Query and the ESLint plugin. Depends on core and keeps its `exports` map: `./reactivity`, `./reactivity/window` and `./devtools` pass core's entries on.
+- `examples/`, `docs/`, `scripts/`: at the root. The docs describe React until a second framework has its own.
+
+**The request check.** On the server, shared state may not change while a request renders (see "Next.js", request leaks). Core cannot ask React's `cache()` whether a request is rendering, so `packages/react/src/react/request.ts` does, and each React entry that can create state calls `serverRenderCheck()` at the top of its module. Those entries are listed in `sideEffects` in `package.json`: a bundler that skips a module that only passes names on would otherwise skip the call. `test/bundlers/leak-guard.test.ts` builds a Server Component app with a bundler that does so, and checks that the list matches the entries that call it.
+
+**Both `effect`s.** The graph's `effect` runs a function when what it reads changes. The one that belongs to an owner (`effect` in core's index) is disposed with it. Core's index exports the second as `effect` and the first as `graphEffect`.
 
 ## Prior art
 
