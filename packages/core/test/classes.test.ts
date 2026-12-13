@@ -216,6 +216,82 @@ describe('$state.snapshot', () => {
   test('uses toJSON if the instance has one', () => {
     expect(snapshot({ price: new Money() })).toEqual({ price: { euros: 1.5 } });
   });
+
+  test('handles cycles through toJSON', () => {
+    class SelfRef {
+      #n = field(this, 'n', 1);
+      get n() {
+        return this.#n.get();
+      }
+      toJSON() {
+        return { n: this.n, self: this };
+      }
+    }
+    const selfRef = snapshot(new SelfRef()) as unknown as { n: number; self: unknown };
+    expect(selfRef.n).toBe(1);
+    expect(selfRef.self).toBe(selfRef);
+
+    class SelfReturn {
+      #n = field(this, 'n', 2);
+      get n() {
+        return this.#n.get();
+      }
+      toJSON() {
+        return this;
+      }
+    }
+    expect(snapshot(new SelfReturn())).toEqual({ n: 2 });
+
+    class Node {
+      #name = field(this, 'name', '');
+      other?: Node;
+      constructor(name: string) {
+        this.#name.set(name);
+      }
+      get name() {
+        return this.#name.get();
+      }
+      toJSON() {
+        return { name: this.name, other: this.other };
+      }
+    }
+    const a = new Node('a');
+    const b = new Node('b');
+    a.other = b;
+    b.other = a;
+    const nodeSnap = snapshot(a) as { name: string; other: { name: string; other: unknown } };
+    expect(nodeSnap.name).toBe('a');
+    expect(nodeSnap.other.name).toBe('b');
+    expect(nodeSnap.other.other).toBe(nodeSnap);
+  });
+
+  test('is tracked on class instances', () => {
+    const todo = new Todo('a');
+    const seen: boolean[] = [];
+    const stop = effect(() => void seen.push(snapshot(todo).done));
+    todo.done = true;
+    expect(seen).toEqual([false, true]);
+    stop();
+
+    class Boxed {
+      #n = field(this, 'n', 1);
+      get n() {
+        return this.#n.get();
+      }
+      set n(v) {
+        this.#n.set(v);
+      }
+      toJSON() {
+        return { doubled: this.n * 2 };
+      }
+    }
+    const boxed = new Boxed();
+    const doubled: number[] = [];
+    const stopBoxed = effect(() => void doubled.push((snapshot(boxed) as unknown as { doubled: number }).doubled));
+    boxed.n = 3;
+    expect(doubled).toEqual([2, 6]);
+    stopBoxed();
+  });
 });
 
 test('creating state while rendering is refused', () => {

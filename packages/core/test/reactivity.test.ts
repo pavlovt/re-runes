@@ -1,7 +1,7 @@
 // What effects and deriveds hear of the reactive built-ins.
 import { describe, expect, test } from 'vitest';
 import { computed, effect } from '../src/graph';
-import { field, frozenSnapshot, proxy, setRenderCheck, snapshot } from '../src/proxy';
+import { field, frozenSnapshot, isProxy, proxy, setRenderCheck, snapshot } from '../src/proxy';
 import {
   ReactiveDate,
   ReactiveMap,
@@ -289,5 +289,47 @@ describe('together with state', () => {
     map.set('self', map);
     const copy = snapshot(map) as Map<string, unknown>;
     expect(copy.get('self')).toBe(copy);
+  });
+
+  test('snapshot tracks reactive built-ins in effects', () => {
+    const map = new ReactiveMap([['a', 1]]);
+    const mapSeen: number[] = [];
+    const stopMap = effect(() => void mapSeen.push(snapshot(map).get('a')!));
+    map.set('a', 2);
+    expect(mapSeen).toEqual([1, 2]);
+    stopMap();
+
+    const set = new ReactiveSet(['a']);
+    const setSizes: number[] = [];
+    const stopSet = effect(() => void setSizes.push(snapshot(set).size));
+    set.add('b');
+    expect(setSizes).toEqual([1, 2]);
+    stopSet();
+
+    const date = new ReactiveDate(0);
+    const times: number[] = [];
+    const stopDate = effect(() => void times.push(snapshot(date).getTime()));
+    date.setTime(100);
+    expect(times).toEqual([0, 100]);
+    stopDate();
+
+    const params = new ReactiveURLSearchParams('a=1');
+    const qs: string[] = [];
+    const stopParams = effect(() => void qs.push(snapshot(params).toString()));
+    params.append('b', '2');
+    expect(qs).toEqual(['a=1', 'a=1&b=2']);
+    stopParams();
+  });
+
+  test('snapshot unwraps proxy keys in ReactiveMap', () => {
+    const key = proxy({ id: 1 });
+    const val = proxy({ label: 'a' });
+    const map = new ReactiveMap([[key, val]]);
+    const copy = snapshot(map);
+    const [[copiedKey, copiedVal]] = [...copy.entries()] as [[{ id: number }, { label: string }]];
+    expect(isProxy(copiedKey)).toBe(false);
+    expect(copiedKey).toEqual({ id: 1 });
+    expect(isProxy(copiedVal)).toBe(false);
+    expect(copiedVal).toEqual({ label: 'a' });
   });
 });

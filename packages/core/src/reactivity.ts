@@ -185,10 +185,10 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     super.forEach((value, key) => fn.call(thisArg, shown(value), key, this));
   }
 
-  [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Map<K, unknown> {
-    const out = new Map<K, unknown>();
+  [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Map<unknown, unknown> {
+    const out = new Map<unknown, unknown>();
     keep(out);
-    super.forEach((value, key) => out.set(key, visit(value)));
+    super.forEach((value, key) => out.set(visit(key), visit(value)));
     return out;
   }
 }

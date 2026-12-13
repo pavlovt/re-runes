@@ -139,6 +139,143 @@ describe('proxy', () => {
     p.n = 2;
     expect(double.last()).toBe(4);
   });
+
+  test('shared objects in one proxy() share one proxy', () => {
+    const shared = { n: 1 };
+    const p = proxy({ a: shared, b: shared });
+    expect(p.a).toBe(p.b);
+    const seenB = watch(() => p.b.n);
+    p.a.n = 2;
+    expect(p.b.n).toBe(2);
+    expect(seenB.reruns()).toBe(1);
+    expect(seenB.last()).toBe(2);
+    expect(shared.n).toBe(1);
+    const snap = frozenSnapshot(p);
+    expect(snap.a).toBe(snap.b);
+
+    p.a = { n: 9 };
+    const snap2 = frozenSnapshot(p);
+    p.b.n = 3;
+    expect(frozenSnapshot(p)).not.toBe(snap2);
+    expect(frozenSnapshot(p).b.n).toBe(3);
+
+    const other = proxy(shared);
+    other.n = 42;
+    expect(p.b.n).toBe(3);
+  });
+
+  test('reassigning or re-pushing a detached template creates a fresh proxy', () => {
+    const template = { count: 0 };
+    const s = proxy({ current: template });
+    s.current.count = 5;
+    s.current = template;
+    expect(s.current.count).toBe(0);
+
+    const list = proxy([template]);
+    list[0]!.count = 5;
+    list.pop();
+    list.push(template);
+    expect(list[0]!.count).toBe(0);
+
+    const cyclic: { count: number; self?: unknown } = { count: 0 };
+    cyclic.self = cyclic;
+    const holder = proxy({ item: cyclic });
+    holder.item.count = 5;
+    holder.item = cyclic;
+    expect(holder.item.count).toBe(0);
+    expect(holder.item.self).toBe(holder.item);
+  });
+
+  test('defineProperty notifies on accessor-to-data, attribute changes, and skips no-ops', () => {
+    const acc = proxy<{ a: number | undefined }>({
+      get a() {
+        return 1;
+      },
+    });
+    const accVal = watch(() => acc.a);
+    const accDesc = watch(() => Object.getOwnPropertyDescriptor(acc, 'a')?.get !== undefined);
+    const accSnapBefore = frozenSnapshot(acc);
+    Object.defineProperty(acc, 'a', { value: undefined, configurable: true, enumerable: true });
+    expect(acc.a).toBeUndefined();
+    expect(accVal.reruns()).toBe(1);
+    expect(accDesc.last()).toBe(false);
+    expect(frozenSnapshot(acc)).not.toBe(accSnapBefore);
+
+    const obj = proxy({ a: 1 });
+    const keys = watch(() => Object.keys(obj).join());
+    const snapBefore = frozenSnapshot(obj);
+    Object.defineProperty(obj, 'a', { value: 1, enumerable: false });
+    expect(keys.last()).toBe('');
+    expect(keys.reruns()).toBe(1);
+    expect('a' in frozenSnapshot(obj)).toBe(false);
+    expect(frozenSnapshot(obj)).not.toBe(snapBefore);
+
+    const obj2 = proxy({ a: 1 });
+    const keys2 = watch(() => Object.keys(obj2).join());
+    Object.defineProperty(obj2, 'a', { enumerable: false });
+    expect(keys2.last()).toBe('');
+    expect(keys2.reruns()).toBe(1);
+
+    const noop = proxy({ a: 1 });
+    const noopVal = watch(() => noop.a);
+    const noopKeys = watch(() => Object.keys(noop).join());
+    const noopSnap = frozenSnapshot(noop);
+    noop.a = 1;
+    expect(noopVal.reruns()).toBe(0);
+    expect(noopKeys.reruns()).toBe(0);
+    expect(frozenSnapshot(noop)).toBe(noopSnap);
+  });
+
+  test.each([null, false, ''])('shrinking array via length = %s unlinks and notifies element 0', (nextLength) => {
+    const first = proxy({ n: 1 });
+    const second = proxy({ n: 2 });
+    const list = proxy([first, second]);
+    const zero = watch(() => list[0]);
+    const keys = watch(() => Object.keys(list).join());
+    (list as unknown as { length: unknown }).length = nextLength;
+    expect(list.length).toBe(0);
+    expect(zero.reruns()).toBe(1);
+    expect(zero.last()).toBeUndefined();
+    expect(keys.last()).toBe('');
+    const snap = frozenSnapshot(list);
+    first.n = 99;
+    second.n = 88;
+    expect(frozenSnapshot(list)).toBe(snap);
+  });
+
+  test('shrinking sparse array is fast and notifies dropped key', () => {
+    const sparse = proxy([] as number[]);
+    sparse[1_000_000_000] = 1;
+    const atEnd = watch(() => sparse[1_000_000_000]);
+    const keys = watch(() => Object.keys(sparse).join());
+    const start = performance.now();
+    sparse.length = 0;
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(200);
+    expect(sparse.length).toBe(0);
+    expect(atEnd.last()).toBeUndefined();
+    expect(keys.last()).toBe('');
+  });
+
+  test('refuses preventExtensions, setPrototypeOf, and non-configurable non-writable proxy properties', () => {
+    const p = proxy({ a: { n: 1 }, b: 1 });
+    expect(() => Object.freeze(p)).toThrow(TypeError);
+    expect(() => Object.seal(p)).toThrow(TypeError);
+    expect(() => Object.preventExtensions(p)).toThrow(TypeError);
+    expect(() => Object.setPrototypeOf(p, {})).toThrow(TypeError);
+
+    void p.a;
+    expect(() => Object.defineProperty(p, 'a', { writable: false, configurable: false })).toThrow(TypeError);
+    expect(() => Object.defineProperty(p, 'b', { writable: false, configurable: false })).not.toThrow();
+
+    setRenderCheck(() => true);
+    try {
+      expect(p.a.n).toBe(1);
+      expect(Object.isFrozen(p.a)).toBe(true);
+    } finally {
+      setRenderCheck(() => false);
+    }
+  });
 });
 
 describe('built-in collections', () => {
@@ -203,6 +340,64 @@ describe('snapshot', () => {
     const text = watch(() => JSON.stringify(snapshot(p)));
     p.a.n = 2;
     expect(text.last()).toBe('{"a":{"n":2}}');
+  });
+
+  test('clones built-ins and unwraps proxies inside Map and Set', () => {
+    const date = new Date(12345);
+    const re = /ab/gi;
+    re.lastIndex = 2;
+    const keyProxy = proxy({ k: 1 });
+    const valProxy = proxy({ v: 2 });
+    const itemProxy = proxy({ i: 3 });
+    const map = new Map<unknown, unknown>([[keyProxy, valProxy]]);
+    map.set('self', map);
+    const set = new Set<unknown>([itemProxy]);
+    set.add(set);
+    const dv = new DataView(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2);
+    const u8 = new Uint8Array([10, 20, 30]);
+    const i32 = new Int32Array([-5, 5]);
+
+    const copy = snapshot({ date, re, map, set, dv, u8, i32, sharedDate: date });
+    expect(copy.date).not.toBe(date);
+    expect(copy.date.getTime()).toBe(12345);
+    expect(copy.sharedDate).toBe(copy.date);
+
+    expect(copy.re).not.toBe(re);
+    expect(copy.re.source).toBe('ab');
+    expect(copy.re.flags).toBe('gi');
+    expect(copy.re.lastIndex).toBe(2);
+
+    expect(copy.map).not.toBe(map);
+    expect(copy.map.get('self')).toBe(copy.map);
+    const [[copiedKey, copiedVal]] = [...copy.map.entries()].filter(([k]) => k !== 'self') as [
+      [{ k: number }, { v: number }],
+    ];
+    expect(copiedKey).toEqual({ k: 1 });
+    expect(isProxy(copiedKey)).toBe(false);
+    expect(copiedVal).toEqual({ v: 2 });
+    expect(isProxy(copiedVal)).toBe(false);
+
+    expect(copy.set).not.toBe(set);
+    expect(copy.set.has(copy.set)).toBe(true);
+    const [copiedItem] = [...copy.set].filter((x) => x !== copy.set) as [{ i: number }];
+    expect(copiedItem).toEqual({ i: 3 });
+    expect(isProxy(copiedItem)).toBe(false);
+
+    expect(copy.dv).not.toBe(dv);
+    expect(copy.dv.byteLength).toBe(2);
+    expect(copy.dv.getUint8(0)).toBe(2);
+    copy.dv.setUint8(0, 99);
+    expect(dv.getUint8(0)).toBe(2);
+
+    expect(copy.u8).not.toBe(u8);
+    expect([...copy.u8]).toEqual([10, 20, 30]);
+    copy.u8[0] = 99;
+    expect(u8[0]).toBe(10);
+
+    expect(copy.i32).not.toBe(i32);
+    expect([...copy.i32]).toEqual([-5, 5]);
+    copy.i32[0] = 99;
+    expect(i32[0]).toBe(-5);
   });
 });
 
@@ -383,6 +578,31 @@ describe('frozenView', () => {
     value.self = value;
     const view = frozenView(value);
     expect(view.self).toBe(view);
+  });
+
+  test('returns plain cyclic data unchanged and freezes only reactive-reaching subgraphs', () => {
+    const a: { self?: unknown; b?: unknown } = {};
+    const b: { a?: unknown } = { a };
+    a.self = a;
+    a.b = b;
+    expect(frozenView(a)).toBe(a);
+    expect(Object.isFrozen(a)).toBe(false);
+    expect(Object.isFrozen(b)).toBe(false);
+
+    const p = proxy({ n: 1 });
+    const plainCycle: { self?: unknown } = {};
+    plainCycle.self = plainCycle;
+    const left: { right?: typeof right; plain?: typeof plainCycle } = { plain: plainCycle };
+    const right: { left?: typeof left; p: typeof p } = { left, p };
+    left.right = right;
+
+    const view = frozenView(left);
+    expect(view).not.toBe(left);
+    expect(Object.isFrozen(view)).toBe(true);
+    expect(view.right?.left).toBe(view);
+    expect(view.right?.p).toBe(frozenSnapshot(p));
+    expect(view.plain).toBe(plainCycle);
+    expect(Object.isFrozen(plainCycle)).toBe(false);
   });
 });
 

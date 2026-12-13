@@ -128,11 +128,11 @@ interface Meta {
   /** Proxies holding this one, with the number of properties that do. */
   parents: Map<Meta, number>;
   frozen: { version: number; value: object } | null;
-  /** The plain object this was made from, and the proxy that was made from the object around it. */
-  source?: WeakRef<object>;
-  up?: Meta;
+  /** Shared within one `proxy()` tree: each plain source object to its proxy, and the tree's root. */
+  seen?: WeakMap<object, object>;
+  root?: Meta;
   /** Set for an instance of a class with rune fields: its public ones. */
-  fields?: Map<string, { peek(): unknown }>;
+  fields?: Map<string, { get(): unknown; peek(): unknown }>;
   /** Called after each change of this object or anything below it. */
   onChange?: () => void;
 }
@@ -234,22 +234,34 @@ function warnBuiltIn(value: unknown): void {
   );
 }
 
+function inTree(meta: Meta, root: Meta, visited?: Set<Meta>): boolean {
+  if (meta === root) return true;
+  if (meta.parents.size === 0) return false;
+  visited ??= new Set();
+  if (visited.has(meta)) return false;
+  visited.add(meta);
+  for (const parent of meta.parents.keys()) {
+    if (inTree(parent, root, visited)) return true;
+  }
+  return false;
+}
+
 /** The value of a data property, proxying it on first use. */
 function child(meta: Meta, key: PropertyKey): unknown {
   const descriptor = Reflect.getOwnPropertyDescriptor(meta.target, key)!;
   const value = descriptor.value;
   warnBuiltIn(value);
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
-  // An object that holds one of the objects around it, such as `start.pong.ping === start`:
-  // the proxy of that one, not a new one at each level, which would never end.
-  for (let above: Meta | undefined = meta; above; above = above.up) {
-    if (above.source?.deref() !== value) continue;
-    (meta.target as Record<PropertyKey, unknown>)[key] = above.self;
-    link(above.self, meta);
-    return above.self;
+  // Reuse an object seen earlier in this `proxy()` tree only if it is still attached, so
+  // shared references and cycles stay identical without resurrecting detached proxies.
+  const existing = meta.seen!.get(value);
+  const existingMeta = metaOf(existing);
+  if (existingMeta && inTree(existingMeta, meta.root!)) {
+    (meta.target as Record<PropertyKey, unknown>)[key] = existing;
+    link(existing, meta);
+    return existing;
   }
   const wrapped = createProxy(value, meta);
-  inherit(meta, metaOf(wrapped)!);
   (meta.target as Record<PropertyKey, unknown>)[key] = wrapped;
   link(wrapped, meta);
   return wrapped;
@@ -346,19 +358,72 @@ function handlers(meta: Meta): ProxyHandler<object> {
       const existed = Reflect.getOwnPropertyDescriptor(target, key);
       const oldValue = existed?.value;
       const oldLength = Array.isArray(target) ? target.length : 0;
-      // Shrinking an array drops elements without calling deleteProperty.
-      const dropped: [string, unknown][] = [];
-      if (Array.isArray(target) && key === 'length') {
-        for (let i = descriptor.value; i < oldLength; i++) {
-          if (i in target) dropped.push([String(i), ownValue(target, String(i))]);
-        }
-      }
       const kept =
         'value' in descriptor ? { ...descriptor, value: unview(descriptor.value) } : descriptor;
+
+      // Reject non-configurable, non-writable properties holding a proxy so `get` in
+      // snapshotMode never violates the Proxy invariant by returning a snapshot.
+      const isAccessor =
+        'get' in kept ||
+        'set' in kept ||
+        (existed !== undefined &&
+          !('value' in existed) &&
+          !('value' in kept) &&
+          !('writable' in kept));
+      if (!isAccessor) {
+        const nextValue = 'value' in kept ? kept.value : existed?.value;
+        const nextWritable =
+          'writable' in kept
+            ? Boolean(kept.writable)
+            : existed && 'value' in existed
+              ? Boolean(existed.writable)
+              : false;
+        const nextConfigurable =
+          'configurable' in kept ? Boolean(kept.configurable) : existed ? Boolean(existed.configurable) : false;
+        if (!nextConfigurable && !nextWritable && metaOf(nextValue) !== undefined) return false;
+      }
+
+      // Shrinking an array drops elements without calling deleteProperty.
+      const dropped: [string, unknown][] = [];
+      if (Array.isArray(target) && key === 'length' && 'value' in kept) {
+        const nextLength = +(kept.value as number);
+        kept.value = nextLength;
+        if (nextLength >>> 0 === nextLength && nextLength < oldLength) {
+          if (oldLength - nextLength <= 64) {
+            for (let i = nextLength; i < oldLength; i++) {
+              const k = String(i);
+              if (Object.prototype.hasOwnProperty.call(target, k)) {
+                dropped.push([k, ownValue(target, k)]);
+              }
+            }
+          } else {
+            for (const k of Reflect.ownKeys(target)) {
+              if (typeof k !== 'string') continue;
+              const idx = Number(k);
+              if (idx >>> 0 === idx && idx >= nextLength && idx < oldLength && String(idx) === k) {
+                dropped.push([k, ownValue(target, k)]);
+              }
+            }
+          }
+        }
+      }
+
       if (!Reflect.defineProperty(target, key, kept)) return false;
 
-      const newValue = ownValue(target, key);
-      if (existed && 'value' in descriptor && Object.is(oldValue, newValue)) return true;
+      const after = Reflect.getOwnPropertyDescriptor(target, key);
+      const newValue = after?.value;
+      if (
+        existed &&
+        after &&
+        'value' in existed &&
+        'value' in after &&
+        existed.enumerable === after.enumerable &&
+        existed.writable === after.writable &&
+        existed.configurable === after.configurable &&
+        Object.is(existed.value, after.value)
+      ) {
+        return true;
+      }
 
       batch(() => {
         if (Array.isArray(target) && key !== 'length' && target.length !== oldLength) {
@@ -371,7 +436,17 @@ function handlers(meta: Meta): ProxyHandler<object> {
           bump(meta.props.get(index));
         }
         bump(meta.props.get(key));
-        if (!existed || dropped.length > 0) bump(meta.keys);
+        if (
+          !existed ||
+          !after ||
+          dropped.length > 0 ||
+          existed.enumerable !== after.enumerable ||
+          existed.writable !== after.writable ||
+          existed.configurable !== after.configurable ||
+          ('value' in existed) !== ('value' in after)
+        ) {
+          bump(meta.keys);
+        }
         invalidate(meta);
       });
       return true;
@@ -390,14 +465,16 @@ function handlers(meta: Meta): ProxyHandler<object> {
       });
       return true;
     },
+
+    preventExtensions: () => false,
+    setPrototypeOf: () => false,
   };
 }
 
 function createProxy(source: object, up?: Meta): object {
   const target = copy(source);
+  const seen = up ? up.seen! : new WeakMap<object, object>();
   const meta: Meta = {
-    source: new WeakRef(source),
-    up,
     target,
     self: target,
     props: new Map(),
@@ -405,13 +482,17 @@ function createProxy(source: object, up?: Meta): object {
     version: signal(0),
     parents: new Map(),
     frozen: null,
+    seen,
   };
-  created(meta);
+  meta.root = up ? up.root! : meta;
+  if (up) inherit(up, meta);
+  else created(meta);
   nameSource(meta.keys, () => ['keys', Reflect.ownKeys(meta.target)]);
   nameSource(meta.version, () => ['anything inside', snapshot(meta.self)]);
   // Proxies that were already inside the source object.
   for (const key of Reflect.ownKeys(meta.target)) link(ownValue(meta.target, key), meta);
   meta.self = new Proxy(meta.target, handlers(meta));
+  seen.set(source, meta.self);
   return meta.self;
 }
 
@@ -455,39 +536,95 @@ export function raw<T>(value: T): Signal<T> {
 export const COPY = Symbol('re-runes.copy');
 type Copy = (visit: (value: unknown) => unknown, keep: (copy: object) => void) => unknown;
 
+const typedArraySlice = (
+  Object.getPrototypeOf(Uint8Array.prototype) as { slice(this: ArrayBufferView): ArrayBufferView }
+).slice;
+
 /** A deep, mutable, plain copy. */
 export function snapshot<T>(value: T): T {
-  const seen = new Map<object, object>();
+  const seen = new Map<object, unknown>();
   const visit = (current: unknown): unknown => {
+    if (typeof current !== 'object' || current === null) return current;
+    if (seen.has(current)) return seen.get(current);
     const meta = metaOf(current);
-    if (meta?.fields) return visitInstance(meta.target, meta.fields);
-    if (!isPlain(current)) return current;
-    const done = seen.get(current);
-    if (done) return done;
-    const out = emptyLike(current);
-    seen.set(current, out);
-    for (const key of Reflect.ownKeys(current)) {
-      if (!Object.prototype.propertyIsEnumerable.call(current, key)) continue;
-      Reflect.defineProperty(out, key, {
-        value: visit(Reflect.get(current, key)),
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+    if (meta?.fields) return visitInstance(meta);
+    const obj: unknown = current;
+    if (isPlain(obj)) {
+      const out = emptyLike(obj);
+      seen.set(obj, out);
+      for (const key of Reflect.ownKeys(obj)) {
+        if (!Object.prototype.propertyIsEnumerable.call(obj, key)) continue;
+        Reflect.defineProperty(out, key, {
+          value: visit(Reflect.get(obj, key)),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      return out;
     }
-    return out;
+    if (current instanceof Date) {
+      const out = new Date(current.getTime());
+      seen.set(current, out);
+      return out;
+    }
+    if (current instanceof RegExp) {
+      const out = new RegExp(current.source, current.flags);
+      out.lastIndex = current.lastIndex;
+      seen.set(current, out);
+      return out;
+    }
+    if (current instanceof Map) {
+      const out = new Map();
+      seen.set(current, out);
+      current.forEach((v, k) => out.set(visit(k), visit(v)));
+      return out;
+    }
+    if (current instanceof Set) {
+      const out = new Set();
+      seen.set(current, out);
+      current.forEach((v) => out.add(visit(v)));
+      return out;
+    }
+    if (current instanceof DataView) {
+      const out = new DataView(
+        current.buffer.slice(current.byteOffset, current.byteOffset + current.byteLength),
+      );
+      seen.set(current, out);
+      return out;
+    }
+    if (ArrayBuffer.isView(current)) {
+      const out = typedArraySlice.call(current);
+      seen.set(current, out);
+      return out;
+    }
+    return current;
   };
   // What `toJSON` gives, or else the public rune fields and the own properties.
-  const visitInstance = (target: object, fields: NonNullable<Meta['fields']>): unknown => {
-    const instance = target as Record<string, unknown>;
-    const done = seen.get(instance);
-    if (done) return done;
-    const copy = (target as { [COPY]?: Copy })[COPY];
-    if (copy) return copy.call(target, visit, (out) => seen.set(target, out));
-    if (typeof instance.toJSON === 'function') return visit(instance.toJSON());
+  const visitInstance = (meta: Meta): unknown => {
+    const instance = meta.target as Record<string, unknown>;
+    if (seen.has(instance)) return seen.get(instance);
+    meta.version.get();
+    const copy = (instance as { [COPY]?: Copy })[COPY];
+    if (copy) return copy.call(instance, visit, (out) => seen.set(instance, out));
     const out: Record<string, unknown> = {};
     seen.set(instance, out);
-    for (const [name, source] of fields) out[name] = visit(source.peek());
+    if (typeof instance.toJSON === 'function') {
+      const raw = instance.toJSON();
+      if (raw !== instance && unview(raw) !== instance) {
+        const resolved = visit(raw);
+        if (isPlain(resolved) && !Array.isArray(resolved)) {
+          if (Object.getPrototypeOf(resolved) === null) Object.setPrototypeOf(out, null);
+          for (const key of Reflect.ownKeys(resolved)) {
+            Reflect.defineProperty(out, key, Reflect.getOwnPropertyDescriptor(resolved, key)!);
+          }
+          return out;
+        }
+        seen.set(instance, resolved);
+        return resolved;
+      }
+    }
+    for (const [name, source] of meta.fields!) out[name] = visit(source.get());
     for (const name of Object.keys(instance)) out[name] = visit(instance[name]);
     return out;
   };
@@ -531,34 +668,69 @@ function freeze(meta: Meta, building: Map<Meta, object>): object {
  * returned unchanged; proxies inside a Map or a class instance are not reached.
  */
 export function frozenView<T>(value: T): T {
-  const done = new Map<object, unknown>();
-  const visit = (current: unknown): unknown => {
+  if (metaOf(value)) return frozenSnapshot(value) as T;
+  // Frozen already: snapshots are.
+  if (!isPlain(value) || Object.isFrozen(value)) return value;
+
+  // Phase 1: find every plain object directly holding state (`seeds`) and reverse edges.
+  const visited = new Set<object>([value]);
+  const rev = new Map<object, object[]>();
+  const seeds = new Set<object>();
+  const stack: object[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    for (const key of Reflect.ownKeys(node)) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(node, key);
+      if (!descriptor || !('value' in descriptor)) continue;
+      const held = descriptor.value;
+      if (metaOf(held)) {
+        seeds.add(node);
+      } else if (isPlain(held) && !Object.isFrozen(held)) {
+        let parents = rev.get(held);
+        if (!parents) rev.set(held, (parents = []));
+        parents.push(node);
+        if (!visited.has(held)) {
+          visited.add(held);
+          stack.push(held);
+        }
+      }
+    }
+  }
+  if (seeds.size === 0) return value;
+
+  // Phase 2: reverse BFS from `seeds` to find every object that reaches state.
+  const dirty = new Set<object>(seeds);
+  const queue = [...dirty];
+  for (let i = 0; i < queue.length; i++) {
+    const parents = rev.get(queue[i]!);
+    if (!parents) continue;
+    for (const parent of parents) {
+      if (dirty.has(parent)) continue;
+      dirty.add(parent);
+      queue.push(parent);
+    }
+  }
+
+  // Phase 3: freeze only `dirty` objects, leaving plain-only subgraphs unchanged.
+  const built = new Map<object, object>();
+  const build = (current: unknown): unknown => {
     if (metaOf(current)) return frozenSnapshot(current);
-    // Frozen already: snapshots are.
-    if (!isPlain(current) || Object.isFrozen(current)) return current;
-    if (done.has(current)) return done.get(current);
+    if (!isPlain(current) || Object.isFrozen(current) || !dirty.has(current)) return current;
+    const existing = built.get(current);
+    if (existing) return existing;
 
     const out = emptyLike(current);
     const view = DEV ? new Proxy(out, readOnly) : out;
-    done.set(current, view);
-    let replaced = false;
+    built.set(current, view);
     for (const key of Reflect.ownKeys(current)) {
       const descriptor = Reflect.getOwnPropertyDescriptor(current, key)!;
-      if ('value' in descriptor) {
-        const next = visit(descriptor.value);
-        replaced ||= !Object.is(next, descriptor.value);
-        descriptor.value = next;
-      }
+      if ('value' in descriptor) descriptor.value = build(descriptor.value);
       Reflect.defineProperty(out, key, descriptor);
-    }
-    if (!replaced) {
-      done.set(current, current);
-      return current;
     }
     Object.freeze(out);
     return view;
   };
-  return visit(value) as T;
+  return build(value) as T;
 }
 
 /** Changes whenever anything in or below this proxy changes. */

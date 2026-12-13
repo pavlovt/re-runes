@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { computed } from '../src/graph';
 import { inComponent, setServerRenderCheck } from '../src/guard';
-import { derivedField, field, proxy, proxyVersion, raw, state } from '../src/proxy';
+import { derivedField, field, frozenSnapshot, proxy, proxyVersion, raw, state } from '../src/proxy';
 import { ReactiveDate, ReactiveMap, ReactiveSet, ReactiveURL } from '../src/reactivity';
 
 const MESSAGE = 'while rendering on the server';
@@ -104,6 +104,16 @@ test('module state does not remember what a render holds it in', () => {
   const before = proxyVersion(local)!.peek();
   item.n = 2;
   expect(proxyVersion(local)!.peek()).toBe(before);
+});
+
+test('module state reached during a render still follows module state it holds', () => {
+  const grand = proxy({ n: 1 });
+  const parent = proxy({ child: { grand } });
+  inComponent(() => parent.child);
+  const snap = frozenSnapshot(parent);
+  grand.n = 2;
+  expect(frozenSnapshot(parent).child.grand.n).toBe(2);
+  expect(frozenSnapshot(parent)).not.toBe(snap);
 });
 
 describe('a render that something else reports', () => {
