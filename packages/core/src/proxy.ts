@@ -76,18 +76,11 @@ export function setReadHook(hook: typeof readHook): void {
 export function isFollowed(owner: object, key: ReadKey, seen: readonly Map<unknown, number>[]): boolean {
   const meta = owner as Meta;
   const own = typeof key === 'object' ? key : meta.props.get(key);
-  const visited = new Set<Meta>();
-  const above = (m: Meta, held: Map<unknown, number>): boolean => {
-    if (visited.has(m)) return false;
-    visited.add(m);
-    if (held.has(m.version)) return true;
-    for (const parent of m.parents.keys()) if (above(parent, held)) return true;
-    return false;
-  };
-  return seen.some((held) => {
-    visited.clear();
-    return (own !== undefined && held.has(own)) || above(meta, held);
-  });
+  return seen.some(
+    (held) =>
+      (own !== undefined && held.has(own)) ||
+      visitAncestors(meta, (m) => held.has(m.version)),
+  );
 }
 
 /** What a read names, for a message. */
@@ -121,16 +114,17 @@ interface Meta {
   target: object;
   /** What state holds: the proxy, or the instance. */
   self: object;
+  ref: WeakRef<Meta>;
   props: Map<PropertyKey, Signal<number>>;
   keys: Signal<number>;
   /** Changes when this object or anything below it changes. */
   version: Signal<number>;
   /** Proxies holding this one, with the number of properties that do. */
-  parents: Map<Meta, number>;
+  parents: Map<WeakRef<Meta>, number>;
   frozen: { version: number; value: object } | null;
-  /** Shared within one `proxy()` tree: each plain source object to its proxy, and the tree's root. */
-  seen?: WeakMap<object, object>;
-  root?: Meta;
+  /** Shared within one `proxy()` tree: each plain source object to its meta, and the tree's root. */
+  seen?: WeakMap<object, WeakRef<Meta>>;
+  root?: WeakRef<Meta>;
   /** Set for an instance of a class with rune fields: its public ones. */
   fields?: Map<string, { get(): unknown; peek(): unknown }>;
   /** Called after each change of this object or anything below it. */
@@ -193,27 +187,90 @@ function bump(s: Signal<number> | undefined): void {
   s?.set(s.peek() + 1);
 }
 
+class PropSignal extends Signal<number> {
+  private unwatchedAt = -1;
+
+  constructor(
+    private readonly props: Map<PropertyKey, Signal<number>>,
+    private readonly key: PropertyKey,
+    private readonly metaVersion: Signal<number>,
+  ) {
+    super(0);
+  }
+
+  override refresh(): void {
+    if (this.unwatchedAt !== -1 && this.metaVersion.peek() !== this.unwatchedAt) {
+      this.unwatchedAt = -1;
+      this.bumpVersion();
+    }
+  }
+
+  protected override watched(): void {
+    if (this.unwatchedAt === -1) return;
+    const version = this.unwatchedAt;
+    this.unwatchedAt = -1;
+    if (!this.props.has(this.key) && this.metaVersion.peek() === version) {
+      this.props.set(this.key, this);
+    } else {
+      this.bumpVersion();
+    }
+  }
+
+  protected override unwatched(): void {
+    if (this.props.get(this.key) === this) {
+      this.props.delete(this.key);
+      this.unwatchedAt = this.metaVersion.peek();
+    } else {
+      this.bumpVersion();
+    }
+  }
+}
+
+function propSignal(meta: Meta, key: PropertyKey): Signal<number> {
+  let s = meta.props.get(key);
+  if (!s) {
+    meta.props.set(key, (s = new PropSignal(meta.props, key, meta.version)));
+    nameSource(s, () => [String(key), snapshot(Reflect.get(meta.target, key))]);
+  }
+  return s;
+}
+
+function dropProp(meta: Meta, key: PropertyKey): void {
+  const s = meta.props.get(key);
+  if (!s) return;
+  bump(s);
+  if (s.subs.size === 0) meta.props.delete(key);
+}
+
 function invalidate(meta: Meta, seen = new Set<Meta>()): void {
   if (seen.has(meta)) return;
   seen.add(meta);
+  meta.frozen = null;
   bump(meta.version);
   meta.onChange?.();
-  for (const parent of meta.parents.keys()) invalidate(parent, seen);
+  for (const ref of meta.parents.keys()) {
+    const parent = ref.deref();
+    if (!parent) {
+      meta.parents.delete(ref);
+      continue;
+    }
+    invalidate(parent, seen);
+  }
 }
 
 function link(value: unknown, parent: Meta): void {
   const child = metaOf(value);
   // On the server, what one request holds shared state in is not remembered by it.
   if (!child || (isShared(child) && !isShared(parent))) return;
-  child.parents.set(parent, (child.parents.get(parent) ?? 0) + 1);
+  child.parents.set(parent.ref, (child.parents.get(parent.ref) ?? 0) + 1);
 }
 
 function unlink(value: unknown, parent: Meta): void {
   const child = metaOf(value);
   if (!child) return;
-  const count = child.parents.get(parent) ?? 0;
-  if (count > 1) child.parents.set(parent, count - 1);
-  else child.parents.delete(parent);
+  const count = child.parents.get(parent.ref) ?? 0;
+  if (count > 1) child.parents.set(parent.ref, count - 1);
+  else child.parents.delete(parent.ref);
 }
 
 function ownValue(target: object, key: PropertyKey): unknown {
@@ -234,16 +291,40 @@ function warnBuiltIn(value: unknown): void {
   );
 }
 
-function inTree(meta: Meta, root: Meta, visited?: Set<Meta>): boolean {
-  if (meta === root) return true;
-  if (meta.parents.size === 0) return false;
-  visited ??= new Set();
-  if (visited.has(meta)) return false;
-  visited.add(meta);
-  for (const parent of meta.parents.keys()) {
-    if (inTree(parent, root, visited)) return true;
+/** Walks `meta` and its live ancestors while lazily pruning collected parent refs. */
+function visitAncestors(meta: Meta, visit: (ancestor: Meta) => boolean): boolean {
+  const visited = new Set<Meta>();
+  const stack: Meta[] = [meta];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    if (visit(current)) return true;
+    for (const ref of current.parents.keys()) {
+      const parent = ref.deref();
+      if (!parent) {
+        current.parents.delete(ref);
+        continue;
+      }
+      if (!visited.has(parent)) stack.push(parent);
+    }
   }
   return false;
+}
+
+function inTree(meta: Meta, root: Meta): boolean {
+  if (meta === root) return true;
+  if (meta.parents.size === 0) return false;
+  return visitAncestors(meta, (ancestor) => ancestor === root);
+}
+
+function sharesLiveAncestor(a: Meta, b: Meta): boolean {
+  const ancestors = new Set<Meta>();
+  visitAncestors(b, (ancestor) => {
+    ancestors.add(ancestor);
+    return false;
+  });
+  return visitAncestors(a, (ancestor) => ancestors.has(ancestor));
 }
 
 /** The value of a data property, proxying it on first use. */
@@ -254,12 +335,15 @@ function child(meta: Meta, key: PropertyKey): unknown {
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
   // Reuse an object seen earlier in this `proxy()` tree only if it is still attached, so
   // shared references and cycles stay identical without resurrecting detached proxies.
-  const existing = meta.seen!.get(value);
-  const existingMeta = metaOf(existing);
-  if (existingMeta && inTree(existingMeta, meta.root!)) {
-    (meta.target as Record<PropertyKey, unknown>)[key] = existing;
-    link(existing, meta);
-    return existing;
+  const existingMeta = meta.seen!.get(value)?.deref();
+  if (existingMeta) {
+    const root = meta.root?.deref();
+    if (root ? inTree(existingMeta, root) : sharesLiveAncestor(existingMeta, meta)) {
+      const existing = existingMeta.self;
+      (meta.target as Record<PropertyKey, unknown>)[key] = existing;
+      link(existing, meta);
+      return existing;
+    }
   }
   const wrapped = createProxy(value, meta);
   (meta.target as Record<PropertyKey, unknown>)[key] = wrapped;
@@ -268,13 +352,7 @@ function child(meta: Meta, key: PropertyKey): unknown {
 }
 
 function trackKey(meta: Meta, key: PropertyKey): void {
-  if (!isTracking()) return;
-  let s = meta.props.get(key);
-  if (!s) {
-    meta.props.set(key, (s = signal(0)));
-    nameSource(s, () => [String(key), snapshot(Reflect.get(meta.target, key))]);
-  }
-  s.get();
+  if (isTracking()) propSignal(meta, key).get();
 }
 
 function trackKeys(meta: Meta): void {
@@ -433,7 +511,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
         link(newValue, meta);
         for (const [index, value] of dropped) {
           unlink(value, meta);
-          bump(meta.props.get(index));
+          dropProp(meta, index);
         }
         bump(meta.props.get(key));
         if (
@@ -459,7 +537,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
       if (!Reflect.deleteProperty(target, key)) return false;
       batch(() => {
         unlink(oldValue, meta);
-        bump(meta.props.get(key));
+        dropProp(meta, key);
         bump(meta.keys);
         invalidate(meta);
       });
@@ -471,20 +549,32 @@ function handlers(meta: Meta): ProxyHandler<object> {
   };
 }
 
-function createProxy(source: object, up?: Meta): object {
-  const target = copy(source);
-  const seen = up ? up.seen! : new WeakMap<object, object>();
+function createMeta(
+  target: object,
+  seen?: WeakMap<object, WeakRef<Meta>>,
+  fields?: Map<string, { get(): unknown; peek(): unknown }>,
+): Meta {
   const meta: Meta = {
     target,
     self: target,
+    ref: undefined as unknown as WeakRef<Meta>,
     props: new Map(),
     keys: signal(0),
     version: signal(0),
     parents: new Map(),
     frozen: null,
     seen,
+    fields,
   };
-  meta.root = up ? up.root! : meta;
+  meta.ref = new WeakRef(meta);
+  return meta;
+}
+
+function createProxy(source: object, up?: Meta): object {
+  const target = copy(source);
+  const seen = up ? up.seen! : new WeakMap<object, WeakRef<Meta>>();
+  const meta = createMeta(target, seen);
+  meta.root = up ? up.root! : meta.ref;
   if (up) inherit(up, meta);
   else created(meta);
   nameSource(meta.keys, () => ['keys', Reflect.ownKeys(meta.target)]);
@@ -492,7 +582,7 @@ function createProxy(source: object, up?: Meta): object {
   // Proxies that were already inside the source object.
   for (const key of Reflect.ownKeys(meta.target)) link(ownValue(meta.target, key), meta);
   meta.self = new Proxy(meta.target, handlers(meta));
-  seen.set(source, meta.self);
+  seen.set(source, meta.ref);
   return meta.self;
 }
 
@@ -764,11 +854,7 @@ export function keySources(value: unknown, keys: readonly string[]): Signal<unkn
     if (descriptor ? !('value' in descriptor) || typeof descriptor.value === 'function' : key in meta.target) {
       return null;
     }
-    let s = meta.props.get(key);
-    if (!s) {
-      meta.props.set(key, (s = signal(0)));
-      nameSource(s, () => [key, snapshot(Reflect.get(meta.target, key))]);
-    }
+    const s = propSignal(meta, key);
     out.push(s);
     // Made a proxy now, so that a change inside it can be heard.
     if (descriptor) below(child(meta, key));
@@ -821,16 +907,7 @@ function instanceMeta(instance: object): Meta {
         'the component, or create it at module level.',
     );
   }
-  const meta: Meta = {
-    target: instance,
-    self: instance,
-    props: new Map(),
-    keys: signal(0),
-    version: signal(0),
-    parents: new Map(),
-    frozen: null,
-    fields: new Map(),
-  };
+  const meta = createMeta(instance, undefined, new Map());
   created(meta);
   Object.defineProperty(instance, META, { value: meta });
   return meta;

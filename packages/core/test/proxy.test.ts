@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { computed, effect } from '../src/graph';
+import { batch, computed, effect, signal } from '../src/graph';
 import {
   frozenSnapshot,
   frozenView,
+  isFollowed,
   isProxy,
+  keySources,
   proxy,
   proxyVersion,
   raw,
+  setReadHook,
   setRenderCheck,
   snapshot,
   state,
@@ -646,5 +649,276 @@ describe('an object that holds itself', () => {
     const b = proxy(start);
     a.pong.pang = 'a';
     expect(b.pong.pang).toBe('hello!');
+  });
+});
+
+async function forceGC(): Promise<void> {
+  expect(typeof globalThis.gc).toBe('function');
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    globalThis.gc!();
+  }
+}
+
+describe('proxy memory and pruning (M33)', () => {
+  test('Leak 1a: shared state wrapped in temporary local proxy allows local proxy GC and lazy pruning', async () => {
+    const shared = proxy({ n: 1 });
+    const seen: number[] = [];
+    const stop = effect(() => {
+      seen.push(shared.n);
+    });
+
+    const wrapOnce = () => {
+      const local = proxy({ ref: shared });
+      void local.ref.n;
+      return new WeakRef(local);
+    };
+    const localRefs: WeakRef<object>[] = [];
+    for (let i = 0; i < 50; i++) localRefs.push(wrapOnce());
+
+    await forceGC();
+    expect(localRefs.filter((r) => r.deref() !== undefined)).toHaveLength(0);
+
+    let capturedOwner: object | undefined;
+    setReadHook((owner) => {
+      capturedOwner = owner;
+    });
+    setRenderCheck(() => true);
+    try {
+      void shared.n;
+    } finally {
+      setRenderCheck(() => false);
+      setReadHook(null);
+    }
+    expect(isFollowed(capturedOwner!, 'n', [new Map([[proxyVersion(shared)!, 0]])])).toBe(true);
+    expect(isFollowed(capturedOwner!, 'n', [new Map()])).toBe(false);
+
+    const anotherRef = wrapOnce();
+    await forceGC();
+    expect(anotherRef.deref()).toBeUndefined();
+
+    shared.n = 2;
+    expect(shared.n).toBe(2);
+    expect(seen).toEqual([1, 2]);
+    stop();
+  });
+
+  test('Leak 1b: extracted child outlives abandoned parent (including meta.seen) and preserves subtree sharing', async () => {
+    const template = { child: { n: 1 } };
+    let child!: { n: number };
+    const makeParent = () => {
+      const parent = proxy(template);
+      child = parent.child;
+      return new WeakRef(parent);
+    };
+    const parentRef = makeParent();
+    await forceGC();
+    expect(parentRef.deref()).toBeUndefined();
+
+    const seen: number[] = [];
+    const stop = effect(() => {
+      seen.push(child.n);
+    });
+    child.n = 2;
+    expect(seen).toEqual([1, 2]);
+    stop();
+
+    const leaf = { v: 1 };
+    const outerTemplate = { sub: { x: leaf, y: leaf } };
+    let sub!: { x: { v: number }; y: { v: number } };
+    const makeOuter = () => {
+      const outer = proxy(outerTemplate);
+      sub = outer.sub;
+      void sub.x;
+      return new WeakRef(outer);
+    };
+    const outerRef = makeOuter();
+    await forceGC();
+    expect(outerRef.deref()).toBeUndefined();
+    expect(sub.x).toBe(sub.y);
+    sub.x.v = 5;
+    expect(sub.y.v).toBe(5);
+
+    const outerTemplate2 = { sub: { x: leaf, y: leaf } };
+    let sub2!: { x: { v: number }; y: { v: number } };
+    const makeOuter2 = () => {
+      const outer = proxy(outerTemplate2);
+      sub2 = outer.sub;
+      return new WeakRef(outer);
+    };
+    const outerRef2 = makeOuter2();
+    await forceGC();
+    expect(outerRef2.deref()).toBeUndefined();
+    expect(sub2.x).toBe(sub2.y);
+
+    const detached = sub2.x;
+    detached.v = 99;
+    sub2.x = { v: 10 };
+    sub2.y = { v: 20 };
+    sub2.x = leaf;
+    expect(sub2.x).not.toBe(detached);
+    expect(sub2.x.v).toBe(1);
+  });
+
+  test('Leak 2a: deleted dynamic keys prune PropSignals (computed + keySources and live Object.keys effect)', async () => {
+    const p1 = proxy<Record<string, number>>({});
+    const refs1: WeakRef<object>[] = [];
+    const addAndRead = (i: number) => {
+      const k = `k${i}`;
+      p1[k] = i;
+      const c = computed(() => p1[k]);
+      c.get();
+      const sources = keySources(p1, [k])!;
+      refs1.push(new WeakRef(sources[0]!));
+    };
+    for (let i = 0; i < 10_000; i++) addAndRead(i);
+    for (let i = 0; i < 10_000; i++) delete p1[`k${i}`];
+    await forceGC();
+    expect(refs1.filter((r) => r.deref() !== undefined)).toHaveLength(0);
+
+    const p2 = proxy<Record<string, number>>({});
+    batch(() => {
+      for (let i = 0; i < 10_000; i++) p2[`k${i}`] = i;
+    });
+    let keyCount = 0;
+    const stop = effect(() => {
+      const keys = Object.keys(p2);
+      keyCount = keys.length;
+      for (const k of keys) void p2[k];
+    });
+    expect(keyCount).toBe(10_000);
+    const refs2: WeakRef<object>[] = [];
+    const collectRefs2 = () => {
+      for (let i = 0; i < 10_000; i++) {
+        const sources = keySources(p2, [`k${i}`])!;
+        refs2.push(new WeakRef(sources[0]!));
+      }
+    };
+    collectRefs2();
+    batch(() => {
+      for (let i = 0; i < 10_000; i++) delete p2[`k${i}`];
+    });
+    expect(keyCount).toBe(0);
+    await forceGC();
+    expect(refs2.filter((r) => r.deref() !== undefined)).toHaveLength(0);
+    stop();
+  });
+
+  test('Leak 2b: array truncation and unwatched missing keys prune PropSignals', async () => {
+    const arr = proxy(Array.from({ length: 1_000 }, (_, i) => i));
+    const arrRefs: WeakRef<object>[] = [];
+    const trackIndex = (i: number) => {
+      const c = computed(() => arr[i]);
+      c.get();
+      arrRefs.push(new WeakRef([...c.deps.keys()][0]!));
+    };
+    for (let i = 0; i < 1_000; i++) trackIndex(i);
+    arr.length = 0;
+    await forceGC();
+    expect(arrRefs.filter((r) => r.deref() !== undefined)).toHaveLength(0);
+
+    const obj = proxy<Record<string, number>>({});
+    const missingRefs: WeakRef<object>[] = [];
+    const watchMissing = (key: string) => {
+      const stop = effect(() => void obj[key]);
+      missingRefs.push(new WeakRef(keySources(obj, [key])![0]!));
+      stop();
+    };
+    for (let i = 0; i < 1_000; i++) watchMissing(`missing${i}`);
+    await forceGC();
+    expect(missingRefs.filter((r) => r.deref() !== undefined)).toHaveLength(0);
+  });
+
+  test('regression: unsubscribed computed still sees updates after effect stops', () => {
+    const p = proxy({ a: 1, b: 0 });
+    const c = computed(() => p.a);
+    const stop = effect(() => void c.get());
+    expect(c.get()).toBe(1);
+    stop();
+    p.a = 42;
+    expect(c.get()).toBe(42);
+
+    // Re-watching after unwatch with no intervening write avoids spurious recompute and sees future writes.
+    let runs = 0;
+    const c2 = computed(() => {
+      runs++;
+      return p.a;
+    });
+    const stop1 = effect(() => void c2.get());
+    expect(runs).toBe(1);
+    stop1();
+    const seen: number[] = [];
+    const stop2 = effect(() => {
+      seen.push(c2.get());
+    });
+    expect(runs).toBe(1);
+    p.a = 99;
+    expect(seen).toEqual([42, 99]);
+    stop2();
+
+    // Switching an effect between two computeds reading the same property stays subscribed.
+    const ca = computed(() => p.a);
+    const cb = computed(() => p.a);
+    cb.get();
+    const flag = signal(true);
+    const switched: number[] = [];
+    const stopSwitch = effect(() => {
+      switched.push(flag.get() ? ca.get() : cb.get());
+    });
+    flag.set(false);
+    p.a = 100;
+    expect(switched).toEqual([99, 99, 100]);
+    stopSwitch();
+
+    // Unrelated property write while unwatched still refreshes stale PropSignal safely.
+    const c3 = computed(() => p.a);
+    const stop3 = effect(() => void c3.get());
+    stop3();
+    p.b = 1;
+    p.a = 101;
+    expect(c3.get()).toBe(101);
+  });
+
+  test('regression: effect watching deleted property still sees re-creation', () => {
+    const p = proxy<{ a?: number }>({ a: 1 });
+    const seen: (number | undefined)[] = [];
+    const stop = effect(() => {
+      seen.push(p.a);
+    });
+    delete p.a;
+    p.a = 2;
+    expect(seen).toEqual([1, undefined, 2]);
+    stop();
+  });
+
+  test('regression: switching across >100 dynamic keys in a read-only effect within one batch does not throw cycle error', () => {
+    const p = proxy<Record<string, number>>({ step: 0 });
+    for (let i = 0; i <= 120; i++) p[`k${i}`] = i;
+    const steps = Array.from({ length: 121 }, () => signal(false));
+    const seen: (number | undefined)[] = [];
+    const stops: (() => void)[] = [];
+    stops.push(
+      effect(() => {
+        seen.push(p[`k${p.step}`]);
+      }),
+    );
+    for (let i = 0; i < 120; i++) {
+      stops.push(
+        effect(() => {
+          if (!steps[i]!.get()) return;
+          p.step = i + 1;
+          steps[i + 1]!.set(true);
+        }),
+      );
+    }
+    expect(() => {
+      batch(() => {
+        steps[0]!.set(true);
+      });
+    }).not.toThrow();
+    expect(seen).toHaveLength(121);
+    expect(seen[0]).toBe(0);
+    expect(seen[120]).toBe(120);
+    for (const stop of stops) stop();
   });
 });

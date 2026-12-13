@@ -120,13 +120,17 @@ export class Signal<T> extends Source<T> {
     return this.value;
   }
 
+  protected bumpVersion(): void {
+    this.version++;
+    epoch++;
+  }
+
   /** Returns `next`, so that a rewritten assignment keeps its value. */
   set(next: T): T {
     checkWrite(this);
     if (!Object.is(this.value, next)) {
       this.value = next;
-      this.version++;
-      epoch++;
+      this.bumpVersion();
       if (runningEffect) runningEffect.wrote = true;
       batch(() => {
         for (const sub of this.subs) sub.notify();
@@ -203,14 +207,6 @@ function resubscribe(
   after: Map<Source<unknown>, number>,
 ): void {
   let failure: { error: unknown } | null = null;
-  try {
-    unsubscribeAll(
-      [...before.keys()].filter((dep) => !after.has(dep)),
-      sub,
-    );
-  } catch (error) {
-    failure = { error };
-  }
   for (const dep of after.keys()) {
     try {
       dep.subscribe(sub);
@@ -219,6 +215,14 @@ function resubscribe(
       after.delete(dep);
       failure ??= { error };
     }
+  }
+  try {
+    unsubscribeAll(
+      [...before.keys()].filter((dep) => !after.has(dep)),
+      sub,
+    );
+  } catch (error) {
+    failure ??= { error };
   }
   if (failure) throw failure.error;
 }
