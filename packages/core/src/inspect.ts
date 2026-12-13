@@ -8,7 +8,15 @@ import { describeSource, isPlain, proxyVersion, snapshot } from './proxy';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
-const DEV = process.env.NODE_ENV !== 'production';
+// The member expression stays plain, so that bundlers replace it and fold the check. Where
+// `process` is not defined and nothing replaced it, we are in development.
+function isDev(): boolean {
+  try {
+    return process.env.NODE_ENV !== 'production';
+  } catch {
+    return true;
+  }
+}
 
 export type Inspector = (type: 'init' | 'update', ...values: unknown[]) => void;
 
@@ -41,7 +49,7 @@ export function inspection(
 
 /** `$inspect` outside a component's own body. */
 export function inspect(read: () => unknown[], inspector?: Inspector): void {
-  if (!DEV || SERVER) return;
+  if (!isDev() || SERVER) return;
   const fn = inspection(read, inspector);
   // An owner stops it. With none, it logs for as long as the state lives.
   if (hasOwner()) effect(fn);
@@ -56,7 +64,7 @@ const lastRun = new WeakMap<object, Map<Source<unknown>, number>>();
  * function: logs why it runs, with the name and value of what changed.
  */
 export function trace(label: string): void {
-  if (!DEV || SERVER) return;
+  if (!isDev() || SERVER) return;
   const observer = currentObserver() as { deps: Map<Source<unknown>, number> } | null;
   if (!observer) return;
   const previous = lastRun.get(observer);
@@ -73,11 +81,18 @@ export function trace(label: string): void {
     });
     const what = changed.length === 1 ? 'this' : `these ${changed.length}`;
     console.groupCollapsed(`${label}: ran again, because ${what} changed`);
-    for (const [source] of changed) {
-      const described = describeSource(source);
-      if (described) console.log(...described);
-      else console.log(source instanceof Computed ? '$derived' : '$state', snapshot(source.peek()));
+    try {
+      for (const [source] of changed) {
+        try {
+          const described = describeSource(source);
+          if (described) console.log(...described);
+          else console.log(source instanceof Computed ? '$derived' : '$state', snapshot(source.peek()));
+        } catch (error) {
+          console.log('(could not read)', error);
+        }
+      }
+    } finally {
+      console.groupEnd();
     }
-    console.groupEnd();
   });
 }

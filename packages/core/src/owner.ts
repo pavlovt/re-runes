@@ -33,16 +33,37 @@ class Group implements Owner {
   dispose(): void {
     const disposers = this.disposers;
     this.disposers = [];
-    let failure: { error: unknown } | null = null;
-    for (const dispose of disposers) {
-      try {
-        dispose();
-      } catch (error) {
-        failure ??= { error };
+    // Together, so that what one cleanup writes is seen by the effects that are left only once.
+    batch(() => {
+      let failure: { error: unknown } | null = null;
+      for (const dispose of disposers) {
+        try {
+          dispose();
+        } catch (error) {
+          failure ??= { error };
+        }
       }
-    }
-    if (failure) throw failure.error;
+      if (failure) throw failure.error;
+    });
   }
+}
+
+/** Disposes `group` and runs `last`, whatever either throws; then throws the first error. */
+function disposeAll(group: Group, last: void | Cleanup, runLast: (fn: Cleanup) => void): void {
+  let failure: { error: unknown } | null = null;
+  try {
+    group.dispose();
+  } catch (error) {
+    failure = { error };
+  }
+  if (typeof last === 'function') {
+    try {
+      runLast(last);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 /** Makes each run of `fn` the owner of the effects that it creates. */
@@ -56,10 +77,7 @@ export function owned(fn: EffectFn, scheduler?: Scheduler): EffectFn {
       group.dispose();
       throw error;
     }
-    return () => {
-      group.dispose();
-      if (typeof cleanup === 'function') cleanup();
-    };
+    return () => disposeAll(group, cleanup, (fn) => fn());
   };
 }
 
@@ -92,10 +110,7 @@ export function effectRoot(fn: EffectFn): Cleanup {
   return () => {
     const last = cleanup;
     cleanup = undefined;
-    batch(() => {
-      group.dispose();
-      if (typeof last === 'function') untrack(last);
-    });
+    batch(() => disposeAll(group, last, (fn) => untrack(fn)));
   };
 }
 
@@ -111,7 +126,9 @@ export function deferred<T>(create: () => T): {
     start(scheduler) {
       const group = new Group(scheduler);
       try {
-        for (const fn of fns) group.add(fn);
+        batch(() => {
+          for (const fn of fns) group.add(fn);
+        });
       } catch (error) {
         group.dispose();
         throw error;

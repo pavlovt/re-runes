@@ -156,3 +156,88 @@ describe('effects kept for later', () => {
     stop();
   });
 });
+
+
+describe('M27 owner fixes', () => {
+  test('effectRoot runs the outer cleanup even when a child cleanup throws', () => {
+    const log: string[] = [];
+    const dispose = effectRoot(() => {
+      effect(() => () => {
+        throw new Error('child');
+      });
+      return () => void log.push('root cleanup');
+    });
+    expect(() => dispose()).toThrow('child');
+    expect(log).toEqual(['root cleanup']);
+  });
+
+  test('when child and outer cleanups both throw, the child error wins', () => {
+    const dispose = effectRoot(() => {
+      effect(() => () => {
+        throw new Error('child');
+      });
+      return () => {
+        throw new Error('outer');
+      };
+    });
+    expect(() => dispose()).toThrow('child');
+
+    const count = signal(0);
+    const stop = effectRoot(() => {
+      effect(() => {
+        count.get();
+        effect(() => () => {
+          throw new Error('child');
+        });
+        return () => {
+          throw new Error('outer');
+        };
+      });
+    });
+    expect(() => count.set(1)).toThrow('child');
+    stop();
+  });
+
+  test('a throwing child cleanup does not skip the outer cleanup of an owned effect', () => {
+    const log: string[] = [];
+    const count = signal(0);
+    const dispose = effectRoot(() => {
+      effect(() => {
+        count.get();
+        effect(() => () => {
+          throw new Error('inner');
+        });
+        return () => void log.push('outer cleanup');
+      });
+    });
+    expect(() => count.set(1)).toThrow('inner');
+    expect(log).toContain('outer cleanup');
+    dispose();
+  });
+
+  test('disposing a group holds effects back until all are disposed', () => {
+    const s = signal(0);
+    let runs = 0;
+    const made = deferred(() => {
+      effect(() => () => s.set(s.peek() + 1));
+      effect(() => void (s.get(), runs++));
+    });
+    const stop = made.start();
+    expect(runs).toBe(1);
+    stop();
+    expect(runs).toBe(1);
+  });
+
+  test('start holds effects back until all of them have been created', () => {
+    const s = signal(0);
+    let runs = 0;
+    const made = deferred(() => {
+      effect(() => void (s.get(), runs++));
+      effect(() => void s.set(1));
+      effect(() => void s.set(2));
+    });
+    const stop = made.start();
+    expect(runs).toBe(2);
+    stop();
+  });
+});

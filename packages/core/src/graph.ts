@@ -35,7 +35,8 @@ export function abort(node: object): void {
   const controller = controllers.get(node);
   if (!controller) return;
   controllers.delete(node);
-  controller.abort();
+  // Its listeners must not subscribe whatever is running now.
+  untrack(() => controller.abort());
 }
 
 /**
@@ -69,7 +70,13 @@ export abstract class Source<T> {
   subscribe(sub: Subscriber): void {
     const first = this.subs.size === 0;
     this.subs.add(sub);
-    if (first) this.watched();
+    if (!first) return;
+    try {
+      this.watched();
+    } catch (error) {
+      this.subs.delete(sub);
+      throw error;
+    }
   }
 
   unsubscribe(sub: Subscriber): void {
@@ -138,9 +145,12 @@ export class WatchedSignal extends Signal<number> {
   protected override unwatched(): void {
     const stop = this.stop;
     this.stop = undefined;
-    if (stop) untrack(stop);
-    // Nobody heard of changes meanwhile, so whoever reads next must read again.
-    this.bump();
+    try {
+      if (stop) untrack(stop);
+    } finally {
+      // Nobody heard of changes meanwhile, so whoever reads next must read again.
+      this.bump();
+    }
   }
 }
 
@@ -154,13 +164,43 @@ function depsChanged(observer: Observer): boolean {
   return false;
 }
 
+/** Unsubscribes sub from every one of deps, even if some stop throws; then throws the first error. */
+function unsubscribeAll(deps: Iterable<Source<unknown>>, sub: Subscriber): void {
+  let failure: { error: unknown } | null = null;
+  for (const dep of deps) {
+    try {
+      dep.unsubscribe(sub);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
+}
+
 function resubscribe(
   sub: Subscriber,
   before: Map<Source<unknown>, number>,
   after: Map<Source<unknown>, number>,
 ): void {
-  for (const dep of before.keys()) if (!after.has(dep)) dep.unsubscribe(sub);
-  for (const dep of after.keys()) dep.subscribe(sub);
+  let failure: { error: unknown } | null = null;
+  try {
+    unsubscribeAll(
+      [...before.keys()].filter((dep) => !after.has(dep)),
+      sub,
+    );
+  } catch (error) {
+    failure = { error };
+  }
+  for (const dep of after.keys()) {
+    try {
+      dep.subscribe(sub);
+    } catch (error) {
+      // Not subscribed after all, so it is not a dependency to check or to unsubscribe from.
+      after.delete(dep);
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 export class Computed<T> extends Source<T> implements Observer, Subscriber {
@@ -260,11 +300,24 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
   // an abandoned one can be garbage collected.
   protected override watched(): void {
     this.stale = true;
-    for (const dep of this.deps.keys()) dep.subscribe(this);
+    const done: Source<unknown>[] = [];
+    try {
+      for (const dep of this.deps.keys()) {
+        dep.subscribe(this);
+        done.push(dep);
+      }
+    } catch (error) {
+      try {
+        unsubscribeAll(done, this);
+      } catch {
+        // The first error is the one to report.
+      }
+      throw error;
+    }
   }
 
   protected override unwatched(): void {
-    for (const dep of this.deps.keys()) dep.unsubscribe(this);
+    unsubscribeAll(this.deps.keys(), this);
   }
 }
 
@@ -279,13 +332,13 @@ class EffectNode implements Observer, Subscriber, Job {
   queued = false;
   /** Whether its latest run changed a signal: only such an effect can be what keeps a cycle going. */
   wrote = false;
-  private disposed = false;
+  disposed = false;
   private ran = false;
   private running = false;
 
   constructor(
     private fn: EffectFn,
-    private readonly scheduler?: Scheduler,
+    private scheduler?: Scheduler,
   ) {}
 
   notify(): void {
@@ -294,6 +347,7 @@ class EffectNode implements Observer, Subscriber, Job {
 
   flush(): void {
     this.queued = false;
+    if (this.disposed) return;
     if (this.scheduler) this.scheduler(this.run);
     else this.run();
   }
@@ -325,9 +379,12 @@ class EffectNode implements Observer, Subscriber, Job {
           this.running = false;
           activeObserver = previousObserver;
           if (this.disposed) {
-            for (const dep of before.keys()) dep.unsubscribe(this);
-            this.deps.clear();
-            this.runCleanup();
+            try {
+              unsubscribeAll(before.keys(), this);
+            } finally {
+              this.deps.clear();
+              this.runCleanup();
+            }
           } else {
             resubscribe(this, before, this.deps);
             // The effect may have written something it had just read.
@@ -335,6 +392,8 @@ class EffectNode implements Observer, Subscriber, Job {
           }
         }
       } finally {
+        // What a child effect wrote, the effect that made it keeps going with.
+        if (outer && this.wrote) outer.wrote = true;
         runningEffect = outer;
       }
     });
@@ -344,11 +403,24 @@ class EffectNode implements Observer, Subscriber, Job {
     if (this.disposed) return;
     this.disposed = true;
     abort(this);
-    for (const dep of this.deps.keys()) dep.unsubscribe(this);
+    let failure: { error: unknown } | null = null;
+    try {
+      unsubscribeAll(this.deps.keys(), this);
+    } catch (error) {
+      failure = { error };
+    }
     // Whoever keeps the dispose function must not keep what the effect used.
     this.deps.clear();
     this.fn = () => {};
-    if (!this.running) batch(() => this.runCleanup());
+    this.scheduler = undefined;
+    if (!this.running) {
+      try {
+        batch(() => this.runCleanup());
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
   };
 
   private runCleanup(): void {
@@ -373,6 +445,10 @@ function flush(): void {
     // The queue can grow while we walk it.
     for (let i = 0; i < queue.length; i++) {
       const node = queue[i]!;
+      if (node instanceof EffectNode && node.disposed) {
+        node.queued = false;
+        continue;
+      }
       const count = (runs.get(node) ?? 0) + 1;
       runs.set(node, count);
       try {

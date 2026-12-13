@@ -16,14 +16,28 @@ const on =
     };
   };
 
-/** Checks on every frame: the browser has no event for these. */
-const everyFrame: Start = (update) => {
-  let frame = requestAnimationFrame(function check() {
-    update();
+/** Checks `read` on every frame, as the browser has no event for it; updates only on a change. */
+const everyFrame =
+  (read: () => unknown): Start =>
+  (update) => {
+    let last = read();
+    let stopped = false;
+    let frame: number | undefined;
+    const check = () => {
+      if (stopped) return;
+      const next = read();
+      if (!Object.is(next, last)) {
+        last = next;
+        update();
+      }
+      if (!stopped) frame = requestAnimationFrame(check);
+    };
     frame = requestAnimationFrame(check);
-  });
-  return () => cancelAnimationFrame(frame);
-};
+    return () => {
+      stopped = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  };
 
 const value = <T>(read: () => T, start: Start) => new ReactiveValue<T | undefined>(read, start, undefined);
 
@@ -33,8 +47,8 @@ export const outerWidth = value(() => window.outerWidth, on('resize'));
 export const outerHeight = value(() => window.outerHeight, on('resize'));
 export const scrollX = value(() => window.scrollX, on('scroll'));
 export const scrollY = value(() => window.scrollY, on('scroll'));
-export const screenLeft = value(() => window.screenLeft, everyFrame);
-export const screenTop = value(() => window.screenTop, everyFrame);
+export const screenLeft = value(() => window.screenLeft, everyFrame(() => window.screenLeft));
+export const screenTop = value(() => window.screenTop, everyFrame(() => window.screenTop));
 export const online = value(() => window.navigator.onLine, on('online', 'offline'));
 
 /** Changes when the page is zoomed or moved to a screen with another density. */

@@ -246,3 +246,51 @@ test('types', async () => {
     window.innerWidth.current = 1;
   };
 });
+
+
+describe('window values read every frame', () => {
+  let frames: Map<number, () => void>;
+  let next: number;
+  let fake: Record<string, unknown>;
+  const step = () => {
+    const due = [...frames.values()];
+    frames.clear();
+    for (const fn of due) fn();
+  };
+
+  beforeEach(() => {
+    frames = new Map();
+    next = 1;
+    fake = { screenLeft: 10, screenTop: 20 };
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('window', fake);
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => {
+      frames.set(next, fn);
+      return next++;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('screenLeft updates only when the value changes', async () => {
+    const { screenLeft } = await import('../src/window');
+    const { seen, stop } = watching(() => screenLeft.current);
+    step();
+    step();
+    expect(seen).toEqual([10]);
+    fake.screenLeft = 30;
+    step();
+    expect(seen).toEqual([10, 30]);
+    step();
+    expect(seen).toEqual([10, 30]);
+    stop();
+  });
+
+  test('stopping cancels the pending frame', async () => {
+    const { screenTop } = await import('../src/window');
+    const { stop } = watching(() => screenTop.current);
+    expect(frames.size).toBe(1);
+    stop();
+    expect(frames.size).toBe(0);
+  });
+});
