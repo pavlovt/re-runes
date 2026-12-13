@@ -51,8 +51,23 @@ describe('inputs of an effect', () => {
     ['not another name for a prop', 'const u = props.user ?? null;\n$effect(() => log(u));', 'u'],
     ['not a primitive', 'const n = props.a + 1;\n$effect(() => log(n));', 'n'],
     ['not what a hook returns', 'const m = useMemo(() => ({}), []);\n$effect(() => log(m));', 'm'],
+    ['an object literal holding a hook result', 'const opts = { value: useThing() };\n$effect(() => log(opts));', '$$fresh(opts)'],
+    ['a hook result with a fallback literal', 'const list = useItems() ?? [];\n$effect(() => log(list));', '$$fresh(list)'],
+    ['a conditional between a hook and a literal', 'const alt = props.on ? useA() : { a: 1 };\n$effect(() => log(alt));', '$$fresh(alt)'],
+    ['a local function behind a type assertion', 'const f = (() => log(props.x)) as () => void;\n$effect(() => f());', 'props?.x'],
+    ['not a bare hook call wrapped in a type assertion', 'const v = (useThing as any)();\n$effect(() => log(v));', 'v'],
   ])('%s', (_, body, expected, params?) => {
     expect(inputs(body, params)).toBe(expected);
+  });
+
+  test('TSTypeAssertion <T>expr in .ts does not mark a non-new value as fresh', () => {
+    const code = `${HEAD}export function useItem(props: { x: unknown }) {
+  const v = <{ a: number }>props.x;
+  $effect(() => log(v));
+}`;
+    const out = transform(code, 'a.ts')!.code;
+    expect(out).toContain('useEffectRune(() => log(v), [v]);');
+    expect(out).not.toContain('$$fresh');
   });
 
   test('$effect.pre has them too', () => {

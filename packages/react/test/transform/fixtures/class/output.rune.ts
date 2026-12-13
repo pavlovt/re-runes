@@ -1,4 +1,4 @@
-import { update as $$update, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect } from "@re-runes/react/internal";
+import { update as $$update, updatePre as $$updatePre, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect } from "@re-runes/react/internal";
 const created = $$state(0);
 export class Todo {
   #done_ = $$field(this, "done", false);
@@ -58,17 +58,17 @@ export class Todo {
   }
   constructor(text: string) {
     this.#text = $$field(this, "text", text);
-    created.set(created.get() + 1);
+    $$update(created, 1);
   }
   toggle(other?: Todo) {
     this.done = !this.done;
-    this.#toggles.set(this.#toggles.get() + 1);
-    this.#toggles.set(this.#toggles.get() + 1);
+    $$update(this.#toggles, 1);
+    $$updatePre(this.#toggles, 1);
     const before = $$update(this.#toggles, 1);
     this.#toggles.set(this.#toggles.get() + before);
     this.#toggles.set(this.#toggles.get() + this.#doubled.get());
     this.#toggles.get() || this.#toggles.set(1);
-    other!.#toggles.set(other!.#toggles.get() - 1);
+    $$update(other!.#toggles, -1);
     return [other?.#toggles.get(), this.#doubled.get(), #toggles in this, this.#done];
   }
 }

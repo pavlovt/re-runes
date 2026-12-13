@@ -36,12 +36,16 @@ export const views = { Row() { return <b>{cart.n}</b>; } };`, 'Row reads cart', 
   ['a class outside a rune file', inModule('class A { done = $state(false); }'), 'rename store.ts to store.rune.ts', '$state(false)', 'store.ts'],
   ['a class inside a function', inModule('export function make() { class A { done = $state(false); } }'), 'top level of the module', '$state(false)', 'a.rune.ts'],
   ['a reactive Map in a plain field', `import { ReactiveMap } from '@re-runes/react/reactivity';\n${RUNES}export class A { done = $state(false); byId = new ReactiveMap(); }`, 'byId = $state(new ReactiveMap(…))', 'new ReactiveMap()', 'a.rune.ts'],
+  ['a reactive Map wrapped in a type assertion', `import { ReactiveMap } from '@re-runes/react/reactivity';\n${RUNES}export class A { done = $state(false); byId = new ReactiveMap() as any; }`, 'byId = $state(new ReactiveMap(…))', 'new ReactiveMap()', 'a.rune.ts'],
   ['a reactive Set in a private field', `import { ReactiveSet } from '@re-runes/react/reactivity';\n${RUNES}export class A { done = $state(false); #tags = new ReactiveSet(); }`, '#tags = $state(new ReactiveSet(…))', 'new ReactiveSet()', 'a.rune.ts'],
   ['a field of a class component', inModule('class A extends Component { done = $state(0); }'), 'class components cannot use runes', '$state(0)', 'a.rune.tsx'],
   ['a static field', inModule('class A { static done = $state(0); }'), 'a static field cannot hold a rune', '$state(0)', 'a.rune.ts'],
   ['a computed field name', inModule('class A { [key] = $state(0); }'), 'plain name', '$state(0)', 'a.rune.ts'],
   ['a quoted field name', inModule("class A { 'a b' = $state(0); }"), 'plain name', '$state(0)', 'a.rune.ts'],
   ['a decorated field', inModule('class A { @log done = $state(0); }'), 'decorator', '$state(0)', 'a.rune.ts'],
+  ['an accessor field', inModule('class A { accessor done = $state(0); }'), 'accessor field', '$state(0)', 'a.rune.ts'],
+  ['a colliding parameter property and field', inModule('class A { done = $state(false); constructor(public done: boolean) {} }'), 'parameter property', '$state(false)', 'a.rune.ts'],
+  ['a colliding parameter property assigned in constructor', inModule('class A { constructor(public done: boolean) { this.done = $state(done); } }'), 'parameter property', '$state(done)', 'a.rune.ts'],
   ['assigned in a method', inModule('class A { go() { this.a = $state(0); } }'), 'top level of the constructor', '$state(0)', 'a.rune.ts'],
   ['assigned in a condition', inModule('class A { constructor(x) { if (x) this.a = $state(0); } }'), 'top level of the constructor', '$state(0)', 'a.rune.ts'],
   ['assigned after a plain write', inModule('class A { constructor() { this.a = 1; this.a = $state(0); } }'), 'before anything else writes it', '$state(0)', 'a.rune.ts'],
@@ -159,8 +163,11 @@ describe('what is allowed', () => {
     ['a return inside an earlier callback', 'export function useA() { const f = () => { return 1; }; const a = $state(f); }'],
     ['a class expression', 'export const A = class { done = $state(false); };'],
     ['a $derived field calling a shared helper', "import { format } from './f.rune';\nclass A { d = $derived(format(this)); }"],
+    ['a $derived field calling a type-wrapped shared helper', "import { format } from './f.rune';\nclass A { d = $derived((format as any)(this)); }"],
     ['a $derived field naming a shared class', "import { Todo } from './todo.rune';\nclass A { d = $derived(this.x instanceof Todo); }"],
     ['a constructor rune with a declared type', 'class A { declare a: number; constructor() { this.a = $state(0); } }'],
+    ['a class with a plain accessor field and a rune field', 'class A { accessor plain = 1; a = $state(0); }'],
+    ['a class with a non-colliding parameter property', 'class A { a = $state(0); constructor(public readonly label: string) {} }'],
   ])('%s', (_, body) => {
     expect(() => transform(inModule(body), 'a.rune.ts')).not.toThrow();
   });
@@ -168,9 +175,9 @@ describe('what is allowed', () => {
   test('an anonymous hook is named after its file', () => {
     const code = `${RUNES}export default function () { const a = $state(1); return a; }`;
     const out = transform(code, 'use-cart.ts')!.code;
-    expect(out).toContain('const UseCart$ = $$withRunes(function useCart(...$$args) {');
+    expect(out).toContain('const UseCart$ = $$withRunes(function useCart() {');
     expect(out).toContain('const useCart = UseCart$;');
-    expect(out).toContain('return useCart$(...$$args);');
+    expect(out).toContain('return useCart$();');
   });
 
   test('a component and a hook of the same name get different inner names', () => {

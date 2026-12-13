@@ -118,7 +118,7 @@ export function useModuleFunction(scope: RuneScope, value: unknown): DerivedRune
   return useModuleRune(scope, value);
 }
 
-export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (...args: A) => R {
+export function withRunes<F extends (...args: never[]) => unknown>(inner: F): F {
   return inner;
 }
 

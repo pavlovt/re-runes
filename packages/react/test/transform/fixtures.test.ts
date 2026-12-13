@@ -21,7 +21,11 @@ async function compile(code: string, filename: string): Promise<void> {
     filename,
     babelrc: false,
     configFile: false,
-    parserOpts: { plugins: filename.endsWith('.ts') ? ['typescript'] : ['jsx', 'typescript'] },
+    parserOpts: {
+      plugins: filename.endsWith('.ts')
+        ? ['typescript', 'decoratorAutoAccessors']
+        : ['jsx', 'typescript', 'decoratorAutoAccessors'],
+    },
     plugins: [['babel-plugin-react-compiler', { panicThreshold: 'all_errors' }]],
   });
 }

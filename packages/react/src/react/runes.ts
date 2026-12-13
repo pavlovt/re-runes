@@ -148,10 +148,11 @@ const activeRender = new WeakMap<ScopeStore, RenderState>();
  * and fallback-render tracking unwind if it throws or suspends. A wrapper because
  * React Compiler does not compile functions that contain try.
  */
-export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (...args: A) => R {
-  const outer = (...args: A): R => withFallbackRender(() => inComponent(() => inner(...args)));
+export function withRunes<F extends (...args: never[]) => unknown>(inner: F): F {
+  const outer = (...args: never[]): unknown => withFallbackRender(() => inComponent(() => inner(...args)));
   Object.defineProperty(outer, 'name', { value: inner.name.replace(/\$$/, '') });
-  return outer;
+  Object.defineProperty(outer, 'length', { value: inner.length });
+  return outer as F;
 }
 
 /** Whether any source in `seen` has a newer version than `seen` recorded, without mutating `seen`. */

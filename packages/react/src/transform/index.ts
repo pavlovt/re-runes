@@ -132,7 +132,7 @@ export function transform(
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
-  const plugins: ParserPlugin[] = ['decorators-legacy'];
+  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
   // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
   if (/\.[cm]?tsx?$/.test(filename)) plugins.push('typescript');
   if (!/\.[cm]?ts$/.test(filename)) plugins.push('jsx');
@@ -143,7 +143,6 @@ export function transform(
   if (transformed) return null;
   refuseReExports(body, code, filename);
   if (!marked && !body.some(marksTheFile)) return null;
-  unwrapTargets(ast);
 
   const run = new Transform(ast, code, filename, shared);
   if (!run.apply()) return null;
@@ -209,29 +208,6 @@ function marksTheFile(statement: t.Statement): boolean {
   );
 }
 
-/**
- * `(n as number) = 2` assigns to n, but Babel's scope records it as a read. Types
- * mean nothing at run time, so they are taken off whatever is assigned to.
- */
-function unwrapTargets(ast: t.File): void {
-  const bare = <T extends t.Node>(node: T) => unwrapTypes(node) as T;
-  t.traverseFast(ast, (node) => {
-    if (t.isAssignmentExpression(node) || t.isAssignmentPattern(node)) {
-      node.left = bare(node.left);
-    } else if (t.isForOfStatement(node) || t.isForInStatement(node)) {
-      node.left = bare(node.left);
-    } else if (t.isUpdateExpression(node) || t.isRestElement(node)) {
-      node.argument = bare(node.argument);
-    } else if (t.isArrayPattern(node)) {
-      node.elements = node.elements.map((element) => element && bare(element));
-    } else if (t.isObjectPattern(node)) {
-      for (const property of node.properties) {
-        if (t.isObjectProperty(property)) property.value = bare(property.value);
-      }
-    }
-  });
-}
-
 class Transform {
   private program!: NodePath<t.Program>;
   private readonly units: Unit[] = [];
@@ -252,7 +228,11 @@ class Transform {
   private readonly readsState = new Map<Binding, boolean>();
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
-  /** The names handed out by freeName. */
+  /** All bound, referenced, and global names across the file. */
+  private allNames = new Set<string>();
+  /** Scope variable names chosen per unit so helpers and routed handles avoid them. */
+  private readonly unitScopes = new Set<string>();
+  /** The names handed out by freeName, imported, routedName, and member tags. */
   private readonly taken = new Set<string>();
   private changed = false;
 
@@ -276,14 +256,17 @@ class Transform {
 
   /** Returns false if there was nothing to rewrite. */
   apply(): boolean {
+    this.unwrapRuneTargets();
+    this.allNames = collectNames(this.program);
     this.findUnits();
     this.findRunes();
     this.checkReactive();
     this.checkExports();
     const reads: { path: NodePath<t.Identifier>; name: string }[] = [];
+    const memberTags: { path: NodePath<t.JSXIdentifier>; name: string }[] = [];
     const writes: Write[] = [];
     const privateReads: NodePath[] = [];
-    this.findReads(reads);
+    this.findReads(reads, memberTags);
     this.findWrites(writes);
     this.findPrivateUses(privateReads, writes);
     this.findFactoryHookCalls();
@@ -306,6 +289,7 @@ class Transform {
 
     // Changes start here. Inner expressions come before the ones around them.
     for (const { path, name } of reads) this.rewriteRead(path, name);
+    this.rewriteMemberTags(memberTags);
     for (const path of privateReads) this.rewritePrivateRead(path);
     writes.sort((a, b) => b.path.node.start! - a.path.node.start!);
     for (const write of writes) this.rewriteWrite(write);
@@ -330,6 +314,96 @@ class Transform {
     this.rewriteUnits();
     this.rewriteImports();
     return this.changed;
+  }
+
+  /**
+   * Collects bindings initialized directly by `$state`/`$derived` so type wrappers on
+   * assignments/updates/patterns are only unwrapped on rune targets.
+   */
+  private findRuneBindings(): Set<Binding> {
+    const bindings = new Set<Binding>();
+    for (const statement of this.program.get('body')) {
+      if (!statement.isImportDeclaration() || statement.node.source.value !== PACKAGE) continue;
+      if (statement.node.importKind === 'type') continue;
+      for (const specifier of statement.get('specifiers')) {
+        if (!specifier.isImportSpecifier() || specifier.node.importKind === 'type') continue;
+        const { imported, local } = specifier.node;
+        const name = t.isIdentifier(imported) ? imported.name : imported.value;
+        if (name !== '$state' && name !== '$derived') continue;
+        const binding = this.program.scope.getBinding(local.name);
+        if (!binding) continue;
+        for (const reference of binding.referencePaths) {
+          if (inTypePosition(reference)) continue;
+          let callee = unwrapTypeParent(reference);
+          if (callee.parentPath?.isMemberExpression() && callee.key === 'object') {
+            callee = unwrapTypeParent(callee.parentPath);
+          }
+          if (!callee.parentPath?.isCallExpression() || callee.key !== 'callee') continue;
+          const value = unwrapTypeParent(callee.parentPath);
+          const declarator = value.parentPath;
+          if (
+            declarator?.isVariableDeclarator() &&
+            value.key === 'init' &&
+            t.isIdentifier(declarator.node.id)
+          ) {
+            const target = declarator.scope.getBinding(declarator.node.id.name);
+            if (target) bindings.add(target);
+          }
+        }
+      }
+    }
+    return bindings;
+  }
+
+  private unwrapRuneTargets(): void {
+    const runeBindings = this.findRuneBindings();
+    if (runeBindings.size === 0) return;
+    const hasRuneTarget = (path: NodePath): boolean => {
+      const inner = unwrapTypeChild(path);
+      if (inner.isIdentifier()) {
+        const b = inner.scope.getBinding(inner.node.name);
+        return !!b && runeBindings.has(b);
+      }
+      if (inner.isAssignmentPattern()) return hasRuneTarget(inner.get('left') as NodePath);
+      if (inner.isRestElement()) return hasRuneTarget(inner.get('argument') as NodePath);
+      if (inner.isArrayPattern()) {
+        return inner.get('elements').some((el) => !!el.node && hasRuneTarget(el as NodePath));
+      }
+      if (inner.isObjectPattern()) {
+        return inner.get('properties').some((prop) => {
+          if (prop.isRestElement()) return hasRuneTarget(prop.get('argument') as NodePath);
+          if (prop.isObjectProperty()) return hasRuneTarget(prop.get('value') as NodePath);
+          return false;
+        });
+      }
+      return false;
+    };
+    let unwrapped = false;
+    const unwrap = (targetPath: NodePath) => {
+      if (targetPath.node && isTypeWrapper(targetPath.node) && hasRuneTarget(targetPath)) {
+        targetPath.replaceWith(unwrapTypes(targetPath.node));
+        unwrapped = true;
+      }
+    };
+    this.program.traverse({
+      AssignmentExpression: (p) => unwrap(p.get('left')),
+      AssignmentPattern: (p) => unwrap(p.get('left')),
+      ForOfStatement: (p) => unwrap(p.get('left')),
+      ForInStatement: (p) => unwrap(p.get('left')),
+      UpdateExpression: (p) => unwrap(p.get('argument')),
+      RestElement: (p) => unwrap(p.get('argument')),
+      ArrayPattern: (p) => {
+        for (const el of p.get('elements')) {
+          if (el.node) unwrap(el as NodePath);
+        }
+      },
+      ObjectPattern: (p) => {
+        for (const prop of p.get('properties')) {
+          if (prop.isObjectProperty()) unwrap(prop.get('value') as NodePath);
+        }
+      },
+    });
+    if (unwrapped) this.program.scope.crawl();
   }
 
   // Components and hooks
@@ -377,8 +451,8 @@ class Transform {
         continue;
       }
       if (!current.isCallExpression()) return null;
-      const callee = current.get('callee');
-      if (!this.isReactWrapper(callee as NodePath)) {
+      const callee = unwrapTypeChild(current.get('callee') as NodePath);
+      if (!this.isReactWrapper(callee)) {
         if (!callee.isIdentifier()) return null;
         wrappedByOther = true;
       }
@@ -389,7 +463,8 @@ class Transform {
   }
 
   /** `memo` or `forwardRef`, imported from React. */
-  private isReactWrapper(callee: NodePath): boolean {
+  private isReactWrapper(rawCallee: NodePath): boolean {
+    const callee = unwrapTypeChild(rawCallee);
     const isImport = (name: string, imported: (specifier: t.Node) => boolean) => {
       const binding = this.program.scope.getBinding(name);
       if (binding?.kind !== 'module') return false;
@@ -404,7 +479,8 @@ class Transform {
       );
     }
     if (!callee.isMemberExpression()) return false;
-    const { object, property } = callee.node;
+    const object = unwrapTypes(callee.node.object);
+    const { property } = callee.node;
     return (
       t.isIdentifier(object) &&
       t.isIdentifier(property) &&
@@ -429,11 +505,21 @@ class Transform {
     if (!COMPONENT_NAME.test(name) && !HOOK_NAME.test(name)) return;
     // Async functions are Server Components; hooks can't run there.
     if (fn.node.async || fn.node.generator) return;
+    const localNames = collectLocalNames(fn);
+    const scopeTaken = (candidate: string) =>
+      localNames.has(candidate) || this.taken.has(candidate);
+    let scopeName = '$$scope';
+    if (scopeTaken(scopeName) || fn.scope.hasBinding(scopeName)) {
+      do {
+        scopeName = fn.scope.generateUid('scope');
+      } while (scopeTaken(scopeName));
+    }
+    this.unitScopes.add(scopeName);
     const unit: Unit = {
       name,
       fn,
       statement,
-      scopeName: '$$scope',
+      scopeName,
       routed: new Map(),
       called: new Set(),
       keys: new Map(),
@@ -456,7 +542,9 @@ class Transform {
   private findRunes(): void {
     for (const statement of this.program.get('body')) {
       if (!statement.isImportDeclaration() || statement.node.source.value !== PACKAGE) continue;
+      if (statement.node.importKind === 'type') continue;
       for (const specifier of statement.get('specifiers')) {
+        if (specifier.isImportSpecifier() && specifier.node.importKind === 'type') continue;
         if (!specifier.isImportSpecifier()) {
           this.fail(`import the runes by name: import { $state } from '${PACKAGE}'`, specifier.node);
         }
@@ -484,15 +572,16 @@ class Transform {
 
   /** `$inspect.trace(label?)`, which must open a function's body. */
   private findTrace(call: NodePath): void {
-    const statement = call.parentPath;
+    const outer = unwrapTypeParent(call);
+    const statement = outer.parentPath;
     const body = statement?.parentPath;
     const fn = body?.parentPath;
     const first =
       call.isCallExpression() &&
-      statement!.isExpressionStatement() &&
-      body!.isBlockStatement() &&
-      fn!.isFunction() &&
-      body.node.body[0] === statement!.node;
+      !!statement?.isExpressionStatement() &&
+      !!body?.isBlockStatement() &&
+      !!fn?.isFunction() &&
+      body.node.body[0] === statement.node;
     if (!first) {
       this.fail(
         '$inspect.trace must be the first statement of a function, such as the one given to ' +
@@ -507,8 +596,12 @@ class Transform {
     let label = node.arguments[0] as t.Expression | undefined;
     if (!label) {
       // The rune it is given to, or the function's own name.
-      const around = fn!.parentPath!;
-      const callee = around.isCallExpression() && fn!.listKey === 'arguments' ? around.node.callee : null;
+      const fnOuter = unwrapTypeParent(fn!);
+      const around = fnOuter.parentPath!;
+      const callee =
+        around.isCallExpression() && fnOuter.listKey === 'arguments'
+          ? unwrapTypes(around.node.callee)
+          : null;
       const rune = callee ? this.code.slice(callee.start!, callee.end!) : null;
       const owner =
         rune && /^\$(effect|derived)/.test(rune)
@@ -520,14 +613,14 @@ class Transform {
   }
 
   private findRune(base: (typeof RUNES)[number], reference: NodePath): void {
-    let callee = reference;
+    let callee = unwrapTypeParent(reference);
     let property: string | null = null;
-    const parent = reference.parentPath!;
-    if (parent.isMemberExpression() && reference.key === 'object') {
+    const parent = callee.parentPath!;
+    if (parent.isMemberExpression() && callee.key === 'object') {
       const { property: key, computed } = parent.node;
       if (computed || !t.isIdentifier(key)) this.fail(`unknown use of ${base}: write the name out, as in ${base}(…)`, parent.node);
       property = key.name;
-      callee = parent;
+      callee = unwrapTypeParent(parent);
     }
     const written = property ? `${base}.${property}` : base;
     const call = callee.parentPath!;
@@ -601,12 +694,14 @@ class Transform {
       this.fail('$inspect needs at least one value: `$inspect(count)`', call.node);
     }
     let outer = call;
-    const member = call.parentPath;
-    if (member.isMemberExpression() && call.key === 'object') {
+    const outerCall = unwrapTypeParent(call);
+    const member = outerCall.parentPath;
+    if (member?.isMemberExpression() && outerCall.key === 'object') {
       const { property, computed } = member.node;
       const named = !computed && t.isIdentifier(property) && property.name === 'with';
-      const applied = member.parentPath;
-      if (!named || !applied.isCallExpression() || member.key !== 'callee') {
+      const outerMember = unwrapTypeParent(member);
+      const applied = outerMember.parentPath;
+      if (!named || !applied?.isCallExpression() || outerMember.key !== 'callee') {
         this.fail('there is only .with(…) after $inspect(…)', member.node);
       }
       if (applied.node.arguments.length !== 1) {
@@ -622,8 +717,7 @@ class Transform {
 
   /** Checks where a rune is, and works out what kind of code declares it. */
   private declare(rune: Rune, call: NodePath<t.CallExpression>): Declaration {
-    let value: NodePath = call;
-    while (isTypeWrapper(value.parentPath!.node)) value = value.parentPath!;
+    const value = unwrapTypeParent(call);
     const declarator = value.parentPath!;
     const statement = declarator.parentPath;
     if (
@@ -720,12 +814,14 @@ class Transform {
       if (binding.kind !== 'module') continue;
       if ((binding.path.parent as t.ImportDeclaration).source.value !== REACTIVITY) continue;
       for (const path of binding.referencePaths) {
-        if (path.key !== 'callee' || !path.parentPath!.isNewExpression()) continue;
+        const callee = unwrapTypeParent(path);
+        if (callee.key !== 'callee' || !callee.parentPath?.isNewExpression()) continue;
         const name = binding.identifier.name;
-        const holder = path.parentPath!.parentPath!;
+        const expr = unwrapTypeParent(callee.parentPath);
+        const holder = expr.parentPath!;
         if (
           (holder.isClassProperty() || holder.isClassPrivateProperty()) &&
-          path.parentPath!.key === 'value' &&
+          expr.key === 'value' &&
           !holder.node.static &&
           this.fields.some((f) => f.owner.node === holder.parentPath!.parentPath!.node)
         ) {
@@ -737,7 +833,7 @@ class Transform {
           this.fail(
             `a ${name} in a plain field is not seen by components that hold the instance: write ` +
               `${field} = $state(new ${name}(…))`,
-            path.parentPath!.node,
+            callee.parentPath.node,
           );
         }
         if (this.unitAround(path)) continue;
@@ -753,8 +849,7 @@ class Transform {
 
   /** The class field that this rune is, if it is one. */
   private findField(rune: Rune, call: NodePath<t.CallExpression>): Field | null {
-    let value: NodePath = call;
-    while (isTypeWrapper(value.parentPath!.node)) value = value.parentPath!;
+    const value = unwrapTypeParent(call);
     const at = value.parentPath!;
     const { node } = at;
     let key: t.Node;
@@ -834,6 +929,23 @@ class Transform {
       if (!isPrivate) field.shadows.push(member);
     }
 
+    if (!isPrivate) {
+      const ctor = owner.node.body.body.find(
+        (m): m is t.ClassMethod => t.isClassMethod(m) && m.kind === 'constructor',
+      );
+      for (const param of ctor?.params ?? []) {
+        if (!t.isTSParameterProperty(param)) continue;
+        const inner = t.isAssignmentPattern(param.parameter) ? param.parameter.left : param.parameter;
+        if (t.isIdentifier(inner) && inner.name === name) {
+          this.fail(
+            `${name} is a parameter property of the constructor and cannot also hold ${rune}: ` +
+              'use a plain constructor parameter instead',
+            call.node,
+          );
+        }
+      }
+    }
+
     const writes = writesIn(owner, name, isPrivate).filter((write) => write.node !== at.node);
     if (assigned) {
       const constructor = at.getFunctionParent()!;
@@ -860,7 +972,7 @@ class Transform {
       if (!shared) continue;
       for (const path of binding.referencePaths) {
         if (path.node !== argument.node && !path.isDescendant(argument)) continue;
-        if (inTypePosition(path) || path.key === 'callee') continue;
+        if (inTypePosition(path) || isCall(unwrapTypeParent(path))) continue;
         this.fail(
           `a $derived field cannot read ${name}: it is state outside this object, so a component ` +
             'that shows the object would not update when it changes. Keep it in a $state field ' +
@@ -876,8 +988,9 @@ class Transform {
     for (const { owner, name, isPrivate, at } of this.fields) {
       if (!isPrivate) continue;
       for (const path of privateUses(owner, name)) {
-        const parent = path.parentPath!;
-        const assigned = path.key === 'left' && parent.isAssignmentExpression();
+        const outer = unwrapTypeParent(path);
+        const parent = outer.parentPath!;
+        const assigned = outer.key === 'left' && parent.isAssignmentExpression();
         if (assigned && parent.node === at.node) continue;
         if (assigned || parent.isUpdateExpression()) {
           const node = parent.node as t.AssignmentExpression | t.UpdateExpression;
@@ -888,7 +1001,7 @@ class Transform {
             this.fail(`write to #${name} through \`this\` or a variable: keep the object in one first`, target);
           }
           writes.push({ path: parent, handle: () => t.cloneNode(target) });
-        } else if (isPatternTarget(path)) {
+        } else if (isPatternTarget(outer)) {
           this.fail(
             `assign to #${name} on its own: destructuring assignment and for loops cannot write state`,
             path.node,
@@ -1000,8 +1113,8 @@ class Transform {
       if (!nested && !this.unitAround(call)) this.requireRuneFile(node, outside);
       return;
     }
-    const statement = outer.parentPath;
-    if (!statement.isExpressionStatement()) {
+    const statement = unwrapTypeParent(outer).parentPath;
+    if (!statement?.isExpressionStatement()) {
       const returns = rune === '$inspect' ? 'has no value' : 'returns nothing';
       this.fail(`${rune} ${returns}: write it as a statement of its own`, node);
     }
@@ -1212,16 +1325,22 @@ class Transform {
 
   // Reads and writes
 
-  private findReads(reads: { path: NodePath<t.Identifier>; name: string }[]): void {
+  private findReads(
+    reads: { path: NodePath<t.Identifier>; name: string }[],
+    memberTags: { path: NodePath<t.JSXIdentifier>; name: string }[],
+  ): void {
     const add = (binding: Binding) => {
       const declaration = this.runes.get(binding);
       const moduleLevel = binding.scope === this.program.scope;
       for (const path of binding.referencePaths) {
         if (inTypePosition(path) || isExportReference(path)) continue;
+        const outer = unwrapTypeParent(path);
+        const call = isCall(outer);
+        const callee = call || (outer.key === 'callee' && !!outer.parentPath?.isNewExpression());
         const unit = moduleLevel ? this.unitAround(path) : null;
         // A factory or class of shared state, used while rendering (also in a
         // callback such as useMemo's), must find a render scope to be able to complain.
-        if (unit && this.isSharedImport(binding) && path.key === 'callee') {
+        if (unit && this.isSharedImport(binding) && callee) {
           unit.used = true;
         }
         if (!unit && moduleLevel && (declaration || this.isStateImport(binding))) {
@@ -1232,10 +1351,16 @@ class Transform {
           !inParameters(path, unit.fn) &&
           !this.inInitialValue(path) &&
           // A hook such as useMemo or useCallback keeps a call by its own deps.
-          !(path.key === 'callee' && inHookCallback(path, unit.fn)) &&
+          !(call && inHookCallback(outer, unit.fn)) &&
           this.routes(binding, path);
         if (!route && !this.isHandle(binding)) continue;
         if (path.isJSXIdentifier()) {
+          if (path.parentPath.isJSXMemberExpression() && path.key === 'object') {
+            const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
+            if (route) addKeys(unit!, binding, path);
+            memberTags.push({ path, name });
+            continue;
+          }
           if (!declaration) continue;
           this.fail(
             `${binding.identifier.name} cannot be used as a tag: copy it to a plain const first`,
@@ -1243,7 +1368,7 @@ class Transform {
           );
         }
         const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
-        if (route && path.key === 'callee') unit!.called.add(binding);
+        if (route && call) unit!.called.add(binding);
         else if (route) addKeys(unit!, binding, path);
         reads.push({ path: path as NodePath<t.Identifier>, name });
       }
@@ -1252,6 +1377,64 @@ class Transform {
     for (const binding of Object.values(this.program.scope.bindings)) add(binding);
     for (const { binding } of this.declarations) {
       if (binding.scope !== this.program.scope) add(binding);
+    }
+  }
+
+  private enclosingBlockStatement(path: NodePath): NodePath<t.Statement> {
+    let current: NodePath | null = path;
+    while (current) {
+      if (
+        current.isStatement() &&
+        (current.parentPath?.isBlockStatement() ||
+          current.parentPath?.isSwitchCase() ||
+          current.parentPath?.isProgram())
+      ) {
+        return current;
+      }
+      if (current.parentPath?.isArrowFunctionExpression() && current.key === 'body') {
+        const arrow = current.parentPath;
+        if (!t.isBlockStatement(arrow.node.body)) {
+          const expr = arrow.node.body;
+          arrow
+            .get('body')
+            .replaceWith(t.blockStatement([located(t.returnStatement(expr), expr)]));
+        }
+        const stmts = arrow.get('body').get('body') as NodePath<t.Statement>[];
+        return stmts[stmts.length - 1]!;
+      }
+      current = current.parentPath;
+    }
+    throw new Error('unreachable: no enclosing statement');
+  }
+
+  private rewriteMemberTags(tags: { path: NodePath<t.JSXIdentifier>; name: string }[]): void {
+    const byStmt = new Map<t.Statement, Map<string, string>>();
+    for (const { path, name } of tags) {
+      const statement = this.enclosingBlockStatement(path);
+      let map = byStmt.get(statement.node);
+      if (!map) byStmt.set(statement.node, (map = new Map()));
+      let local = map.get(name);
+      if (!local) {
+        const unit = this.unitAround(path);
+        const scope = unit ? unit.fn.scope : statement.scope;
+        const localTaken = new Set<string>(unit ? unit.routed.values() : []);
+        if (unit) localTaken.add(unit.scopeName);
+        do {
+          local = scope.generateUid(name);
+        } while (this.allNames.has(local) || this.taken.has(local) || localTaken.has(local));
+        this.taken.add(local);
+        map.set(name, local);
+        statement.insertBefore(
+          t.variableDeclaration('const', [
+            t.variableDeclarator(
+              t.identifier(local),
+              t.callExpression(t.memberExpression(t.identifier(name), t.identifier('get')), []),
+            ),
+          ]),
+        );
+      }
+      path.replaceWith(located(t.jsxIdentifier(local), path.node));
+      this.changed = true;
     }
   }
 
@@ -1274,15 +1457,32 @@ class Transform {
     // A plain variable that is assigned somewhere is left alone.
     if (binding.constantViolations.length > 0) return false;
     // React Compiler rejects a hook that is passed around as a value.
-    if (reference.isJSXIdentifier() || HOOK_NAME.test(binding.identifier.name)) return false;
+    if (HOOK_NAME.test(binding.identifier.name)) return false;
 
-    const parent = reference.parentPath!;
-    const callee = reference.key === 'callee';
+    const outer = unwrapTypeParent(reference);
+    const parent = outer.parentPath!;
+    if (reference.isJSXIdentifier()) {
+      if (!parent.isJSXMemberExpression() || outer.key !== 'object') return false;
+      if (
+        binding.kind === 'module' &&
+        t.isImportNamespaceSpecifier(binding.path.node) &&
+        !this.isSharedImport(binding)
+      ) {
+        return false;
+      }
+      if (binding.kind === 'module') {
+        const source = (binding.path.parent as t.ImportDeclaration).source.value;
+        if (source === PACKAGE || source === REACTIVITY || REACT_PACKAGE.test(source)) return false;
+      }
+      return true;
+    }
+
+    const callee = outer.key === 'callee';
     // A call can read state, which the component then hears of only through a hook.
     if (callee && (parent.isCallExpression() || parent.isOptionalCallExpression())) {
       return this.callReadsState(binding);
     }
-    if (callee || (parent.isTaggedTemplateExpression() && reference.key === 'tag')) return false;
+    if (callee || (parent.isTaggedTemplateExpression() && outer.key === 'tag')) return false;
 
     if (binding.kind === 'module') {
       const source = (binding.path.parent as t.ImportDeclaration).source.value;
@@ -1293,7 +1493,7 @@ class Transform {
     // `Hooks.useThing()` must stay a call that React can recognize.
     if (
       parent.isMemberExpression() &&
-      reference.key === 'object' &&
+      outer.key === 'object' &&
       t.isIdentifier(parent.node.property) &&
       HOOK_NAME.test(parent.node.property.name)
     ) {
@@ -1334,7 +1534,17 @@ class Transform {
   private routedName(unit: Unit, binding: Binding): string {
     let name = unit.routed.get(binding);
     if (!name) {
-      name = this.program.scope.generateUid(binding.identifier.name);
+      const local = collectLocalNames(unit.fn);
+      const used = new Set(unit.routed.values());
+      do {
+        name = this.program.scope.generateUid(binding.identifier.name);
+      } while (
+        local.has(name) ||
+        used.has(name) ||
+        name === unit.scopeName ||
+        this.taken.has(name)
+      );
+      this.taken.add(name);
       unit.routed.set(binding, name);
       unit.used = true;
     }
@@ -1387,15 +1597,9 @@ class Transform {
     let next: t.Expression;
     if (t.isUpdateExpression(node)) {
       const by = node.operator === '++' ? 1 : -1;
-      if (isDiscarded(path)) {
-        next = set(
-          t.binaryExpression(by === 1 ? '+' : '-', get(), t.numericLiteral(1)),
-        );
-      } else {
-        const helper = this.helper(node.prefix ? 'updatePre' : 'update');
-        const amount = by === 1 ? t.numericLiteral(1) : t.unaryExpression('-', t.numericLiteral(1));
-        next = located(t.callExpression(helper, [handle(), amount]), node);
-      }
+      const helper = this.helper(node.prefix ? 'updatePre' : 'update');
+      const amount = by === 1 ? t.numericLiteral(1) : t.unaryExpression('-', t.numericLiteral(1));
+      next = located(t.callExpression(helper, [handle(), amount]), node);
     } else if (node.operator === '=') {
       next = set(node.right);
     } else if (['??=', '||=', '&&='].includes(node.operator)) {
@@ -1411,7 +1615,7 @@ class Transform {
 
   private findFactoryHookCalls(): void {
     for (const reference of this.factoryHook?.referencePaths ?? []) {
-      if (reference.key !== 'callee') continue;
+      if (!isCall(unwrapTypeParent(reference))) continue;
       const unit = this.unitAround(reference);
       if (unit) unit.used = true;
     }
@@ -1464,7 +1668,9 @@ class Transform {
       Object.values(this.program.scope.bindings).some(
         (binding) =>
           this.isSharedImport(binding) &&
-          binding.referencePaths.some((path) => path.key === 'callee' && !this.unitAround(path)),
+          binding.referencePaths.some(
+            (path) => unwrapTypeParent(path).key === 'callee' && !this.unitAround(path),
+          ),
       );
     if (!leads) return;
     for (const binding of Object.values(this.program.scope.bindings)) {
@@ -1474,7 +1680,7 @@ class Transform {
       // A hook with runes has a scope of its own.
       if (HOOK_NAME.test(binding.identifier.name)) continue;
       for (const reference of binding.referencePaths) {
-        if (reference.key !== 'callee') continue;
+        if (unwrapTypeParent(reference).key !== 'callee') continue;
         const unit = this.unitAround(reference);
         if (unit) unit.used = true;
       }
@@ -1526,30 +1732,64 @@ class Transform {
 
   private rewriteAccessors(path: NodePath<t.ObjectExpression>): void {
     const plain: t.ObjectExpression['properties'] = [];
-    const definitions: t.ObjectProperty[] = [];
-    const byKey = new Map<string, t.ObjectExpression>();
+    interface Layer {
+      kind: 'static' | 'pure' | 'impure';
+      pureId?: string;
+      definitions: t.ObjectProperty[];
+      byKey: Map<string, t.ObjectExpression>;
+    }
+    const layers: Layer[] = [];
+    const pushLayer = (kind: Layer['kind'], pureId?: string): Layer => {
+      const layer: Layer = { kind, pureId, definitions: [], byKey: new Map() };
+      layers.push(layer);
+      return layer;
+    };
+
     for (const property of path.node.properties) {
       if (!isAccessor(property)) {
         plain.push(property);
         continue;
       }
-      const { key, computed, kind } = property;
-      const text = computed ? null : t.isIdentifier(key) ? key.name : String((key as t.StringLiteral).value);
-      let definition = text === null ? undefined : byKey.get(text);
+      const norm = normalizeAccessorKey(property);
+      const last = layers.at(-1);
+      let layer: Layer;
+      if (!norm) {
+        layer = pushLayer('impure');
+      } else if (norm.kind === 'static') {
+        layer = last?.kind === 'static' ? last : pushLayer('static');
+      } else {
+        layer =
+          last?.kind === 'pure' && last.pureId === norm.id
+            ? last
+            : pushLayer('pure', norm.id);
+      }
+
+      let definition = norm ? layer.byKey.get(norm.id) : undefined;
       if (!definition) {
         definition = t.objectExpression([]);
-        if (text !== null) byKey.set(text, definition);
-        definitions.push(t.objectProperty(key as t.Expression, definition, computed));
+        if (norm) layer.byKey.set(norm.id, definition);
+        layer.definitions.push(
+          t.objectProperty(property.key as t.Expression, definition, property.computed),
+        );
       }
-      const method = t.objectMethod('method', t.identifier(kind), property.params, property.body);
+      const method = t.objectMethod(
+        'method',
+        t.identifier(property.kind),
+        property.params,
+        property.body,
+      );
       method.returnType = property.returnType;
       definition.properties.push(located(method, property));
     }
-    const call = t.callExpression(this.helper('accessors'), [
-      t.objectExpression(plain),
-      t.objectExpression(definitions),
-    ]);
-    path.replaceWith(located(call, path.node));
+
+    let expr: t.Expression = t.objectExpression(plain);
+    for (const layer of layers) {
+      expr = t.callExpression(this.helper('accessors'), [
+        expr,
+        t.objectExpression(layer.definitions),
+      ]);
+    }
+    path.replaceWith(located(expr, path.node));
     this.changed = true;
   }
 
@@ -1721,17 +1961,83 @@ class Transform {
     // A hook has a hook's name already; a component's function gets one.
     const isHook = HOOK_NAME.test(name);
     const called = isHook ? inner : this.freeName(`use${name}$`);
-    const args = () => t.identifier('$$args');
+    const wrapperParams: t.FunctionParameter[] = [];
+    const callArgs: (t.Expression | t.SpreadElement)[] = [];
+    const usedInWrapper = new Set<string>([called, name]);
+    for (const param of node.params) {
+      if (t.isIdentifier(param)) usedInWrapper.add(param.name);
+      else if (t.isRestElement(param) && t.isIdentifier(param.argument)) {
+        usedInWrapper.add(param.argument.name);
+      }
+    }
+    const nextArgName = (index: number) => {
+      let candidate = `$$arg${index}`;
+      while (usedInWrapper.has(candidate) || this.allNames.has(candidate)) {
+        candidate = fn.scope.generateUid(`arg${index}`);
+      }
+      usedInWrapper.add(candidate);
+      return candidate;
+    };
+    const isRequiredParam = (p: t.FunctionParameter | t.TSParameterProperty) =>
+      (t.isIdentifier(p) && !p.optional && p.name !== 'this') ||
+      (t.isPattern(p) && !(p as t.ObjectPattern).optional);
+
+    for (let i = 0; i < node.params.length; i++) {
+      const param = node.params[i]!;
+      if (t.isIdentifier(param)) {
+        const copy = t.identifier(param.name);
+        copy.optional = param.optional;
+        copy.typeAnnotation = param.typeAnnotation ? t.cloneNode(param.typeAnnotation, true) : null;
+        wrapperParams.push(copy);
+        if (param.name !== 'this') callArgs.push(t.identifier(param.name));
+      } else if (t.isRestElement(param)) {
+        const argName = t.isIdentifier(param.argument) ? param.argument.name : nextArgName(i);
+        const rest = t.restElement(t.identifier(argName));
+        rest.typeAnnotation = param.typeAnnotation ? t.cloneNode(param.typeAnnotation, true) : null;
+        wrapperParams.push(rest);
+        callArgs.push(t.spreadElement(t.identifier(argName)));
+      } else {
+        const argName = nextArgName(i);
+        const id = t.identifier(argName);
+        if (t.isAssignmentPattern(param)) {
+          const ann = (param.left as t.Identifier).typeAnnotation;
+          if (ann) {
+            const cloned = t.cloneNode(ann, true) as t.TSTypeAnnotation;
+            if (node.params.slice(i + 1).some(isRequiredParam)) {
+              cloned.typeAnnotation = t.tsUnionType([
+                cloned.typeAnnotation,
+                t.tsUndefinedKeyword(),
+              ]);
+            } else {
+              id.optional = true;
+            }
+            id.typeAnnotation = cloned;
+          }
+        } else {
+          const pat = param as t.ObjectPattern | t.ArrayPattern;
+          id.optional = pat.optional;
+          id.typeAnnotation = pat.typeAnnotation ? t.cloneNode(pat.typeAnnotation, true) : null;
+        }
+        wrapperParams.push(id);
+        callArgs.push(t.identifier(argName));
+      }
+    }
+
+    const forwardCall = t.callExpression(t.identifier(called), callArgs);
+    if (t.isTSTypeParameterDeclaration(node.typeParameters)) {
+      forwardCall.typeParameters = t.tsTypeParameterInstantiation(
+        node.typeParameters.params.map((p) => t.tsTypeReference(t.identifier(p.name))),
+      );
+    }
+    const wrapperFn = t.functionExpression(
+      t.identifier(name),
+      wrapperParams,
+      t.blockStatement([t.returnStatement(forwardCall)]),
+    );
+    wrapperFn.typeParameters = node.typeParameters ? t.cloneNode(node.typeParameters, true) : null;
+    wrapperFn.returnType = node.returnType ? t.cloneNode(node.returnType, true) : null;
     const wrapper = () =>
-      t.callExpression(this.helper('withRunes'), [
-        t.functionExpression(
-          t.identifier(name),
-          [t.restElement(args())],
-          t.blockStatement([
-            t.returnStatement(t.callExpression(t.identifier(called), [t.spreadElement(args())])),
-          ]),
-        ),
-      ]);
+      t.callExpression(this.helper('withRunes'), [t.cloneNode(wrapperFn, true)]);
     // `before` is what the wrapped value needs declared ahead of it. Fast Refresh
     // signs what withRunes returns only under a capitalized name, so a hook's
     // wrapper is held in one first.
@@ -1803,26 +2109,53 @@ class Transform {
     const scope: Scope = this.program.scope;
     let name = wanted;
     // `useName$` can be wanted twice, by `Name` and by `useName`.
-    while (scope.hasBinding(name) || scope.hasGlobal(name) || this.taken.has(name)) name += '$';
+    while (
+      scope.hasBinding(name) ||
+      scope.hasGlobal(name) ||
+      this.allNames.has(name) ||
+      this.taken.has(name) ||
+      this.unitScopes.has(name)
+    ) {
+      name += '$';
+    }
     this.taken.add(name);
     return name;
   }
 
   /** A runtime hook, under a name React tools recognize as a hook. */
   private hook(name: string): t.Identifier {
-    return this.imported(name, name);
+    return this.imported(name, name, true);
   }
 
   /** Any other part of the runtime. */
   private helper(name: string): t.Identifier {
-    return this.imported(name, `$$${name}`);
+    return this.imported(name, `$$${name}`, false);
   }
 
-  private imported(name: string, wanted: string): t.Identifier {
+  private imported(name: string, wanted: string, isHook: boolean): t.Identifier {
     let local = this.helpers.get(name);
     if (!local) {
+      const collidesLocal = (candidate: string) =>
+        this.allNames.has(candidate) ||
+        this.taken.has(candidate) ||
+        this.unitScopes.has(candidate);
+      const collides = (candidate: string) =>
+        collidesLocal(candidate) ||
+        this.program.scope.hasBinding(candidate) ||
+        this.program.scope.hasGlobal(candidate);
       let free = wanted;
-      for (let i = 2; this.program.scope.hasBinding(free); i++) free = `${wanted}${i}`;
+      if (collides(free)) {
+        if (isHook) {
+          let i = 2;
+          while (collides(`${wanted}${i}`)) i++;
+          free = `${wanted}${i}`;
+        } else {
+          do {
+            free = this.program.scope.generateUid(name);
+          } while (collidesLocal(free));
+        }
+      }
+      this.taken.add(free);
       this.helpers.set(name, (local = t.identifier(free)));
     }
     return t.cloneNode(local);
@@ -1834,8 +2167,10 @@ class Transform {
       const node = statement.node;
       if (node.importKind === 'type') continue;
       const kept = node.specifiers.filter((specifier) => {
-        const imported = (specifier as t.ImportSpecifier).imported as t.Identifier;
-        return !isRuneName(imported.name);
+        if (!t.isImportSpecifier(specifier) || specifier.importKind === 'type') return true;
+        const imported = specifier.imported;
+        const name = t.isIdentifier(imported) ? imported.name : imported.value;
+        return !isRuneName(name);
       });
       if (kept.length === node.specifiers.length && kept.length > 0) continue;
       this.changed = true;
@@ -1871,6 +2206,77 @@ function unwrapTypes(node: t.Node): t.Node {
   return isTypeWrapper(node) ? unwrapTypes((node as t.TSAsExpression).expression) : node;
 }
 
+function unwrapTypeParent(path: NodePath): NodePath {
+  let current = path;
+  while (
+    current.parentPath &&
+    isTypeWrapper(current.parentPath.node) &&
+    current.key === 'expression'
+  ) {
+    current = current.parentPath;
+  }
+  return current;
+}
+
+function unwrapTypeChild(path: NodePath): NodePath {
+  let current = path;
+  while (current.node && isTypeWrapper(current.node)) {
+    current = current.get('expression') as NodePath;
+  }
+  return current;
+}
+
+function isCall(path: NodePath): boolean {
+  const parent = path.parentPath;
+  return (
+    path.key === 'callee' &&
+    !!parent &&
+    (parent.isCallExpression() || parent.isOptionalCallExpression())
+  );
+}
+
+function collectNames(root: NodePath): Set<string> {
+  const names = new Set<string>();
+  const addScope = (scope: Scope) => {
+    for (const name of Object.keys(scope.bindings)) names.add(name);
+    for (const name of Object.keys(scope.references)) names.add(name);
+    for (const name of Object.keys(scope.globals)) names.add(name);
+  };
+  addScope(root.scope);
+  root.traverse({
+    Scopable: (p) => addScope(p.scope),
+    Identifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+    JSXIdentifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+  });
+  return names;
+}
+
+function collectLocalNames(fn: NodePath<t.Function>): Set<string> {
+  const names = new Set<string>();
+  const addBindings = (scope: Scope) => {
+    for (const name of Object.keys(scope.bindings)) names.add(name);
+  };
+  addBindings(fn.scope);
+  fn.traverse({
+    Scopable: (p) => addBindings(p.scope),
+    Identifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+    JSXIdentifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+  });
+  return names;
+}
+
 function inTypePosition(path: NodePath): boolean {
   return path.findParent((p) => p.isTSType()) !== null;
 }
@@ -1879,11 +2285,25 @@ function isExportReference(path: NodePath): boolean {
   return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false);
 }
 
+function isTypeExport(path: NodePath): boolean {
+  const parent = path.parentPath;
+  if (parent?.isExportSpecifier()) {
+    return (
+      parent.node.exportKind === 'type' ||
+      (parent.parentPath.isExportNamedDeclaration() && parent.parentPath.node.exportKind === 'type')
+    );
+  }
+  if (path.isExportNamedDeclaration()) return path.node.exportKind === 'type';
+  return false;
+}
+
 function isExported(binding: Binding): boolean {
   return (
     binding.path.parentPath?.parentPath?.isExportNamedDeclaration() === true ||
     binding.referencePaths.some(
-      (path) => isExportReference(path) || path.parentPath?.isExportDefaultDeclaration() === true,
+      (path) =>
+        !isTypeExport(path) &&
+        (isExportReference(path) || path.parentPath?.isExportDefaultDeclaration() === true),
     )
   );
 }
@@ -1931,7 +2351,11 @@ function callsSomething(node: t.Node): boolean {
           : null;
     if (callee) {
       calls = true;
-      const name = t.isMemberExpression(callee) ? callee.property : callee;
+      const unwrapped = unwrapTypes(callee);
+      const name =
+        t.isMemberExpression(unwrapped) || t.isOptionalMemberExpression(unwrapped)
+          ? unwrapTypes(unwrapped.property)
+          : unwrapped;
       if (t.isIdentifier(name) && (name.name === 'use' || HOOK_NAME.test(name.name))) hooks = true;
     }
     for (const key of t.VISITOR_KEYS[current.type] ?? []) {
@@ -1971,12 +2395,15 @@ function privateUses(owner: NodePath<t.Class>, name: string): NodePath[] {
 
 /** The assignments and updates in a class of `this.name`, or of `#name`. */
 function writesIn(owner: NodePath<t.Class>, name: string, isPrivate: boolean): NodePath[] {
-  const written = (path: NodePath) =>
-    path.parentPath!.isUpdateExpression()
-      ? path.parentPath!
-      : path.key === 'left' && path.parentPath!.isAssignmentExpression()
-        ? path.parentPath!
+  const written = (path: NodePath) => {
+    const outer = unwrapTypeParent(path);
+    const parent = outer.parentPath!;
+    return parent.isUpdateExpression()
+      ? parent
+      : outer.key === 'left' && parent.isAssignmentExpression()
+        ? parent
         : null;
+  };
   let uses: NodePath[];
   if (isPrivate) {
     uses = privateUses(owner, name);
@@ -2011,13 +2438,14 @@ function isPlainReference(node: t.Node): boolean {
 
 /** Written by destructuring or by a for loop. */
 function isPatternTarget(path: NodePath): boolean {
-  const parent = path.parentPath!;
+  const outer = unwrapTypeParent(path);
+  const parent = outer.parentPath!;
   return (
     parent.isArrayPattern() ||
     parent.isRestElement() ||
-    (parent.isAssignmentPattern() && path.key === 'left') ||
-    (parent.isObjectProperty() && path.key === 'value' && parent.parentPath.isObjectPattern()) ||
-    ((parent.isForOfStatement() || parent.isForInStatement()) && path.key === 'left')
+    (parent.isAssignmentPattern() && outer.key === 'left') ||
+    (parent.isObjectProperty() && outer.key === 'value' && parent.parentPath.isObjectPattern()) ||
+    ((parent.isForOfStatement() || parent.isForInStatement()) && outer.key === 'left')
   );
 }
 
@@ -2028,7 +2456,9 @@ function localFunction(binding: Binding): NodePath | null {
   if (path.isFunctionDeclaration()) return path;
   if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return null;
   const init = path.get('init') as NodePath;
-  return init.isArrowFunctionExpression() || init.isFunctionExpression() ? init : null;
+  if (!init.node) return null;
+  const unwrapped = unwrapTypeChild(init);
+  return unwrapped.isArrowFunctionExpression() || unwrapped.isFunctionExpression() ? unwrapped : null;
 }
 
 /**
@@ -2040,7 +2470,6 @@ function madeInRender(binding: Binding): boolean {
   const { path } = binding;
   const declarator = path.isVariableDeclarator() ? path.node : undefined;
   const init = declarator?.init;
-  if (init && callsHook(init)) return false;
   if (declarator && binding.constantViolations.length > 0) return true;
   if (declarator && t.isIdentifier(declarator.id)) return !!init && makesNew(init);
   // A pattern, of a declaration or a parameter.
@@ -2054,26 +2483,22 @@ function madeInRender(binding: Binding): boolean {
 
 /** Not a name, a property of one, or an expression that gives a primitive. */
 function makesNew(node: t.Expression): boolean {
-  if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSSatisfiesExpression(node)) {
-    return makesNew(node.expression);
+  const bare = unwrapTypes(node) as t.Expression;
+  if (t.isMemberExpression(bare) || t.isOptionalMemberExpression(bare)) return makesNew(bare.object as t.Expression);
+  if (t.isIdentifier(bare) || t.isThisExpression(bare)) return false;
+  if (t.isCallExpression(bare) || t.isOptionalCallExpression(bare)) {
+    const callee = unwrapTypes(bare.callee);
+    const name =
+      t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)
+        ? unwrapTypes(callee.property)
+        : callee;
+    return !(t.isIdentifier(name) && (name.name === 'use' || HOOK_NAME.test(name.name)));
   }
-  if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) return makesNew(node.object as t.Expression);
-  if (t.isIdentifier(node) || t.isThisExpression(node)) return false;
   // `a ?? b` and `c ? a : b` give one of the two.
-  if (t.isLogicalExpression(node)) return makesNew(node.left) || makesNew(node.right);
-  if (t.isConditionalExpression(node)) return makesNew(node.consequent) || makesNew(node.alternate);
-  if (t.isUnaryExpression(node) || t.isBinaryExpression(node) || t.isTemplateLiteral(node)) return false;
-  return !t.isLiteral(node) || t.isRegExpLiteral(node);
-}
-
-function callsHook(node: t.Node): boolean {
-  let found = false;
-  t.traverseFast(node, (inner) => {
-    if (!t.isCallExpression(inner)) return;
-    const callee = t.isMemberExpression(inner.callee) ? inner.callee.property : inner.callee;
-    if (t.isIdentifier(callee) && (callee.name === 'use' || HOOK_NAME.test(callee.name))) found = true;
-  });
-  return found;
+  if (t.isLogicalExpression(bare)) return makesNew(bare.left) || makesNew(bare.right);
+  if (t.isConditionalExpression(bare)) return makesNew(bare.consequent) || makesNew(bare.alternate);
+  if (t.isUnaryExpression(bare) || t.isBinaryExpression(bare) || t.isTemplateLiteral(bare)) return false;
+  return !t.isLiteral(bare) || t.isRegExpLiteral(bare);
 }
 
 /**
@@ -2082,7 +2507,7 @@ function callsHook(node: t.Node): boolean {
  */
 function pathRead(binding: Binding, reference: NodePath): string[] {
   const names = [binding.identifier.name];
-  let path = reference;
+  let path = unwrapTypeParent(reference);
   for (;;) {
     const parent = path.parentPath!;
     if (!parent.isMemberExpression() && !parent.isOptionalMemberExpression()) break;
@@ -2090,7 +2515,7 @@ function pathRead(binding: Binding, reference: NodePath): string[] {
     if (path.key !== 'object' || computed || !t.isIdentifier(property)) break;
     if (property.name === 'current') break;
     names.push(property.name);
-    path = parent;
+    path = unwrapTypeParent(parent);
   }
   // A method can be the same for every value, as `items.map` is, and what is
   // written to need not be read: both depend on the object.
@@ -2152,15 +2577,19 @@ function addKeys(unit: Unit, binding: Binding, path: NodePath): void {
 
 /** The keys a reference reads, or null when it may read any. */
 function keysRead(path: NodePath): string[] | null {
-  const parent = path.parentPath!;
-  if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && path.key === 'object') {
+  const outer = unwrapTypeParent(path);
+  const parent = outer.parentPath!;
+  if (parent.isJSXMemberExpression() && outer.key === 'object') {
+    return [parent.node.property.name];
+  }
+  if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && outer.key === 'object') {
     const { property, computed } = parent.node;
     if (!computed && t.isIdentifier(property)) return [property.name];
     if (t.isStringLiteral(property)) return [property.value];
     if (t.isNumericLiteral(property)) return [String(property.value)];
     return null;
   }
-  if (parent.isVariableDeclarator() && path.key === 'init' && t.isObjectPattern(parent.node.id)) {
+  if (parent.isVariableDeclarator() && outer.key === 'init' && t.isObjectPattern(parent.node.id)) {
     const keys: string[] = [];
     for (const property of parent.node.id.properties) {
       if (!t.isObjectProperty(property) || property.computed) return null;
@@ -2176,12 +2605,15 @@ function keysRead(path: NodePath): string[] | null {
 /** Whether `path` is in a function given as an `on…` prop, inside `unit`. */
 function inEventHandler(path: NodePath, unit: NodePath): boolean {
   for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
-    const attribute = p.parentPath.parentPath;
+    const outer = unwrapTypeParent(p);
+    const container = outer.parentPath;
+    const attribute = container?.parentPath;
     if (
-      p.parentPath.isJSXExpressionContainer() &&
+      container?.isJSXExpressionContainer() &&
       attribute?.isJSXAttribute() &&
       t.isJSXIdentifier(attribute.node.name) &&
-      /^on[A-Z]/.test(attribute.node.name.name)
+      /^on[A-Z]/.test(attribute.node.name.name) &&
+      !containsJsx(p)
     ) {
       return true;
     }
@@ -2200,14 +2632,15 @@ function keysArgument(unit: Unit, binding: Binding): t.Expression[] {
 /** Whether `path` is in a function given to a hook, inside `unit`. */
 function inHookCallback(path: NodePath, unit: NodePath): boolean {
   for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
-    const call = p.parentPath;
-    if (!call?.isCallExpression() || p.listKey !== 'arguments') continue;
-    const callee = call.node.callee;
-    const name = t.isIdentifier(callee)
-      ? callee.name
-      : t.isMemberExpression(callee) && t.isIdentifier(callee.property)
-        ? callee.property.name
-        : '';
+    const outer = unwrapTypeParent(p);
+    const call = outer.parentPath;
+    if (!call?.isCallExpression() || outer.listKey !== 'arguments') continue;
+    const callee = unwrapTypes(call.node.callee);
+    const prop =
+      t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)
+        ? unwrapTypes(callee.property)
+        : callee;
+    const name = t.isIdentifier(prop) ? prop.name : '';
     if (HOOK_NAME.test(name)) return true;
   }
   return false;
@@ -2221,7 +2654,11 @@ function componentName(fn: NodePath<t.Function>): string | null {
   if (own) return COMPONENT_NAME.test(own) ? own : null;
   let at: NodePath = fn;
   // Through memo(…), forwardRef(…) and type assertions.
-  while (at.parentPath && (at.parentPath.isCallExpression() || isTypeWrapper(at.parentPath.node))) {
+  while (
+    at.parentPath &&
+    (at.parentPath.isCallExpression() ||
+      (isTypeWrapper(at.parentPath.node) && at.key === 'expression'))
+  ) {
     if (at.parentPath.isCallExpression() && at.key !== 0) return null;
     at = at.parentPath;
   }
@@ -2247,9 +2684,11 @@ function functionName(fn: NodePath<t.Function>): string | null {
   if (t.isObjectMethod(node) || t.isClassMethod(node)) {
     return t.isIdentifier(node.key) ? node.key.name : null;
   }
-  const parent = fn.parentPath.node;
-  if (t.isVariableDeclarator(parent) && t.isIdentifier(parent.id)) return parent.id.name;
-  if (t.isObjectProperty(parent) && t.isIdentifier(parent.key)) return parent.key.name;
+  const outer = unwrapTypeParent(fn);
+  const parent = outer.parentPath?.node;
+  if (!parent) return null;
+  if (t.isVariableDeclarator(parent) && outer.key === 'init' && t.isIdentifier(parent.id)) return parent.id.name;
+  if (t.isObjectProperty(parent) && outer.key === 'value' && t.isIdentifier(parent.key)) return parent.key.name;
   return null;
 }
 
@@ -2266,8 +2705,28 @@ function isAccessor(node: t.Node): node is t.ObjectMethod {
   return t.isObjectMethod(node) && (node.kind === 'get' || node.kind === 'set');
 }
 
-/** Whether nothing uses the value of this expression. */
-function isDiscarded(path: NodePath): boolean {
-  const parent = path.parentPath!;
-  return parent.isExpressionStatement() || (parent.isForStatement() && path.key === 'update');
+type AccessorKey = { kind: 'static' | 'pure'; id: string } | null;
+
+function staticMemberKey(node: t.Node): string | null {
+  if (t.isIdentifier(node)) return node.name;
+  if (t.isMemberExpression(node) && !node.computed && t.isIdentifier(node.property)) {
+    const base = staticMemberKey(node.object);
+    return base ? `${base}.${node.property.name}` : null;
+  }
+  return null;
+}
+
+function normalizeAccessorKey(property: t.ObjectMethod): AccessorKey {
+  const { key, computed } = property;
+  if (!computed) {
+    if (t.isIdentifier(key)) return { kind: 'static', id: `s:${key.name}` };
+    if (t.isStringLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+    if (t.isNumericLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+    return null;
+  }
+  if (t.isStringLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+  if (t.isNumericLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+  if (t.isIdentifier(key)) return { kind: 'pure', id: `id:${key.name}` };
+  const member = staticMemberKey(key);
+  return member ? { kind: 'pure', id: `m:${member}` } : null;
 }

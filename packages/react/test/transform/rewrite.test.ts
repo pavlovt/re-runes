@@ -82,3 +82,205 @@ test.each([
   );
   expect(out).toContain('useRuneScope()');
 });
+
+// Bug 1: Type wrappers at call sites & localFunction & TSTypeAssertion
+test('type wrappers around rune calls, wrappers, and local functions work', () => {
+  const out = rewrite(
+    `import { memo, useMemo } from 'react';
+import { $derived, $effect, $inspect, $state, useFactory } from '@re-runes/react';
+import { cart, create } from './cart.rune';
+const helper = (() => cart.n) as () => number;
+export const A = (memo as typeof memo)(function A(props: { x: number }) {
+  let n = ($state as any)(0);
+  const d = ($derived as any)(n * 2);
+  ($effect as any)(() => { ($inspect.trace() as void); console.log(d); });
+  ($inspect(n) as any).with(console.log);
+  const f = (useFactory as any)(() => create());
+  const h = useMemo((() => (helper as any)()) as () => number, []);
+  const h2 = (helper as any)();
+  const { items } = cart as typeof cart;
+  return <p onClick={(() => n++) as () => void}>{items.length}{h}{h2}{f.n}</p>;
+});`,
+  );
+  expect(out).toContain('useStateRune');
+  expect(out).toContain('useDerivedRune');
+  expect(out).toContain('useEffectRune');
+  expect(out).toContain('useInspectRune');
+  expect(out).toContain('$$trace');
+  expect(out).toContain('useModuleRune($$scope, cart, ["items"])');
+  expect(out).toContain('useModuleFunction($$scope, helper)');
+  expect(out).toContain('(memo as typeof memo)($$withRunes');
+});
+
+// Bug 2: unwrapTargets limited to rune bindings
+test('type wrappers on non-rune targets and private rune fields are preserved/handled', () => {
+  const out = rewrite(
+    `${RUNES}export function A(items: number[]) {
+  let r = $state(0);
+  let plain: number | undefined = 0;
+  plain!++;
+  (plain as number) = 2;
+  [(plain as number)] = [3];
+  for ((plain as number) of items) {}
+  return <p onClick={() => r++}>{r}{plain}</p>;
+}`,
+  );
+  expect(out).toContain('plain!++');
+  expect(out).toContain('(plain as number) = 2');
+  expect(out).toContain('[plain as number] = [3]');
+  expect(out).toContain('for (plain as number of items)');
+
+  const cls = transform(
+    `${RUNES}export class Box { #x = $state(0); #p?: number; inc() { this.#x!++; this.#p!++; } }`,
+    'box.rune.ts',
+  )!.code;
+  expect(cls).toContain('$$update(this.#x, 1)');
+  expect(cls).toContain('this.#p!++');
+});
+
+// Bug 3: $$scope & runtime imports collision safety
+test('$$scope, $$args, and runtime helper/hook names avoid collisions', () => {
+  const out = rewrite(
+    `import { $state } from '@re-runes/react';
+const $$state = 1;
+const useStateRune = () => 1;
+export function A({ $$scope, $$args }: { $$scope: string; $$args: string }) {
+  const _scope = 1;
+  let n = $state(0);
+  return <p onClick={() => n++}>{n}{$$scope}{$$args}{_scope}{$$state}{useStateRune()}</p>;
+}
+export function B() {
+  let m = $state(1);
+  return <p>{m}</p>;
+}`,
+  );
+  expect(out).toContain('useStateRune as useStateRune2');
+  expect(out).toContain('const _scope2 = useRuneScope()');
+  // Non-colliding component still uses $$scope
+  expect(out).toContain('function B$() {\n  const $$scope = useRuneScope()');
+  // In a rune file, $$state helper collides with user's $$state
+  const mod = transform(
+    `import { $state } from '@re-runes/react';\nconst $$state = 1;\nlet x = $state(0);\nexport const inc = () => [x++, $$state];`,
+    'mod.rune.ts',
+  )!.code;
+  expect(mod).not.toMatch(/state as \$\$state\b/);
+});
+
+// Bug 4: hoist() keeps generics & forwardRef arity
+test('hoist preserves generics, return type, forwardRef arity, rest, optional, and this params', () => {
+  const out = rewrite(
+    `import { forwardRef, type ReactNode } from 'react';
+import { $state } from '@re-runes/react';
+export function List<T extends { id: string }>({ items }: { items: T[] }): ReactNode {
+  const n = $state(0);
+  return <p>{items.length + n}</p>;
+}
+export const Field = forwardRef<HTMLInputElement, { label: string }>(function Field(props, ref) {
+  const n = $state(0);
+  return <input ref={ref} value={props.label + n} readOnly />;
+});
+export function WithExtra(this: { a: number }, label?: string, ...rest: number[]) {
+  const n = $state(0);
+  return <p>{label}{rest.length + n}</p>;
+}`,
+  );
+  expect(out).toContain('function List<T extends {');
+  expect(out).toContain('$$arg0: {\n  items: T[];\n}): ReactNode {\n  return useList$<T>($$arg0);');
+  expect(out).toContain('function Field(props, ref) {\n  return useField$(props, ref);\n}');
+  expect(out).toContain('function WithExtra(this: {');
+  expect(out).toContain('useWithExtra$(label, ...rest)');
+  expect(out).not.toContain('...$$args');
+});
+
+// Bug 5: on* render props returning JSX
+test('on* render props returning JSX track keys while event handlers do not', () => {
+  const out = rewrite(
+    `import { app } from './app.rune';
+export function View() {
+  return (
+    <List
+      onRenderItem={() => <li>{app.title}</li>}
+      onClick={() => app.clicks++}
+      onKeyDown={(() => app.keys++) as () => void}
+    />
+  );
+}`,
+  );
+  expect(out).toContain('useModuleRune($$scope, app, ["title"])');
+});
+
+// Bug 6: <ui.Button />
+test('member tags <ui.Button /> route, narrow keys, and hoist .get()', () => {
+  const out = rewrite(
+    `import * as React from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { $state } from '@re-runes/react';
+import { ui } from './ui.rune';
+export function App() {
+  const local = $state({ Box: (p: { children?: any }) => <div {...p} /> });
+  return (
+    <React.Fragment>
+      <Dialog.Root>
+        <ui.Button>hi</ui.Button>
+        <local.Box>ok</local.Box>
+      </Dialog.Root>
+    </React.Fragment>
+  );
+}
+export const Arrow = () => <ui.Button>go</ui.Button>;`,
+  );
+  expect(out).toContain('useModuleRune($$scope, ui, ["Button"])');
+  expect(out).not.toContain('useModuleRune($$scope, React');
+  expect(out).not.toContain('useModuleRune($$scope, Dialog');
+  expect(out).toMatch(/<_ui\d+\.Button>hi<\/_ui\d+\.Button>/);
+  expect(out).toMatch(/<_local\d*\.Box>ok<\/_local\d*\.Box>/);
+});
+
+// Bug 8: import type * as & export type { derived }
+test('type-only namespace/specifier imports and type-only exports of derived are allowed', () => {
+  const mod = transform(
+    `import type * as R from '@re-runes/react';
+import { type StateRune, type $state as S, $derived, $state } from '@re-runes/react';
+let count = $state(0);
+export const inc = () => count++;
+const total = $derived(count * 2);
+export type { total, R, StateRune, S };
+export { type count };`,
+    'a.rune.ts',
+  )!.code;
+  expect(mod).toContain('import type * as R');
+  expect(mod).toContain('export type { total');
+  expect(mod).toContain('export { type count }');
+});
+
+// Bug 11: Computed accessor pairs
+test('computed accessor pairs merge matching pure keys and layer distinct/impure ones', () => {
+  const out = rewrite(
+    `${RUNES}export function usePair(k: string, k2: string, next: () => string) {
+  let n = $state(0);
+  const same = { get [k]() { return n; }, set [k](v: number) { n = v; } };
+  const stat = { get a() { return n; }, set ['a'](v: number) { n = v; } };
+  const distinct = { get [k]() { return n; }, set [k2](v: number) { n = v; } };
+  const impure = { get [next()]() { return n; }, set [next()](v: number) { n = v; } };
+  return { same, stat, distinct, impure };
+}`,
+    'a.ts',
+  );
+  expect(out).toContain('const same = $$accessors({}, {\n    [k]: {\n      get()');
+  expect(out).toContain('const stat = $$accessors({}, {\n    a: {\n      get()');
+  expect(out).toContain('const distinct = $$accessors($$accessors({}, {\n    [k]: {');
+  expect(out).toContain('const impure = $$accessors($$accessors({}, {\n    [next()]: {');
+});
+
+// Bug 12: BigInt n++ through $$update
+test('BigInt discarded n++ uses $$update instead of + 1', () => {
+  const out = rewrite(
+    `${RUNES}export function Counter() {
+  let n = $state(0n);
+  return <button onClick={() => { n++; --n; }}>{String(n)}</button>;
+}`,
+  );
+  expect(out).toContain('$$update(n, 1)');
+  expect(out).toContain('$$updatePre(n, -1)');
+  expect(out).not.toContain('+ 1');
+});

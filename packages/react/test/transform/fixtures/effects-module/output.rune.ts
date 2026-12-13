@@ -21,5 +21,5 @@ export function createTimer(ms: number) {
   };
 }
 export function add() {
-  count.set(count.get() + 1);
+  $$update(count, 1);
 }

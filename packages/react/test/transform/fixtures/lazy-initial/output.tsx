@@ -3,8 +3,11 @@ import { use } from 'react';
 import { useFactory } from '@re-runes/react';
 import { createList, Todo } from './todo.rune';
 const useTodos$ = Todos$;
-export const Todos = $$withRunes(function Todos(...$$args) {
-  return useTodos$(...$$args);
+export const Todos = $$withRunes(function Todos($$arg0: {
+  initial: string[];
+  config: Promise<number>;
+}) {
+  return useTodos$($$arg0);
 });
 function Todos$({
   initial,

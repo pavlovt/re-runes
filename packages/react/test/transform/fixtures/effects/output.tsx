@@ -3,8 +3,13 @@ import { useRef } from 'react';
 import { untrack } from '@re-runes/react';
 import { cart } from './cart.rune';
 const useTitle$ = Title$;
-export const Title = $$withRunes(function Title(...$$args) {
-  return useTitle$(...$$args);
+export const Title = $$withRunes(function Title($$arg0: {
+  title: string;
+  user?: {
+    name: string;
+  };
+}) {
+  return useTitle$($$arg0);
 });
 function Title$({
   title,

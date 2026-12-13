@@ -3,8 +3,8 @@ import * as React from 'react';
 import { forwardRef, memo } from 'react';
 import { withTitle } from './with-title';
 const usePlain$ = Plain$;
-const Plain = $$withRunes(function Plain(...$$args) {
-  return usePlain$(...$$args);
+const Plain = $$withRunes(function Plain() {
+  return usePlain$();
 });
 export const registry = [Plain];
 function Plain$() {
@@ -19,8 +19,8 @@ function Arrow$() {
   return <p>{n.get()}</p>;
 }
 const useArrow$ = Arrow$;
-export const Arrow = $$withRunes(function Arrow(...$$args) {
-  return useArrow$(...$$args);
+export const Arrow = $$withRunes(function Arrow() {
+  return useArrow$();
 });
 function Generic$<T>(props: {
   value: T;
@@ -30,8 +30,10 @@ function Generic$<T>(props: {
   return <p>{String(v.get())}</p>;
 }
 const useGeneric$ = Generic$;
-export const Generic = $$withRunes(function Generic(...$$args) {
-  return useGeneric$(...$$args);
+export const Generic = $$withRunes(function Generic<T>(props: {
+  value: T;
+}) {
+  return useGeneric$<T>(props);
 });
 function Memo$() {
   const $$scope = useRuneScope();
@@ -39,8 +41,8 @@ function Memo$() {
   return <p>{n.get()}</p>;
 }
 const useMemo$ = Memo$;
-export const Memo = memo($$withRunes(function Memo(...$$args) {
-  return useMemo$(...$$args);
+export const Memo = memo($$withRunes(function Memo() {
+  return useMemo$();
 }));
 function Both$(props, ref) {
   const $$scope = useRuneScope();
@@ -50,8 +52,8 @@ function Both$(props, ref) {
 const useBoth$ = Both$;
 export const Both = React.memo(forwardRef<HTMLInputElement, {
   label: string;
-}>($$withRunes(function Both(...$$args) {
-  return useBoth$(...$$args);
+}>($$withRunes(function Both(props, ref) {
+  return useBoth$(props, ref);
 })));
 function Titled$() {
   const $$scope = useRuneScope();
@@ -59,8 +61,8 @@ function Titled$() {
   return <h1>{title.get()}</h1>;
 }
 const useTitled$ = Titled$;
-export const Titled = withTitle($$withRunes(function Titled(...$$args) {
-  return useTitled$(...$$args);
+export const Titled = withTitle($$withRunes(function Titled() {
+  return useTitled$();
 }));
 export const version = 1;
 function Case$() {
@@ -69,7 +71,7 @@ function Case$() {
   return <p>{n.get()}</p>;
 }
 const useCase$ = Case$;
-const Case = memo($$withRunes(function Case(...$$args) {
-  return useCase$(...$$args);
+const Case = memo($$withRunes(function Case() {
+  return useCase$();
 }));
 export default Case;

@@ -6,43 +6,47 @@ import { app, save } from './app.rune';
 
 // Keys: property reads, also optional and with a literal key, and destructuring.
 const useReads$ = Reads$;
-export const Reads = $$withRunes(function Reads(...$$args) {
-  return useReads$(...$$args);
+export const Reads = $$withRunes(function Reads() {
+  return useReads$();
 });
 const useOnlyHandlers$ = OnlyHandlers$;
-export const OnlyHandlers = $$withRunes(function OnlyHandlers(...$$args) {
-  return useOnlyHandlers$(...$$args);
+export const OnlyHandlers = $$withRunes(function OnlyHandlers() {
+  return useOnlyHandlers$();
 });
 const useCallbacks$ = Callbacks$;
-export const Callbacks = $$withRunes(function Callbacks(...$$args) {
-  return useCallbacks$(...$$args);
+export const Callbacks = $$withRunes(function Callbacks($$arg0: {
+  ids: number[];
+}) {
+  return useCallbacks$($$arg0);
 });
 const useComputed$ = Computed$;
-export const Computed = $$withRunes(function Computed(...$$args) {
-  return useComputed$(...$$args);
+export const Computed = $$withRunes(function Computed($$arg0: {
+  key: 'a' | 'b';
+}) {
+  return useComputed$($$arg0);
 });
 const usePassed$ = Passed$;
-export const Passed = $$withRunes(function Passed(...$$args) {
-  return usePassed$(...$$args);
+export const Passed = $$withRunes(function Passed() {
+  return usePassed$();
 });
 const useGiven$ = Given$;
-export const Given = $$withRunes(function Given(...$$args) {
-  return useGiven$(...$$args);
+export const Given = $$withRunes(function Given() {
+  return useGiven$();
 });
 const useSpread$ = Spread$;
-export const Spread = $$withRunes(function Spread(...$$args) {
-  return useSpread$(...$$args);
+export const Spread = $$withRunes(function Spread() {
+  return useSpread$();
 });
 const useRest$ = Rest$;
-export const Rest = $$withRunes(function Rest(...$$args) {
-  return useRest$(...$$args);
+export const Rest = $$withRunes(function Rest() {
+  return useRest$();
 });
 const useLoop$ = Loop$;
-export const Loop = $$withRunes(function Loop(...$$args) {
-  return useLoop$(...$$args);
+export const Loop = $$withRunes(function Loop() {
+  return useLoop$();
 });
-const UseApp$ = $$withRunes(function useApp(...$$args) {
-  return useApp$(...$$args);
+const UseApp$ = $$withRunes(function useApp() {
+  return useApp$();
 });
 export const useApp = UseApp$;
 function Reads$() {

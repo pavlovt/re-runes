@@ -27,19 +27,24 @@ export interface TransformResult {
 
 type Handle = 'ref' | 'shallowRef' | 'computed' | 'writable';
 
-const isObjectLiteral = (node: t.Node | undefined | null) => t.isObjectExpression(node) || t.isArrayExpression(node);
+const isObjectLiteral = (node: t.Node | undefined | null) => {
+  const bare = node ? unwrapTypes(node) : null;
+  return t.isObjectExpression(bare) || t.isArrayExpression(bare);
+};
 
 /** `$state`, `$state.raw` and so on of a call to an imported rune, or null. */
 function runeName(path: NodePath<t.CallExpression>, imported: ReadonlySet<string>): string | null {
-  const callee = path.node.callee;
-  let base: t.Identifier;
+  const callee = unwrapTypes(path.node.callee);
+  let base: t.Node;
   let name: string;
   if (t.isIdentifier(callee)) {
     base = callee;
     name = callee.name;
-  } else if (t.isMemberExpression(callee) && t.isIdentifier(callee.object) && !callee.computed && t.isIdentifier(callee.property)) {
-    base = callee.object;
-    name = `${callee.object.name}.${callee.property.name}`;
+  } else if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property)) {
+    const obj = unwrapTypes(callee.object);
+    if (!t.isIdentifier(obj)) return null;
+    base = obj;
+    name = `${obj.name}.${callee.property.name}`;
   } else return null;
   if (!imported.has(base.name)) return null;
   // A parameter or a variable with the same name is not the rune.
@@ -75,10 +80,17 @@ export interface TransformOptions {
  * nothing to transform.
  */
 export function transform(code: string, filename: string, options: TransformOptions): TransformResult | null {
-  const script = options.script ?? { start: 0, end: code.length, lang: /\.[cm]?tsx?$/.test(filename) ? 'ts' : 'js' };
+  const lang = /\.[cm]?tsx$/.test(filename)
+    ? 'tsx'
+    : /\.[cm]?ts$/.test(filename)
+      ? 'ts'
+      : /\.[cm]?jsx$/.test(filename)
+        ? 'jsx'
+        : 'js';
+  const script = options.script ?? { start: 0, end: code.length, lang };
   const text = code.slice(script.start, script.end);
   if (!text.includes(options.target.package)) return null;
-  const plugins: ParserPlugin[] = ['decorators-legacy'];
+  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
   if (script.lang === 'ts' || script.lang === 'tsx') plugins.push('typescript');
   if (script.lang === 'jsx' || script.lang === 'tsx' || /\.[cm]?jsx$/.test(filename)) plugins.push('jsx');
   const ast = parse(text, { sourceType: 'module', plugins, sourceFilename: filename });
@@ -95,6 +107,8 @@ class Transform {
   /** Positions of identifiers that are already rewritten. */
   readonly done = new Set<number>();
   private readonly externalNames: ReadonlySet<string>;
+  private usedNames = new Set<string>();
+  private readonly aliases = new Map<string, string>();
 
   constructor(
     readonly ast: t.File,
@@ -115,7 +129,18 @@ class Transform {
   private at = (node: t.Node) => ({ start: this.base + node.start!, end: this.base + node.end! });
   private use(name: string): string {
     this.needs.add(name);
-    return `$$${name}`;
+    let alias = this.aliases.get(name);
+    if (!alias) {
+      alias = `$$${name}`;
+      const taken = new Set(this.aliases.values());
+      if (this.usedNames.has(alias) || taken.has(alias)) {
+        let i = 2;
+        while (this.usedNames.has(`$$${name}${i}`) || taken.has(`$$${name}${i}`)) i++;
+        alias = `$$${name}${i}`;
+      }
+      this.aliases.set(name, alias);
+    }
+    return alias;
   }
   private source(node: t.Node): string {
     const { start, end } = this.at(node);
@@ -129,6 +154,8 @@ class Transform {
   apply(): TransformResult | null {
     this.findImports();
     if (this.imported.size === 0) return null;
+    this.unwrapRuneTargets();
+    this.usedNames = collectNames(this.ast);
     traverse(this.ast, {
       CallExpression: (path) => this.call(path),
       Class: (path) => this.rewriteClass(path),
@@ -148,10 +175,18 @@ class Transform {
       if (!t.isImportDeclaration(statement) || statement.source.value !== this.target.package) continue;
       if (statement.importKind === 'type') continue;
       const keep = statement.specifiers.filter(
-        (s) => !(t.isImportSpecifier(s) && importedName(s) !== null && RUNE_IMPORTS.has(importedName(s)!)),
+        (s) =>
+          !(
+            t.isImportSpecifier(s) &&
+            s.importKind !== 'type' &&
+            importedName(s) !== null &&
+            RUNE_IMPORTS.has(importedName(s)!)
+          ),
       );
       for (const s of statement.specifiers) {
-        if (t.isImportSpecifier(s) && RUNE_IMPORTS.has(importedName(s) ?? '')) this.imported.add(s.local.name);
+        if (t.isImportSpecifier(s) && s.importKind !== 'type' && RUNE_IMPORTS.has(importedName(s) ?? '')) {
+          this.imported.add(s.local.name);
+        }
       }
       if (keep.length === statement.specifiers.length) continue;
       const { start, end } = this.at(statement);
@@ -163,19 +198,94 @@ class Transform {
     }
   }
 
+  private unwrapRuneTargets(): void {
+    const runeBindings = new Set<Binding>();
+    let program!: NodePath<t.Program>;
+    traverse(this.ast, {
+      Program: (path) => {
+        program = path;
+      },
+      CallExpression: (path) => {
+        const rune = runeName(path, this.imported);
+        if (rune !== '$state' && rune !== '$state.raw' && rune !== '$derived' && rune !== '$derived.by') return;
+        const outer = unwrapTypeParent(path);
+        const parent = outer.parentPath;
+        if (parent?.isVariableDeclarator() && parent.node.init === outer.node && t.isIdentifier(parent.node.id)) {
+          const b = parent.scope.getBinding(parent.node.id.name);
+          if (b) runeBindings.add(b);
+        }
+      },
+    });
+    if (runeBindings.size === 0) return;
+
+    const hasRuneTarget = (path: NodePath): boolean => {
+      const inner = unwrapTypeChild(path);
+      if (inner.isIdentifier()) {
+        const b = inner.scope.getBinding(inner.node.name);
+        return !!b && runeBindings.has(b);
+      }
+      if (inner.isAssignmentPattern()) return hasRuneTarget(inner.get('left') as NodePath);
+      if (inner.isRestElement()) return hasRuneTarget(inner.get('argument') as NodePath);
+      if (inner.isArrayPattern()) return inner.get('elements').some((el) => !!el.node && hasRuneTarget(el as NodePath));
+      if (inner.isObjectPattern()) {
+        return inner.get('properties').some((prop) => {
+          if (prop.isRestElement()) return hasRuneTarget(prop.get('argument') as NodePath);
+          if (prop.isObjectProperty()) return hasRuneTarget(prop.get('value') as NodePath);
+          return false;
+        });
+      }
+      return false;
+    };
+
+    let unwrapped = false;
+    const unwrap = (targetPath: NodePath) => {
+      if (targetPath.node && isTypeWrapper(targetPath.node) && hasRuneTarget(targetPath)) {
+        targetPath.replaceWith(unwrapTypes(targetPath.node));
+        unwrapped = true;
+      }
+    };
+    traverse(this.ast, {
+      AssignmentExpression: (p) => unwrap(p.get('left')),
+      AssignmentPattern: (p) => unwrap(p.get('left')),
+      ForOfStatement: (p) => unwrap(p.get('left')),
+      ForInStatement: (p) => unwrap(p.get('left')),
+      UpdateExpression: (p) => unwrap(p.get('argument')),
+      RestElement: (p) => unwrap(p.get('argument')),
+      ArrayPattern: (p) => {
+        for (const el of p.get('elements')) {
+          if (el.node) unwrap(el as NodePath);
+        }
+      },
+      ObjectPattern: (p) => {
+        for (const prop of p.get('properties')) {
+          if (prop.isObjectProperty()) unwrap(prop.get('value') as NodePath);
+        }
+      },
+    });
+    if (unwrapped) program.scope.crawl();
+  }
+
   private call(path: NodePath<t.CallExpression>): void {
     const rune = runeName(path, this.imported);
     if (!rune) return;
-    const parent = path.parentPath;
+    const outer = unwrapTypeParent(path);
+    const parent = outer.parentPath!;
     switch (rune) {
       case '$state':
       case '$state.raw':
       case '$derived':
       case '$derived.by': {
-        if (parent.isVariableDeclarator() && parent.node.init === path.node) this.declare(rune, path, parent);
-        else if ((parent.isClassProperty() || parent.isClassPrivateProperty()) && parent.node.value === path.node) return; // by its class
-        else if (parent.isAssignmentExpression() && isConstructorField(parent)) return; // by its class
-        else this.fail(`${rune} must be the initial value of a variable or of a class field`, path.node);
+        if (parent.isVariableDeclarator() && parent.node.init === outer.node) {
+          this.declare(rune, path, parent, outer.node);
+        } else if (parent.isClassAccessorProperty() && parent.node.value === outer.node) {
+          this.fail(`an accessor field cannot hold ${rune}: leave out \`accessor\``, path.node);
+        } else if ((parent.isClassProperty() || parent.isClassPrivateProperty()) && parent.node.value === outer.node) {
+          return; // by its class
+        } else if (parent.isAssignmentExpression() && isConstructorField(parent) && parent.node.right === outer.node) {
+          return; // by its class
+        } else {
+          this.fail(`${rune} must be the initial value of a variable or of a class field`, path.node);
+        }
         return;
       }
       case '$state.snapshot':
@@ -237,7 +347,50 @@ class Transform {
     }
   }
 
-  private declare(rune: string, path: NodePath<t.CallExpression>, declarator: NodePath<t.VariableDeclarator>): void {
+  private relocateWrappers(
+    callNode: t.CallExpression,
+    outerNode: t.Node,
+    isDerivedExpr: boolean,
+    isDerivedBy: boolean,
+  ): void {
+    const [arg] = callNode.arguments;
+    if (outerNode === callNode) {
+      if (isDerivedExpr && arg) {
+        const a = this.at(arg);
+        this.s.appendLeft(a.start, '() => (');
+        this.s.appendLeft(a.end, ')');
+      }
+      return;
+    }
+    const callAt = this.at(callNode);
+    const outerAt = this.at(outerNode);
+    const prefix = this.code.slice(outerAt.start, callAt.start);
+    const suffix = this.code.slice(callAt.end, outerAt.end);
+    if (prefix) this.s.remove(outerAt.start, callAt.start);
+    if (suffix) this.s.remove(callAt.end, outerAt.end);
+    if (!arg) {
+      this.s.appendLeft(callAt.end - 1, `${prefix}undefined${suffix}`);
+      return;
+    }
+    const a = this.at(arg);
+    if (isDerivedExpr) {
+      this.s.appendLeft(a.start, `() => (${prefix}`);
+      this.s.appendLeft(a.end, `${suffix})`);
+    } else if (isDerivedBy) {
+      this.s.appendLeft(a.start, `() => (${prefix}(`);
+      this.s.appendLeft(a.end, `)()${suffix})`);
+    } else {
+      if (prefix) this.s.appendLeft(a.start, prefix);
+      if (suffix) this.s.appendLeft(a.end, suffix);
+    }
+  }
+
+  private declare(
+    rune: string,
+    path: NodePath<t.CallExpression>,
+    declarator: NodePath<t.VariableDeclarator>,
+    outerNode: t.Node,
+  ): void {
     const id = declarator.node.id;
     if (!t.isIdentifier(id)) this.fail(`${rune} needs a variable of its own: it cannot be destructured`, id);
     const declaration = declarator.parentPath as NodePath<t.VariableDeclaration>;
@@ -266,14 +419,10 @@ class Transform {
       if (!arg) this.fail(`${rune} needs ${rune === '$derived' ? 'an expression' : 'a function'}`, path.node);
       const name = assigned ? 'writableDerived' : 'computed';
       this.replace(callee.start, callee.end, this.use(name));
-      if (rune === '$derived') {
-        const a = this.at(arg);
-        this.s.appendLeft(a.start, '() => (');
-        this.s.appendLeft(a.end, ')');
-      }
       handle = assigned ? 'writable' : 'computed';
     }
     if (handle) {
+      this.relocateWrappers(path.node, outerNode, rune === '$derived', rune === '$derived.by');
       this.handles.set(binding, handle);
       if (exported) {
         this.fail(
@@ -298,8 +447,8 @@ class Transform {
   }
 
   private rewriteUses(binding: Binding, handle: Handle): void {
-    const value = (id: t.Identifier) => `${id.name}.value`;
-    const rewrite = (id: t.Identifier, parent: t.Node | null | undefined) => {
+    const value = (id: t.Identifier | t.JSXIdentifier) => `${id.name}.value`;
+    const rewrite = (id: t.Identifier | t.JSXIdentifier, parent: t.Node | null | undefined) => {
       if (this.done.has(id.start!)) return;
       this.done.add(id.start!);
       const { start, end } = this.at(id);
@@ -308,12 +457,24 @@ class Transform {
     };
     for (const reference of binding.referencePaths) {
       const node = reference.node;
-      if (!t.isIdentifier(node) || node === binding.identifier) continue;
+      if ((!t.isIdentifier(node) && !t.isJSXIdentifier(node)) || node === binding.identifier) continue;
       if (reference.findParent((p) => p.isTSType())) continue;
+      if (isTypeExport(reference)) continue;
       if (isExportReference(reference)) {
         this.fail(`${binding.identifier.name} is a handle and cannot be exported: export an object, or functions`, node);
       }
       rewrite(node, reference.parent);
+      if (t.isJSXIdentifier(node)) {
+        const jsxEl = reference.findParent((p) => p.isJSXElement()) as NodePath<t.JSXElement> | null;
+        const closing = jsxEl?.node.closingElement?.name;
+        if (closing) {
+          let target: t.JSXNamespacedName | t.JSXMemberExpression | t.JSXIdentifier = closing;
+          while (t.isJSXMemberExpression(target)) target = target.object;
+          if (t.isJSXIdentifier(target) && target.name === node.name) {
+            rewrite(target, null);
+          }
+        }
+      }
     }
     for (const violation of binding.constantViolations) {
       let target: t.Node | null = null;
@@ -332,28 +493,39 @@ class Transform {
   private rewriteClass(path: NodePath<t.Class>): void {
     const body = path.node.body;
     const privates = new Set<string>();
+    const paramProps = new Set<string>();
     for (const member of body.body) {
       if ((t.isClassPrivateProperty(member) || t.isClassPrivateMethod(member)) && t.isPrivateName(member.key)) privates.add(member.key.id.name);
+      if (t.isClassMethod(member) && member.kind === 'constructor') {
+        for (const param of member.params) {
+          if (!t.isTSParameterProperty(param)) continue;
+          const inner = t.isAssignmentPattern(param.parameter) ? param.parameter.left : param.parameter;
+          if (t.isIdentifier(inner)) paramProps.add(inner.name);
+        }
+      }
     }
     interface Field {
       name: string;
       rune: string;
       call: t.CallExpression;
+      valueNode: t.Node;
       member: t.ClassProperty | t.ClassPrivateProperty | null;
       statement: t.ExpressionStatement | null;
       isPrivate: boolean;
     }
     const fields: Field[] = [];
     for (const member of body.body) {
-      if ((t.isClassProperty(member) || t.isClassPrivateProperty(member)) && t.isCallExpression(member.value)) {
-        const rune = this.runeOfNode(path, member.value);
+      if (t.isClassProperty(member) || t.isClassPrivateProperty(member)) {
+        const inner = member.value ? unwrapTypes(member.value) : null;
+        if (!t.isCallExpression(inner)) continue;
+        const rune = this.runeOfNode(path, inner);
         if (!rune || !/^\$(state|state\.raw|derived|derived\.by)$/.test(rune)) continue;
         if (member.static) this.fail(`${rune} cannot be a static field`, member);
         let name: string;
         if (t.isClassPrivateProperty(member)) name = member.key.id.name;
         else if (t.isIdentifier(member.key) && !member.computed) name = member.key.name;
         else this.fail(`${rune} cannot be a field with a computed name`, member);
-        fields.push({ name, rune, call: member.value, member, statement: null, isPrivate: t.isClassPrivateProperty(member) });
+        fields.push({ name, rune, call: inner, valueNode: member.value!, member, statement: null, isPrivate: t.isClassPrivateProperty(member) });
       } else if (t.isClassMethod(member) && member.kind === 'constructor') {
         for (const statement of member.body.body) {
           if (
@@ -362,12 +534,21 @@ class Transform {
             t.isMemberExpression(statement.expression.left) &&
             t.isThisExpression(statement.expression.left.object) &&
             t.isIdentifier(statement.expression.left.property) &&
-            !statement.expression.left.computed &&
-            t.isCallExpression(statement.expression.right)
+            !statement.expression.left.computed
           ) {
-            const rune = this.runeOfNode(path, statement.expression.right);
+            const inner = unwrapTypes(statement.expression.right);
+            if (!t.isCallExpression(inner)) continue;
+            const rune = this.runeOfNode(path, inner);
             if (!rune || !/^\$(state|state\.raw|derived|derived\.by)$/.test(rune)) continue;
-            fields.push({ name: statement.expression.left.property.name, rune, call: statement.expression.right, member: null, statement, isPrivate: false });
+            fields.push({
+              name: statement.expression.left.property.name,
+              rune,
+              call: inner,
+              valueNode: statement.expression.right,
+              member: null,
+              statement,
+              isPrivate: false,
+            });
           }
         }
       }
@@ -379,6 +560,9 @@ class Transform {
     for (const field of fields) {
       const { name, rune, call } = field;
       if (!field.isPrivate && privates.has(name)) this.fail(`the class already has a private #${name}, which ${rune} would use`, call);
+      if (!field.isPrivate && paramProps.has(name)) {
+        this.fail(`${name} is a parameter property of the constructor and cannot also hold ${rune}`, call);
+      }
       const [arg] = call.arguments;
       const callee = this.at(call.callee);
       const writable = rune.startsWith('$state') || writes.has(name);
@@ -396,12 +580,9 @@ class Transform {
         this.s.remove(a.start, a.end);
       }
       this.replace(callee.start, callee.end, this.use(helper) + (typeText && !call.typeParameters ? `<${typeText}>` : ''));
-      if (rune === '$derived') {
-        if (!arg) this.fail('$derived needs an expression', call);
-        const a = this.at(arg);
-        this.s.appendLeft(a.start, '() => (');
-        this.s.appendLeft(a.end, ')');
-      } else if (rune === '$derived.by' && !arg) this.fail('$derived.by needs a function', call);
+      if (rune === '$derived' && !arg) this.fail('$derived needs an expression', call);
+      else if (rune === '$derived.by' && !arg) this.fail('$derived.by needs a function', call);
+      this.relocateWrappers(call, field.valueNode, rune === '$derived', rune === '$derived.by');
 
       if (field.isPrivate) {
         // `#x = $state(0)`: `this.#x` becomes `this.#x.value` everywhere in the class.
@@ -450,23 +631,24 @@ class Transform {
     const names = new Set<string>();
     path.traverse({
       AssignmentExpression: (p) => {
-        const left = p.node.left;
+        const left = unwrapTypes(p.node.left);
+        const right = unwrapTypes(p.node.right);
         if (t.isMemberExpression(left) && t.isThisExpression(left.object) && t.isIdentifier(left.property) && !left.computed) {
           // The constructor's `this.name = $derived(…)` is the declaration, not a write.
-          if (!(t.isCallExpression(p.node.right) && p.node.operator === '=' && this.isRuneCall(p.node.right))) names.add(left.property.name);
+          if (!(t.isCallExpression(right) && p.node.operator === '=' && this.isRuneCall(right))) names.add(left.property.name);
         }
       },
       UpdateExpression: (p) => {
-        const arg = p.node.argument;
-        if (t.isMemberExpression(arg) && t.isThisExpression(arg.object) && t.isIdentifier(arg.property)) names.add(arg.property.name);
+        const arg = unwrapTypes(p.node.argument);
+        if (t.isMemberExpression(arg) && t.isThisExpression(arg.object) && t.isIdentifier(arg.property) && !arg.computed) names.add(arg.property.name);
       },
     });
     return names;
   }
 
   private isRuneCall(call: t.CallExpression): boolean {
-    const callee = call.callee;
-    const base = t.isMemberExpression(callee) ? callee.object : callee;
+    const callee = unwrapTypes(call.callee);
+    const base = t.isMemberExpression(callee) ? unwrapTypes(callee.object) : callee;
     return t.isIdentifier(base) && this.imported.has(base.name);
   }
 
@@ -511,10 +693,59 @@ class Transform {
     const external = [...this.needs].filter((n) => this.externalNames.has(n));
     const own = [...this.needs].filter((n) => !this.externalNames.has(n));
     const line = (names: string[], from: string) =>
-      names.length ? `import { ${names.map((n) => `${n} as $$${n}`).join(', ')} } from '${from}'; ` : '';
+      names.length ? `import { ${names.map((n) => `${n} as ${this.aliases.get(n)!}`).join(', ')} } from '${from}'; ` : '';
     // On the first line of the script, so that the others keep their line numbers.
     this.s.appendRight(this.base, line(external, this.target.external?.module ?? '') + line(own, this.target.runtime));
   }
+}
+
+function isTypeWrapper(node: t.Node): boolean {
+  return (
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSTypeAssertion(node)
+  );
+}
+
+function unwrapTypes(node: t.Node): t.Node {
+  return isTypeWrapper(node) ? unwrapTypes((node as t.TSAsExpression).expression) : node;
+}
+
+function unwrapTypeParent(path: NodePath): NodePath {
+  let current = path;
+  while (current.parentPath && isTypeWrapper(current.parentPath.node) && current.key === 'expression') {
+    current = current.parentPath;
+  }
+  return current;
+}
+
+function unwrapTypeChild(path: NodePath): NodePath {
+  let current = path;
+  while (current.node && isTypeWrapper(current.node)) {
+    current = current.get('expression') as NodePath;
+  }
+  return current;
+}
+
+function collectNames(ast: t.File): Set<string> {
+  const names = new Set<string>();
+  traverse(ast, {
+    Scopable: (p) => {
+      for (const name of Object.keys(p.scope.bindings)) names.add(name);
+      for (const name of Object.keys(p.scope.references)) names.add(name);
+      for (const name of Object.keys(p.scope.globals)) names.add(name);
+    },
+    Identifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+    JSXIdentifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+  });
+  return names;
 }
 
 function importedName(s: t.ImportSpecifier): string | null {
@@ -533,11 +764,24 @@ function isConstructorField(assignment: NodePath<t.AssignmentExpression>): boole
 }
 
 function isConstant(node: t.Node): boolean {
-  return t.isNumericLiteral(node) || t.isStringLiteral(node) || t.isBooleanLiteral(node) || t.isNullLiteral(node) || t.isBigIntLiteral(node);
+  const bare = unwrapTypes(node);
+  return t.isNumericLiteral(bare) || t.isStringLiteral(bare) || t.isBooleanLiteral(bare) || t.isNullLiteral(bare) || t.isBigIntLiteral(bare);
 }
 
 function isExportReference(path: NodePath): boolean {
   return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false) || path.parentPath?.isExportDefaultDeclaration() === true;
+}
+
+function isTypeExport(path: NodePath): boolean {
+  const parent = path.parentPath;
+  if (parent?.isExportSpecifier()) {
+    return (
+      parent.node.exportKind === 'type' ||
+      (parent.parentPath.isExportNamedDeclaration() && parent.parentPath.node.exportKind === 'type')
+    );
+  }
+  if (path.isExportNamedDeclaration()) return path.node.exportKind === 'type';
+  return false;
 }
 
 function isExported(binding: Binding): boolean {

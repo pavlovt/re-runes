@@ -1,7 +1,9 @@
 import { update as $$update, useStateRune, useRuneScope, withRunes as $$withRunes } from "@re-runes/react/internal";
 const useShadow$ = Shadow$;
-export const Shadow = $$withRunes(function Shadow(...$$args) {
-  return useShadow$(...$$args);
+export const Shadow = $$withRunes(function Shadow($$arg0: {
+  items: number[];
+}) {
+  return useShadow$($$arg0);
 });
 function lookalike($state: (v: number) => number) {
   return $state(1);

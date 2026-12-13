@@ -9,8 +9,11 @@ import styles from './button.module.css';
 import { Icon } from './icon';
 import type { Item } from './types';
 const useCartButton$ = CartButton$;
-export const CartButton = $$withRunes(function CartButton(...$$args) {
-  return useCartButton$(...$$args);
+export const CartButton = $$withRunes(function CartButton($$arg0: {
+  item: Item;
+  size?: string;
+}) {
+  return useCartButton$($$arg0);
 });
 const LABEL = 'Add';
 const Theme = createContext('light');

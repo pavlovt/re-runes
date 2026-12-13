@@ -30,8 +30,8 @@ export function change(by: number) {
   count.set(count.get() + by);
   count.get() ?? count.set(by);
   count.get() || count.set(by);
-  count.set(count.get() + 1);
-  count.set(count.get() - 1);
+  $$update(count, 1);
+  $$updatePre(count, -1);
   const before = $$update(count, 1);
   const after = $$updatePre(count, -1);
   label.set(`${label.get()}!`);

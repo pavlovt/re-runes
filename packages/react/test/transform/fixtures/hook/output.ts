@@ -2,8 +2,8 @@ import { accessors as $$accessors, useStateRune, useDerivedRune, useRuneScope, w
 import { useEffect } from 'react';
 import { useFactory } from '@re-runes/react';
 import { createCounter } from './counter.rune';
-const UseCounter$ = $$withRunes(function useCounter(...$$args) {
-  return useCounter$(...$$args);
+const UseCounter$ = $$withRunes(function useCounter(step: number) {
+  return useCounter$(step);
 });
 export const useCounter = UseCounter$;
 function useCounter$(step: number) {
@@ -38,7 +38,7 @@ function useStarted$(start: number) {
   const $$scope = useRuneScope();
   return useFactory(() => createCounter(start));
 }
-const UseStarted$ = $$withRunes(function useStarted(...$$args) {
-  return useStarted$(...$$args);
+const UseStarted$ = $$withRunes(function useStarted(start: number) {
+  return useStarted$(start);
 });
 export const useStarted = UseStarted$;

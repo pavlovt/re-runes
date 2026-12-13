@@ -3,6 +3,8 @@
 import { expectTypeOf, test } from 'vitest';
 import { $derived, $effect, $state, untrack, useFactory } from '../src/index';
 import * as server from '../src/index.server';
+import { withRunes } from '../src/internal';
+import * as internalServer from '../src/internal.server';
 import { withReRunes } from '../src/next';
 import forEsbuild from '../src/esbuild';
 import forRollup from '../src/rollup';
@@ -101,4 +103,24 @@ test('type tests', () => {
   expectTypeOf(server.useFactory).toEqualTypeOf<typeof useFactory>();
   expectTypeOf(server.$state).toEqualTypeOf<typeof $state>();
   expectTypeOf([declarations, classes, setup, queries]).toBeArray();
+
+  // withRunes preserves generic call signatures on both client and server builds.
+  const genericClient = withRunes(function Generic<T>(props: { value: T }): T {
+    return props.value;
+  });
+  const genericServer = internalServer.withRunes(function Generic<T>(props: { value: T }): T {
+    return props.value;
+  });
+  expectTypeOf(genericClient({ value: 42 })).toEqualTypeOf<number>();
+  expectTypeOf(genericClient({ value: 'ok' })).toEqualTypeOf<string>();
+  expectTypeOf(genericServer({ value: 42 })).toEqualTypeOf<number>();
+  expectTypeOf(genericServer({ value: 'ok' })).toEqualTypeOf<string>();
+
+  function withThis(this: { a: number }, b: number) {
+    return this.a + b;
+  }
+  const wrappedThis = withRunes(withThis);
+  expectTypeOf(wrappedThis).toEqualTypeOf<typeof withThis>();
+  const defaulted = withRunes((a = 1) => a);
+  expectTypeOf(defaulted()).toEqualTypeOf<number>();
 });
