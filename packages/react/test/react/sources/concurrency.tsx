@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { $derived, $effect, getAbortSignal } from '@re-runes/react';
 import { useRenderCount, useRenderLog, useSlowRender } from '../helpers';
-import { readCount, readExtra } from './concurrency-store.rune';
+import {
+  type BranchMode,
+  boxState,
+  readBoxOrExtra,
+  readBranch,
+  readCount,
+  readExtra,
+  readExtraCounted,
+} from './concurrency-store.rune';
 
 export function NewlyFirst({
   readNew,
@@ -102,6 +110,33 @@ export function StagedInputs({ n, tag, hooks }: { n: number; tag: string; hooks:
   return (
     <span data-testid="staged">
       {derived} {tag}
+    </span>
+  );
+}
+
+export function BranchFn({ mode }: { mode: BranchMode }) {
+  useRenderCount('BranchFn');
+  const value = readBranch(mode);
+  return <span data-testid="branch">{value}</span>;
+}
+
+export function DirectAndBranchFn({ mode }: { mode: 'box' | 'extra' | 'const' }) {
+  useRenderCount('DirectAndBranchFn');
+  const direct = boxState.n;
+  const value = readBoxOrExtra(mode);
+  return (
+    <span data-testid="direct-branch">
+      {direct}:{value}
+    </span>
+  );
+}
+
+export function CompilerSkippedFn({ tick }: { tick: number }) {
+  useRenderCount('CompilerSkippedFn');
+  const value = readExtraCounted();
+  return (
+    <span data-testid="skipped">
+      {tick}:{value}
     </span>
   );
 }

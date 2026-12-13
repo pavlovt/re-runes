@@ -5,11 +5,20 @@ import {
   useDerivedRune,
   useEffectRune,
   useModuleFunction,
+  useModuleRune,
   useRuneScope,
   withRunes,
 } from '../../../src/internal';
 import { useRenderCount, useRenderLog, useSlowRender } from '../helpers';
-import { readCount, readExtra } from '../sources/concurrency-store.rune';
+import {
+  type BranchMode,
+  boxState,
+  readBoxOrExtra,
+  readBranch,
+  readCount,
+  readExtra,
+  readExtraCounted,
+} from '../sources/concurrency-store.rune';
 import { count, extra } from './store';
 
 function NewlyFirst$({
@@ -141,3 +150,39 @@ function StagedInputs$({ n, tag, hooks }: { n: number; tag: string; hooks: Stage
   );
 }
 export const StagedInputs = withRunes(StagedInputs$);
+
+function BranchFn$({ mode }: { mode: BranchMode }) {
+  useRenderCount('BranchFn');
+  const $$scope = useRuneScope();
+  const branch = useModuleFunction($$scope, readBranch);
+  const value = (branch.get() as (m: BranchMode) => number)(mode);
+  return <span data-testid="branch">{value}</span>;
+}
+export const BranchFn = withRunes(BranchFn$);
+
+function DirectAndBranchFn$({ mode }: { mode: 'box' | 'extra' | 'const' }) {
+  useRenderCount('DirectAndBranchFn');
+  const $$scope = useRuneScope();
+  const box = useModuleRune($$scope, boxState, ['n']);
+  const branch = useModuleFunction($$scope, readBoxOrExtra);
+  const value = (branch.get() as (m: 'box' | 'extra' | 'const') => number)(mode);
+  return (
+    <span data-testid="direct-branch">
+      {(box.get() as { n: number }).n}:{value}
+    </span>
+  );
+}
+export const DirectAndBranchFn = withRunes(DirectAndBranchFn$);
+
+function CompilerSkippedFn$({ tick }: { tick: number }) {
+  useRenderCount('CompilerSkippedFn');
+  const $$scope = useRuneScope();
+  const extraFn = useModuleFunction($$scope, readExtraCounted);
+  const value = (extraFn.get() as () => number)();
+  return (
+    <span data-testid="skipped">
+      {tick}:{value}
+    </span>
+  );
+}
+export const CompilerSkippedFn = withRunes(CompilerSkippedFn$);

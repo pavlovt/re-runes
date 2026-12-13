@@ -1,12 +1,17 @@
 // Concurrent rendering: tearing checks, thrown-away renders, staged inputs, and time slicing.
+import { keySources } from '@re-runes/core';
 import { act, render, screen } from '@testing-library/react';
 import { startTransition, useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, test, vi } from 'vitest';
+import { useModuleFunction, useModuleRune, useRuneScope, withRunes } from '../../src/internal';
 import {
+  BranchFn,
+  CompilerSkippedFn,
   ConcurrentReader,
   ConcurrentReaderFn,
+  DirectAndBranchFn,
   HookReturnedFn,
   NewlyFirst,
   NewlyFirstFn,
@@ -18,10 +23,20 @@ import {
 import { Slow } from './fixtures/render-mode';
 import { cart, count, extra, reset } from './fixtures/store';
 import { renders } from './helpers';
+import {
+  type BranchMode,
+  boxState,
+  resetConcurrencyStore,
+  skippedCallReads,
+} from './sources/concurrency-store.rune';
 
 beforeEach(() => {
   reset();
+  resetConcurrencyStore();
   delete renders.ConcurrentReader;
+  delete renders.BranchFn;
+  delete renders.DirectAndBranchFn;
+  delete renders.CompilerSkippedFn;
 });
 
 afterEach(() => {
@@ -182,6 +197,249 @@ describe('ScopeStore concurrent consistency and staging', () => {
       extra.set(77);
     });
     expect(screen.getByTestId('hook-fn').textContent).toBe('77');
+  });
+
+  test('#12(c): un-mutated preemption of startTransition switching branch does not leak extra subscription', async () => {
+    await withoutAct(async () => {
+      const container = document.createElement('div');
+      const root = createRoot(container);
+      let setReadExtra!: (v: boolean) => void;
+      let setTick!: (v: number) => void;
+      const log: string[] = [];
+      const commits: string[] = [];
+      let preempted = false;
+      let duringFn: (() => void) | undefined;
+
+      function App() {
+        const [readExtra, setR] = useState(false);
+        const [tick, setT] = useState(0);
+        setReadExtra = setR;
+        setTick = setT;
+        useLayoutEffect(() => {
+          commits.push(container.querySelector('[data-testid="reader"]')?.textContent ?? '');
+        });
+        return (
+          <>
+            <ConcurrentReaderFn readExtra={readExtra} />
+            {readExtra && <Slow name="s1" log={log} during={duringFn} />}
+            {readExtra && <Slow name="s2" log={log} />}
+            <span data-testid="tick">{tick}</span>
+          </>
+        );
+      }
+
+      try {
+        flushSync(() => root.render(<App />));
+        expect(count.subs.size).toBe(1);
+        expect(extra.subs.size).toBe(0);
+        expect(commits).toEqual(['0']);
+
+        duringFn = () => {
+          if (preempted) return;
+          setTimeout(() => {
+            preempted = true;
+            // Preempt WITHOUT mutating extra before flushSync.
+            flushSync(() => {
+              setReadExtra(false);
+              setTick(1);
+            });
+          });
+        };
+
+        startTransition(() => setReadExtra(true));
+        await vi.waitFor(() => expect(preempted).toBe(true));
+
+        expect(commits).toEqual(['0', '0']);
+        expect(log).toEqual(['s1:0']);
+        expect(container.querySelector('[data-testid="reader"]')?.textContent).toBe('0');
+        expect(count.subs.size).toBe(1);
+        expect(extra.subs.size).toBe(0);
+
+        const rendersAfterFlush = renders.ConcurrentReader!;
+        extra.set(1);
+        await new Promise((r) => setTimeout(r, 30));
+        expect(renders.ConcurrentReader).toBe(rendersAfterFlush);
+      } finally {
+        root.unmount();
+      }
+    });
+  });
+
+  test('#12(c): thrown-away new useModuleFunction / useStandIn call does not mutate store.calls / store.shown', async () => {
+    const fnA = () => count.get();
+    const fnB = () => extra.get();
+    const boxA = {
+      get val() {
+        return count.get();
+      },
+      read() {
+        return count.get();
+      },
+    };
+    const boxB = {
+      get val() {
+        return extra.get();
+      },
+      read() {
+        return extra.get();
+      },
+    };
+
+    let capturedStore: NonNullable<ReturnType<typeof useRuneScope>['store']> | undefined;
+    const StagedScopeReader = withRunes(function StagedScopeReader({ useAlt }: { useAlt: boolean }) {
+      const scope = useRuneScope();
+      capturedStore = scope.store;
+      const fnHandle = useModuleFunction(scope, useAlt ? fnB : fnA);
+      const standHandle = useModuleRune(scope, useAlt ? boxB : boxA);
+      const sharedMethodHandle = useModuleFunction(scope, useAlt ? boxA.read : fnA);
+      const val = useAlt
+        ? (fnHandle.get() as () => number)() +
+          (standHandle.get() as typeof boxB).val +
+          (sharedMethodHandle.get() as () => number)()
+        : (fnHandle.get() as () => number)() + (standHandle.get() as typeof boxA).val;
+      return <span data-testid="staged-scope">{val}</span>;
+    });
+
+    await withoutAct(async () => {
+      const container = document.createElement('div');
+      const root = createRoot(container);
+      let setUseAlt!: (v: boolean) => void;
+      let setTick!: (v: number) => void;
+      const log: string[] = [];
+      let preempted = false;
+      let duringFn: (() => void) | undefined;
+      let inFlightCheck:
+        | { hasFnB: boolean; hasBoxBRead: boolean; hasBoxB: boolean; boxAReadHandle: unknown }
+        | undefined;
+
+      function App() {
+        const [useAlt, setA] = useState(false);
+        const [tick, setT] = useState(0);
+        setUseAlt = setA;
+        setTick = setT;
+        return (
+          <>
+            <StagedScopeReader useAlt={useAlt} />
+            {useAlt && <Slow name="s1" log={log} during={duringFn} />}
+            {useAlt && <Slow name="s2" log={log} />}
+            <span>{tick}</span>
+          </>
+        );
+      }
+
+      try {
+        flushSync(() => root.render(<App />));
+        const store = capturedStore!;
+        expect(store.calls.has(fnA)).toBe(true);
+        expect(store.calls.has(boxA.read)).toBe(true);
+        expect(store.calls.get(boxA.read)!.handle).toBeNull();
+        expect(store.shown.has(boxA)).toBe(true);
+
+        duringFn = () => {
+          if (preempted) return;
+          setTimeout(() => {
+            preempted = true;
+            inFlightCheck = {
+              hasFnB: store.calls.has(fnB),
+              hasBoxBRead: store.calls.has(boxB.read),
+              hasBoxB: store.shown.has(boxB),
+              boxAReadHandle: store.calls.get(boxA.read)?.handle ?? null,
+            };
+            flushSync(() => {
+              setUseAlt(false);
+              setTick(1);
+            });
+          });
+        };
+
+        startTransition(() => setUseAlt(true));
+        await vi.waitFor(() => expect(preempted).toBe(true));
+
+        expect(log).toEqual(['s1:0']);
+        expect(inFlightCheck).toEqual({
+          hasFnB: false,
+          hasBoxBRead: false,
+          hasBoxB: false,
+          boxAReadHandle: null,
+        });
+        expect(store.calls.has(fnB)).toBe(false);
+        expect(store.calls.has(boxB.read)).toBe(false);
+        expect(store.shown.has(boxB)).toBe(false);
+        expect(store.calls.get(boxA.read)?.handle).toBeNull();
+        expect(extra.subs.size).toBe(0);
+        // `store` (from `fnA`) and `viewOf(boxA)` (from `boxA.val` getter) both subscribe to `count`.
+        expect(count.subs.size).toBe(2);
+      } finally {
+        root.unmount();
+      }
+    });
+  });
+
+  test('#12(c): branch switching prunes old dep and 0-dep constant branch prunes extra', () => {
+    const { rerender } = render(<BranchFn mode="count" />);
+    expect(screen.getByTestId('branch').textContent).toBe('0');
+    expect(count.subs.size).toBe(1);
+    expect(extra.subs.size).toBe(0);
+
+    // Switch count -> extra: count must be pruned.
+    rerender(<BranchFn mode="extra" />);
+    expect(count.subs.size).toBe(0);
+    expect(extra.subs.size).toBe(1);
+    const afterCountSwitch = renders.BranchFn!;
+    act(() => count.set(10));
+    expect(renders.BranchFn).toBe(afterCountSwitch);
+
+    // Switch extra -> 0-dep constant branch: extra must be pruned.
+    rerender(<BranchFn mode="const" />);
+    expect(screen.getByTestId('branch').textContent).toBe('99');
+    expect(count.subs.size).toBe(0);
+    expect(extra.subs.size).toBe(0);
+    const afterConstSwitch = renders.BranchFn!;
+    act(() => extra.set(20));
+    expect(renders.BranchFn).toBe(afterConstSwitch);
+  });
+
+  test('#12(c): direct read outside fn stays subscribed when fn switches away', () => {
+    const { rerender } = render(<DirectAndBranchFn mode="box" />);
+    expect(screen.getByTestId('direct-branch').textContent).toBe('0:0');
+    const propSignal = keySources(boxState, ['n'])![0]!;
+    expect(propSignal.subs.size).toBe(1);
+    expect(extra.subs.size).toBe(0);
+
+    rerender(<DirectAndBranchFn mode="extra" />);
+    expect(propSignal.subs.size).toBe(1);
+    expect(extra.subs.size).toBe(1);
+
+    rerender(<DirectAndBranchFn mode="const" />);
+    expect(screen.getByTestId('direct-branch').textContent).toBe('0:99');
+    expect(propSignal.subs.size).toBe(1);
+    expect(extra.subs.size).toBe(0);
+
+    const beforeExtra = renders.DirectAndBranchFn!;
+    act(() => extra.set(5));
+    expect(renders.DirectAndBranchFn).toBe(beforeExtra);
+
+    act(() => {
+      boxState.n = 7;
+    });
+    expect(screen.getByTestId('direct-branch').textContent).toBe('7:99');
+  });
+
+  test('#12(c): React Compiler skipped call preserves calls.read', () => {
+    const { rerender } = render(<CompilerSkippedFn tick={0} />);
+    expect(screen.getByTestId('skipped').textContent).toBe('0:0');
+    expect(extra.subs.size).toBe(1);
+    expect(skippedCallReads).toBe(1);
+
+    rerender(<CompilerSkippedFn tick={1} />);
+    expect(screen.getByTestId('skipped').textContent).toBe('1:0');
+    expect(extra.subs.size).toBe(1);
+    if (inject('compiler')) {
+      expect(skippedCallReads).toBe(1);
+    }
+
+    act(() => extra.set(42));
+    expect(screen.getByTestId('skipped').textContent).toBe('1:42');
   });
 });
 

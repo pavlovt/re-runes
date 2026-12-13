@@ -115,8 +115,33 @@ function warnUnfollowed({ seen, reads }: Session): void {
   }
 }
 
-// Active render-time `seen` maps per store, cleared when that render commits.
-const activeSeen = new WeakMap<ScopeStore, Map<Source<unknown>, number>>();
+interface TrackedEntry {
+  calls: Calls;
+  called?: Map<Source<unknown>, number>;
+}
+
+interface HandleEntry {
+  a: number;
+  b: number;
+  handle: unknown;
+}
+
+interface KeyedHandleEntry {
+  versions: number[];
+  handle: unknown;
+}
+
+interface RenderState {
+  readonly seen: Map<Source<unknown>, number>;
+  readonly direct: Map<Source<unknown>, number>;
+  readonly tracked: Map<object, TrackedEntry>;
+  readonly shown: Map<object, Shown>;
+  readonly handles: Map<object, HandleEntry>;
+  readonly keyedHandles: Map<object, Map<string, KeyedHandleEntry>>;
+}
+
+// Active render-time staging state per store, cleared when that render commits.
+const activeRender = new WeakMap<ScopeStore, RenderState>();
 
 /**
  * Wraps a component or custom hook that uses runes, so that its component
@@ -177,6 +202,12 @@ class ScopeStore implements Subscriber {
   readonly calls = new Map<object, Calls>();
   /** Keyed by the object whose methods are called. */
   readonly shown = new Map<object, Shown>();
+  /** Keyed by source/view object for per-component handles. */
+  readonly handles = new WeakMap<object, HandleEntry>();
+  /** Keyed by module binding and encoded key list for narrowed handles. */
+  readonly keyedHandles = new WeakMap<object, Map<string, KeyedHandleEntry>>();
+  /** Coalesces uncommitted wrapper creation across StrictMode render retries until commit. */
+  wrappers = new WeakMap<object, { prev: object | null; wrapped: object }>();
   private committed = new Map<Source<unknown>, number>();
   private checked = new Map<Source<unknown>, number>();
   private listener: (() => void) | null = null;
@@ -230,7 +261,29 @@ class ScopeStore implements Subscriber {
     return this.snapshot(seen);
   }
 
-  commit(seen: Map<Source<unknown>, number>): void {
+  commit(render: RenderState): void {
+    this.wrappers = new WeakMap();
+    this.calls.clear();
+    for (const [fn, entry] of render.tracked) {
+      if (entry.called !== undefined) entry.calls.read = entry.called;
+      this.calls.set(fn, entry.calls);
+    }
+    this.shown.clear();
+    for (const [key, shown] of render.shown) {
+      this.shown.set(key, shown);
+    }
+    for (const [key, entry] of render.handles) {
+      this.handles.set(key, entry);
+    }
+    for (const [key, map] of render.keyedHandles) {
+      let target = this.keyedHandles.get(key);
+      if (!target) this.keyedHandles.set(key, (target = new Map()));
+      for (const [k, entry] of map) target.set(k, entry);
+    }
+    const seen = new Map(render.direct);
+    for (const calls of this.calls.values()) {
+      for (const [source, version] of calls.read) seen.set(source, version);
+    }
     if (this.listener) {
       for (const source of this.committed.keys()) {
         if (!seen.has(source)) source.unsubscribe(this);
@@ -259,23 +312,31 @@ export function useRuneScope(): RuneScope {
   const own = activeSession ? session : null;
   const [store] = useState(() => new ScopeStore());
   const seen = new Map<Source<unknown>, number>();
+  const render: RenderState = {
+    seen,
+    direct: new Map(),
+    tracked: new Map(),
+    shown: new Map(),
+    handles: new Map(),
+    keyedHandles: new Map(),
+  };
   const getSnapshot = () => {
     if (!isServerRenderDispatcher()) setHydrating(false);
     return store.snapshot(seen);
   };
   const getServerSnapshot = () => store.serverSnapshot(seen);
   useSyncExternalStore(store.subscribe, getSnapshot, getServerSnapshot);
-  activeSeen.set(store, seen);
+  activeRender.set(store, render);
   own?.seen.push(seen);
   const scope: RuneScope = { seen, store };
   useInsertionEffect(() => {
     observeIdleDispatcher();
     setHydrating(false);
-    if (activeSeen.get(store) === seen) activeSeen.delete(store);
+    if (activeRender.get(store) === render) activeRender.delete(store);
     if (own && session === own) session = null;
   });
   useLayoutEffect(() => {
-    store.commit(seen);
+    store.commit(render);
     if (own && !own.checked) {
       own.checked = true;
       warnUnfollowed(own);
@@ -287,6 +348,10 @@ export function useRuneScope(): RuneScope {
 function register(scope: RuneScope, source: Source<unknown>): number {
   source.refresh();
   scope.seen.set(source, source.version);
+  const render = scope.store ? activeRender.get(scope.store) : undefined;
+  if (render && render.seen === scope.seen) {
+    render.direct.set(source, source.version);
+  }
   return source.version;
 }
 
@@ -336,13 +401,70 @@ class DerivedHandle<T> implements StateRune<T> {
 
 // React Compiler caches `handle.get()` on the identity of `handle`, so a handle
 // is replaced exactly when what it returns changes.
-const handles = new WeakMap<object, { a: number; b: number; handle: unknown }>();
+const fallbackHandles = new WeakMap<object, HandleEntry>();
 
-function handleFor<H>(key: object, a: number, b: number, create: () => H): H {
-  const known = handles.get(key);
-  if (known && known.a === a && known.b === b) return known.handle as H;
+function handleFor<H>(scope: RuneScope, key: object, a: number, b: number, create: () => H): H {
+  const store = scope.store;
+  if (!store) {
+    const known = fallbackHandles.get(key);
+    if (known && known.a === a && known.b === b) return known.handle as H;
+    const handle = create();
+    fallbackHandles.set(key, { a, b, handle });
+    return handle;
+  }
+  const render = activeRender.get(store);
+  const known = render?.handles.get(key) ?? store.handles.get(key);
+  if (known && known.a === a && known.b === b) {
+    render?.handles.set(key, known);
+    return known.handle as H;
+  }
   const handle = create();
-  handles.set(key, { a, b, handle });
+  const entry: HandleEntry = { a, b, handle };
+  if (render) render.handles.set(key, entry);
+  else store.handles.set(key, entry);
+  return handle;
+}
+
+function keysKey(keys: readonly string[]): string {
+  if (keys.length === 0) return '';
+  if (keys.length === 1) return `\x01${keys[0]!}`;
+  return JSON.stringify(keys);
+}
+
+function handleForSources<H>(
+  scope: RuneScope,
+  key: object,
+  keys: readonly string[],
+  versions: number[],
+  create: () => H,
+): H {
+  const store = scope.store!;
+  const slot = keysKey(keys);
+  const render = activeRender.get(store);
+  const known = render?.keyedHandles.get(key)?.get(slot) ?? store.keyedHandles.get(key)?.get(slot);
+  if (
+    known &&
+    known.versions.length === versions.length &&
+    known.versions.every((v, i) => v === versions[i])
+  ) {
+    if (render) {
+      let map = render.keyedHandles.get(key);
+      if (!map) render.keyedHandles.set(key, (map = new Map()));
+      map.set(slot, known);
+    }
+    return known.handle as H;
+  }
+  const handle = create();
+  const entry: KeyedHandleEntry = { versions, handle };
+  if (render) {
+    let map = render.keyedHandles.get(key);
+    if (!map) render.keyedHandles.set(key, (map = new Map()));
+    map.set(slot, entry);
+  } else {
+    let map = store.keyedHandles.get(key);
+    if (!map) store.keyedHandles.set(key, (map = new Map()));
+    map.set(slot, entry);
+  }
   return handle;
 }
 
@@ -351,7 +473,7 @@ function useSignal<T>(scope: RuneScope, source: Signal<T>): StateRune<T> {
   // A value that is reactive state can also change inside.
   const deep = proxyVersion(source.peek());
   const below = deep ? register(scope, deep) : -1;
-  return handleFor(source, version, below, () => new Handle(source));
+  return handleFor(scope, source, version, below, () => new Handle(source));
 }
 
 /** What render reads, and subscribes to, for a derived value. */
@@ -361,7 +483,7 @@ function renderView<T>(read: () => T): Computed<T> {
 
 function useDerived<T>(scope: RuneScope, derived: Derived<T>): StateRune<T> {
   const version = register(scope, derived.render);
-  return handleFor(derived.render, version, -1, () => new DerivedHandle(derived));
+  return handleFor(scope, derived.render, version, -1, () => new DerivedHandle(derived));
 }
 
 const moduleDerived = new WeakMap<Computed<unknown>, Derived<unknown>>();
@@ -467,7 +589,7 @@ export function useModuleRune(
   if (isPlainArray(value) && holdsState(value)) {
     const view = viewOf(value);
     const version = register(scope, view);
-    return handleFor(view, version, -1, () => new ArrayHandle(value, view));
+    return handleFor(scope, view, version, -1, () => new ArrayHandle(value, view));
   }
   if (typeof value === 'function') {
     const holder = useFunctionHolder(scope, value);
@@ -483,7 +605,10 @@ export function useModuleRune(
     // Only the keys it reads, when they can be told apart; otherwise all of it.
     const sources = keys ? keySources(value, keys) : null;
     if (sources) {
-      for (const source of sources) register(scope, source);
+      const versions = sources.map((source) => register(scope, source));
+      if (scope.store) {
+        return handleForSources(scope, value as object, keys!, versions, () => new Handle<unknown>(null, value));
+      }
       below = deep.version;
     } else {
       below = register(scope, deep);
@@ -500,10 +625,33 @@ export function useModuleRune(
     }
     return handle;
   }
-  return handleFor(value as object, 0, below, create);
+  return handleFor(scope, value as object, 0, below, create);
 }
 
 const primitives = new Map<unknown, Handle<unknown>>();
+
+function makeWrapped(store: ScopeStore, fn: object): object {
+  return new Proxy(fn, {
+    apply(target, self, args) {
+      const call = () => Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
+      if (!snapshotMode() || currentObserver()) return call();
+      const probe = computed(() => withSnapshots(() => frozenView(call())));
+      try {
+        return probe.get();
+      } finally {
+        const render = isRendering() ? activeRender.get(store) : undefined;
+        const entry = render?.tracked.get(fn);
+        if (render && entry) {
+          entry.called ??= new Map();
+          for (const [source, version] of probe.deps) {
+            entry.called.set(source, version);
+            render.seen.set(source, version);
+          }
+        }
+      }
+    },
+  });
+}
 
 /**
  * `fn` as this component calls it: it records what it reads when called while
@@ -512,33 +660,33 @@ const primitives = new Map<unknown, Handle<unknown>>();
  */
 function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object } {
   const store = scope.store!;
-  let calls = store.calls.get(fn);
-  if (!calls) store.calls.set(fn, (calls = { read: new Map(), wrapped: null, handle: null }));
-  if (outdated(calls.read)) {
-    calls.read = new Map();
-    calls.wrapped = null;
-    calls.handle = null;
+  const render = activeRender.get(store);
+  const staged = render?.tracked.get(fn);
+  if (staged) return { calls: staged.calls, wrapped: staged.calls.wrapped! };
+
+  const committed = store.calls.get(fn);
+  let calls: Calls;
+  if (!committed || hasOutdated(committed.read)) {
+    const prev = committed ? committed.wrapped : null;
+    const cached = store.wrappers.get(fn);
+    let wrapped: object;
+    if (cached && cached.prev === prev) {
+      wrapped = cached.wrapped;
+    } else {
+      wrapped = makeWrapped(store, fn);
+      store.wrappers.set(fn, { prev, wrapped });
+    }
+    calls = { read: new Map(), wrapped, handle: null };
+  } else {
+    calls = committed;
+    if (render) {
+      // A call that React Compiler skips this time still depends on what it read.
+      for (const [source, version] of committed.read) render.seen.set(source, version);
+    }
   }
-  // A call that React Compiler skips this time still depends on what it read.
-  for (const source of calls.read.keys()) register(scope, source);
-  const record = calls;
-  calls.wrapped ??= new Proxy(fn, {
-    apply(target, self, args) {
-      const call = () => Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
-      if (!snapshotMode() || currentObserver()) return call();
-      const probe = computed(() => withSnapshots(() => frozenView(call())));
-      try {
-        return probe.get();
-      } finally {
-        const seen = isRendering() ? activeSeen.get(store) : undefined;
-        for (const [source, version] of probe.deps) {
-          record.read.set(source, version);
-          seen?.set(source, version);
-        }
-      }
-    },
-  });
-  return { calls, wrapped: calls.wrapped };
+  if (render) render.tracked.set(fn, { calls });
+  else store.calls.set(fn, calls);
+  return { calls, wrapped: calls.wrapped! };
 }
 
 /**
@@ -549,8 +697,20 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
 export function useModuleFunction(scope: RuneScope, value: unknown): DerivedRune<unknown> {
   if (typeof value !== 'function' || !scope.store) return useModuleRune(scope, value);
   const { calls, wrapped } = tracked(scope, value);
-  calls.handle ??= new Handle<unknown>(null, wrapped);
-  return calls.handle;
+  if (calls.handle) return calls.handle;
+  const handle = new Handle<unknown>(null, wrapped);
+  const render = activeRender.get(scope.store);
+  if (render) {
+    const entry = render.tracked.get(value)!;
+    if (entry.calls === scope.store.calls.get(value)) {
+      entry.calls = { ...calls, handle };
+    } else {
+      calls.handle = handle;
+    }
+  } else {
+    calls.handle = handle;
+  }
+  return handle;
 }
 
 /** Whether a property is a method, rather than a component or a hook. */
@@ -637,29 +797,108 @@ class ArrayHandle implements DerivedRune<unknown> {
   }
 }
 
+const boundMethods = new WeakMap<object, WeakMap<object, object>>();
+
+function bindMethod(target: object, fn: object): object {
+  let map = boundMethods.get(target);
+  if (!map) boundMethods.set(target, (map = new WeakMap()));
+  let bound = map.get(fn);
+  if (!bound) map.set(fn, (bound = (fn as (...a: unknown[]) => unknown).bind(target)));
+  return bound;
+}
+
+function isObjectProtoMethod(key: string, value: unknown): boolean {
+  return (
+    key === 'constructor' ||
+    (Object.prototype.hasOwnProperty.call(Object.prototype, key) &&
+      value === (Object.prototype as Fields)[key])
+  );
+}
+
+function hasFrozenOwnData(target: object): boolean {
+  return Reflect.ownKeys(target).some((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    return !!descriptor && !descriptor.configurable && 'value' in descriptor && !descriptor.writable;
+  });
+}
+
+function shownFor(
+  scope: RuneScope,
+  key: object,
+  made: unknown[],
+  create: () => object,
+): Handle<unknown> {
+  const store = scope.store!;
+  const render = activeRender.get(store);
+  const known = render?.shown.get(key) ?? store.shown.get(key);
+  if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
+    render?.shown.set(key, known);
+    return known.handle as Handle<unknown>;
+  }
+  const handle = new Handle<unknown>(null, create());
+  const next: Shown = { handle, made };
+  if (render) render.shown.set(key, next);
+  else store.shown.set(key, next);
+  return handle;
+}
+
 /**
  * The same properties as `live`: frozen values in render, live ones outside.
  * With `wrap`, methods record what they read when called in render.
  */
-function standIn(
+export function standIn(
   live: Fields,
   view: Computed<Fields> | null,
   wrap: ((fn: object) => object) | null,
 ): Fields {
-  const out: Fields = {};
-  for (const key of Object.keys(live)) {
-    Object.defineProperty(out, key, {
-      enumerable: true,
-      get: () => {
-        const value = snapshotMode() && view ? view.get()[key] : live[key];
-        return wrap && isMethod(key, value) ? wrap(value as object) : value;
-      },
-      set: (next) => {
-        live[key] = next;
-      },
-    });
+  const wrapAndBind = (target: object, value: object) =>
+    bindMethod(target, wrap ? wrap(value) : value);
+
+  if (hasFrozenOwnData(live)) {
+    const out: Fields = {};
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(live))) {
+      Object.defineProperty(out, key, {
+        enumerable: descriptor.enumerable,
+        configurable: true,
+        get: () => {
+          const value =
+            snapshotMode() && view && descriptor.enumerable
+              ? Reflect.get(view.get(), key)
+              : Reflect.get(live, key, live);
+          return isMethod(key, value) && !isObjectProtoMethod(key, value)
+            ? wrapAndBind(live, value as object)
+            : value;
+        },
+        set: (next) => {
+          live[key] = next;
+        },
+      });
+    }
+    return out;
   }
-  return out;
+
+  return new Proxy(live, {
+    get(target, key) {
+      if (snapshotMode() && view) {
+        const descriptor = Object.getOwnPropertyDescriptor(target, key);
+        if (
+          descriptor &&
+          !('value' in descriptor && typeof key === 'string' && isMethod(key, descriptor.value))
+        ) {
+          const snap = view.get();
+          if (Object.prototype.hasOwnProperty.call(snap, key)) return Reflect.get(snap, key);
+        }
+      }
+      const value = Reflect.get(target, key, target);
+      if (typeof key === 'string' && isMethod(key, value) && !isObjectProtoMethod(key, value)) {
+        return wrapAndBind(target, value as object);
+      }
+      return value;
+    },
+    set(target, key, value) {
+      return Reflect.set(target, key, value, target);
+    },
+  });
 }
 
 /**
@@ -676,24 +915,22 @@ function useStandIn(scope: RuneScope, live: Fields): DerivedRune<Fields> | null 
     // Each component records what the methods read, so each has its own. The
     // object is replaced when a getter's value or a method's identity changes.
     const made: unknown[] = [getters ? register(scope, getters) : -1];
-    for (const [key, value] of Object.entries(live)) {
-      if (isMethod(key, value)) made.push(tracked(scope, value as object).wrapped);
+    const wraps = new Map<object, object>();
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(live))) {
+      if ('value' in descriptor && isMethod(key, descriptor.value)) {
+        const fn = descriptor.value as object;
+        const wrapped = tracked(scope, fn).wrapped;
+        wraps.set(fn, wrapped);
+        made.push(wrapped);
+      }
     }
-    const known = store.shown.get(live);
-    if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
-      return known.handle as Handle<Fields>;
-    }
-    // In render the stand-in gives the methods as this component calls them.
-    const handle = new Handle<unknown>(
-      null,
-      standIn(live, getters, (fn) => store.calls.get(fn)?.wrapped ?? fn),
-    );
-    store.shown.set(live, { handle, made });
-    return handle as Handle<Fields>;
+    return shownFor(scope, live, made, () =>
+      standIn(live, getters, (fn) => wraps.get(fn) ?? fn),
+    ) as Handle<Fields>;
   }
   if (!getters) return null;
   const version = register(scope, getters);
-  return handleFor(getters, version, -1, () => new Handle<Fields>(null, standIn(live, getters, null)));
+  return handleFor(scope, getters, version, -1, () => new Handle<Fields>(null, standIn(live, getters, null)));
 }
 
 /**
@@ -703,25 +940,32 @@ function useStandIn(scope: RuneScope, live: Fields): DerivedRune<Fields> | null 
  */
 function useFunctionHolder(scope: RuneScope, fn: Function): DerivedRune<unknown> | null {
   const store = scope.store;
+  if (!store) return null;
   const holder = fn as unknown as Fields;
-  const keys = Object.keys(holder).filter((key) => isMethod(key, holder[key]));
-  if (!store || keys.length === 0) return null;
-  const made = keys.map((key) => tracked(scope, holder[key] as object).wrapped);
-  const known = store.shown.get(fn);
-  if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
-    return known.handle as Handle<unknown>;
+  const keys = new Set<string>();
+  const wraps = new Map<object, object>();
+  const made: unknown[] = [];
+  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(holder))) {
+    if (descriptor.enumerable && 'value' in descriptor && isMethod(key, descriptor.value)) {
+      const method = descriptor.value as object;
+      const wrapped = tracked(scope, method).wrapped;
+      keys.add(key);
+      wraps.set(method, wrapped);
+      made.push(wrapped);
+    }
   }
-  const handle = new Handle<unknown>(
-    null,
+  if (keys.size === 0) return null;
+  return shownFor(scope, fn, made, () =>
     new Proxy(fn, {
-      get(target, key, receiver) {
-        const value = Reflect.get(target, key, receiver);
-        return typeof key === 'string' && keys.includes(key) ? (store.calls.get(value)?.wrapped ?? value) : value;
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (typeof key === 'string' && keys.has(key)) {
+          return bindMethod(target, wraps.get(value as object) ?? (value as object));
+        }
+        return value;
       },
     }),
   );
-  store.shown.set(fn, { handle, made });
-  return handle;
 }
 
 /** What a factory creates, once, with its effects, which run while mounted. */
@@ -746,7 +990,7 @@ function useShown<T>(scope: RuneScope, live: T): T {
     const version = register(scope, deep);
     // A class instance has its own view, replaced when its fields change.
     if (isInstance(live)) return frozenSnapshot(live);
-    return handleFor(deep, version, -1, () => new Proxy(live as object, {})) as T;
+    return handleFor(scope, deep, version, -1, () => new Proxy(live as object, {})) as T;
   }
   if (readsState(live) || hasMethods(live)) {
     const handle = useStandIn(scope, live);
