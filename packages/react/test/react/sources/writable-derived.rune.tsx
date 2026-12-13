@@ -57,3 +57,25 @@ export function Instance() {
     </button>
   );
 }
+
+function Picked({ initial, candidate }: { initial: { name: string }; candidate: { name: string } }) {
+  let picked = $derived(initial);
+  return (
+    <div>
+      <span data-testid="picked">{picked.name}</span>
+      <button onClick={() => (picked = candidate)}>pick</button>
+      <button onClick={() => (picked.name = 'edited')}>edit</button>
+    </div>
+  );
+}
+
+export function PickedParent() {
+  const initial = $state({ name: 'first' });
+  const candidate = $state({ name: 'second' });
+  return (
+    <div>
+      <Picked initial={initial} candidate={candidate} />
+      <button onClick={() => (candidate.name = 'updated')}>external</button>
+    </div>
+  );
+}

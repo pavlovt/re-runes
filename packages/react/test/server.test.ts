@@ -49,6 +49,94 @@ test('$derived is computed once, when first read', () => {
   expect([double.get(), double.get(), runs]).toEqual([1, 1, 1]);
 });
 
+test('$derived drops its cache when local state in the same scope is written', () => {
+  const scope = server.useRuneScope();
+  const count = server.useStateRune(scope, 1);
+  const tag = server.useRawRune(scope, 'a');
+  let runs = 0;
+  const summary = server.useDerivedRune(scope, () => {
+    runs++;
+    return `${count.get()}:${tag.get()}`;
+  });
+
+  expect(summary.get()).toBe('1:a');
+  expect(summary.get()).toBe('1:a');
+  expect(runs).toBe(1);
+
+  count.set(2);
+  expect(summary.get()).toBe('2:a');
+  expect(runs).toBe(2);
+
+  // Writing an equal value keeps the cached derived result.
+  count.set(2);
+  expect(summary.get()).toBe('2:a');
+  expect(runs).toBe(2);
+
+  tag.set('b');
+  expect(summary.get()).toBe('2:b');
+  expect(runs).toBe(3);
+
+  // Writing local state in a different component scope does not invalidate this one.
+  const other = server.useRuneScope();
+  server.useStateRune(other, 0).set(1);
+  expect(summary.get()).toBe('2:b');
+  expect(runs).toBe(3);
+});
+
+test('writable $derived drops its cache when local state is written and invalidates dependents', () => {
+  const scope = server.useRuneScope();
+  const count = server.useStateRune(scope, 1);
+  const doubled = server.useWritableDerivedRune(scope, () => count.get() * 2, []);
+  const label = server.useDerivedRune(scope, () => `v=${doubled.get()}`);
+
+  expect(label.get()).toBe('v=2');
+  doubled.set(99);
+  expect(doubled.get()).toBe(99);
+  expect(label.get()).toBe('v=99');
+
+  count.set(5);
+  expect(doubled.get()).toBe(10);
+  expect(label.get()).toBe('v=10');
+});
+
+test('writing a second writable $derived does not clobber the first', () => {
+  const scope = server.useRuneScope();
+  const a = server.useStateRune(scope, 1);
+  const b = server.useStateRune(scope, 2);
+  const d1 = server.useWritableDerivedRune(scope, () => a.get() * 10, []);
+  const d2 = server.useWritableDerivedRune(scope, () => b.get() * 10, []);
+
+  d1.set(99);
+  d2.set(88);
+  expect(d1.get()).toBe(99);
+  expect(d2.get()).toBe(88);
+});
+
+test('writing an unrelated local $state does not clobber a writable $derived', () => {
+  const scope = server.useRuneScope();
+  const a = server.useStateRune(scope, 1);
+  const b = server.useStateRune(scope, 2);
+  const d1 = server.useWritableDerivedRune(scope, () => a.get() * 10, []);
+
+  d1.set(99);
+  b.set(20);
+  expect(d1.get()).toBe(99);
+
+  a.set(3);
+  expect(d1.get()).toBe(30);
+});
+
+test('chained $derived values invalidate when the underlying $state changes', () => {
+  const scope = server.useRuneScope();
+  const a = server.useStateRune(scope, 1);
+  const d1 = server.useDerivedRune(scope, () => a.get() * 2);
+  const d2 = server.useDerivedRune(scope, () => d1.get() + 1);
+
+  expect(d2.get()).toBe(3);
+  a.set(5);
+  expect(d2.get()).toBe(11);
+});
+
 test('module state is read as it is', () => {
   const scope = server.useRuneScope();
   const count = server.state(1);

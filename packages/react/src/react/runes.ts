@@ -46,7 +46,7 @@ import {
   setRenderCheck,
   snapshotMode,
   state,
-  unview,
+  stateOf,
   withSnapshots,
   deferred,
 } from '@re-runes/core';
@@ -321,7 +321,7 @@ class DerivedHandle<T> implements StateRune<T> {
 
   // For a derived whose `render` follows `live`: the transform writes no other.
   set(next: T): T {
-    this.derived.live.set(unview(next) as T);
+    this.derived.live.set(stateOf(next) as T);
     return next;
   }
 }
@@ -722,8 +722,13 @@ function useMade<T>(create: () => T) {
 
 /** One instance per component of what a factory creates, and of its effects. */
 export function useFactory<T>(create: () => T): T {
-  const scope = useRuneScope();
-  return useShown(scope, useMade(create).value);
+  try {
+    const scope = useRuneScope();
+    return useShown(scope, useMade(create).value);
+  } catch (error) {
+    endRender();
+    throw error;
+  }
 }
 
 /** What a component gets of a store, so that it hears of changes to it. */
@@ -764,15 +769,20 @@ export function createContextStore<P, T>(
   }
 
   function useStore(): T {
-    const scope = useRuneScope();
-    const made = useContext(Context);
-    if (!made) {
-      throw new Error(
-        're-runes: this component uses a context store, so render its Provider above it, for ' +
-          'example in a layout.',
-      );
+    try {
+      const scope = useRuneScope();
+      const made = useContext(Context);
+      if (!made) {
+        throw new Error(
+          're-runes: this component uses a context store, so render its Provider above it, for ' +
+            'example in a layout.',
+        );
+      }
+      return useShown(scope, made.value);
+    } catch (error) {
+      endRender();
+      throw error;
     }
-    return useShown(scope, made.value);
   }
 
   return [Provider, useStore];

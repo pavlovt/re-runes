@@ -13,23 +13,88 @@ export { computed, isTracking } from '@re-runes/core';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from '@re-runes/core';
 export { accessors, update, updatePre } from '@re-runes/core';
 
+interface Cell {
+  version: number;
+  refresh?: () => void;
+}
+
+type Deps = Map<Cell, number>;
+
+let active: Deps | null = null;
+
+function track(cell: Cell): void {
+  active?.set(cell, cell.version);
+}
+
+function outdated(deps: Deps): boolean {
+  for (const [cell, seen] of deps) {
+    cell.refresh?.();
+    if (cell.version !== seen) return true;
+  }
+  return false;
+}
+
 export function useRuneScope(): RuneScope {
   return { seen: new Map() };
 }
 
 export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
   let value = initial instanceof Lazy ? (initial.create() as T) : initial;
+  const cell: Cell = { version: 0 };
   return {
-    get: () => value,
-    set: (next) => (value = next),
+    get: () => {
+      track(cell);
+      return value;
+    },
+    set: (next) => {
+      if (!Object.is(value, next)) {
+        value = next;
+        cell.version++;
+      }
+      return next;
+    },
   };
 }
 
 export const useRawRune = useStateRune;
 
+function serverDerived<T>(fn: () => T): StateRune<T> {
+  let cached: { value: T; deps: Deps } | undefined;
+  const refresh = () => {
+    if (cached && !outdated(cached.deps)) return;
+    const deps: Deps = new Map();
+    const outer = active;
+    active = deps;
+    let value: T;
+    try {
+      value = fn();
+    } finally {
+      active = outer;
+    }
+    if (!cached || !Object.is(cached.value, value)) cell.version++;
+    cached = { value, deps };
+  };
+  const cell: Cell = { version: 0, refresh };
+  return {
+    get: () => {
+      refresh();
+      track(cell);
+      return cached!.value;
+    },
+    set: (next) => {
+      refresh();
+      if (!Object.is(cached!.value, next)) {
+        cached = { value: next, deps: cached!.deps };
+        cell.version++;
+      }
+      return next;
+    },
+  };
+}
+
 export function useDerivedRune<T>(_scope: RuneScope, fn: () => T, _inputs?: unknown[]): DerivedRune<T> {
-  let result: { value: T } | undefined;
-  return { get: () => (result ??= { value: fn() }).value };
+  const { get } = serverDerived(fn);
+  return { get };
 }
 
 export function useWritableDerivedRune<T>(
@@ -37,11 +102,7 @@ export function useWritableDerivedRune<T>(
   fn: () => T,
   _inputs: unknown[],
 ): StateRune<T> {
-  let result: { value: T } | undefined;
-  return {
-    get: () => (result ??= { value: fn() }).value,
-    set: (next) => (result = { value: next }).value,
-  };
+  return serverDerived(fn);
 }
 
 export function useModuleRune<T>(_scope: RuneScope, value: Signal<T>): StateRune<T>;

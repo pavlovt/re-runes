@@ -102,6 +102,18 @@ describe('an effect that keeps changing what it reads', () => {
     expect(runs).toBeLessThan(40);
     expect(lines.length).toBe(runs);
   });
+
+  test('new effects still run after a loop error', () => {
+    render(
+      <ErrorBoundary fallback={<p>failed</p>}>
+        <Loop log={log} />
+      </ErrorBoundary>,
+    );
+    taken();
+    render(<Clamp />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByRole('button').textContent).toBe('count 3');
+  });
 });
 
 describe('an effect in a factory called with useFactory', () => {

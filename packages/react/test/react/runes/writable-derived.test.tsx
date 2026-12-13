@@ -7,6 +7,7 @@ import {
   Instance,
   Likes,
   ModuleDerived,
+  PickedParent,
   override,
   product,
   raise,
@@ -69,4 +70,15 @@ test('a field of a class', () => {
   expect(screen.getByRole('button').textContent).toBe('sale / 7');
   act(() => void (product.price = 12));
   expect(screen.getByRole('button').textContent).toBe('price 12 / 12');
+});
+
+test('assigning a frozen snapshot from render keeps live state', () => {
+  render(<PickedParent />);
+  expect(screen.getByTestId('picked').textContent).toBe('first');
+  click(/pick/);
+  expect(screen.getByTestId('picked').textContent).toBe('second');
+  click(/edit/);
+  expect(screen.getByTestId('picked').textContent).toBe('edited');
+  click(/external/);
+  expect(screen.getByTestId('picked').textContent).toBe('updated');
 });

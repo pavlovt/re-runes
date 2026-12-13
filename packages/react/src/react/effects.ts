@@ -68,20 +68,28 @@ export function fresh(value: unknown): unknown {
 }
 
 /**
- * Whether two values hold the same. Plain data, dates, maps and sets are compared
- * inside, and anything else, such as a function or a class instance, by identity.
+ * Whether two values hold the same. Plain data, dates, regular expressions, maps
+ * and sets are compared inside, and anything else, such as a function or a class
+ * instance, by identity.
  */
-function sameContents(a: unknown, b: unknown, depth = 0): boolean {
+function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>>()): boolean {
   if (Object.is(a, b)) return true;
-  // The depth stops at data that contains itself.
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || depth > 20) return false;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
   const kind = Object.getPrototypeOf(a);
   if (kind !== Object.getPrototypeOf(b)) return false;
   if (kind === Date.prototype) return Object.is((a as Date).getTime(), (b as Date).getTime());
-  if (kind === Map.prototype || kind === Set.prototype) {
-    return sameContents([...(a as Set<unknown>)], [...(b as Set<unknown>)], depth + 1);
+  if (kind === RegExp.prototype) {
+    return (a as RegExp).source === (b as RegExp).source && (a as RegExp).flags === (b as RegExp).flags;
   }
-  if (!isPlain(a)) return false;
+  const isCollection = kind === Map.prototype || kind === Set.prototype;
+  if (!isCollection && !isPlain(a)) return false;
+  let peers = seen.get(a);
+  if (peers?.has(b)) return true;
+  if (!peers) seen.set(a, (peers = new Set()));
+  peers.add(b);
+  if (isCollection) {
+    return sameContents([...(a as Set<unknown>)], [...(b as Set<unknown>)], seen);
+  }
   const keys = Reflect.ownKeys(a);
   return (
     keys.length === Reflect.ownKeys(b).length &&
@@ -89,9 +97,7 @@ function sameContents(a: unknown, b: unknown, depth = 0): boolean {
       const left = Object.getOwnPropertyDescriptor(a, key)!;
       const right = Object.getOwnPropertyDescriptor(b, key);
       // A getter is not called, so an object with one counts as changed.
-      return (
-        !!right && 'value' in left && 'value' in right && sameContents(left.value, right.value, depth + 1)
-      );
+      return !!right && 'value' in left && 'value' in right && sameContents(left.value, right.value, seen);
     })
   );
 }
@@ -122,7 +128,7 @@ export function useStarted(
   const [queue] = useState(() => new CommitQueue(rerender));
   const deps = useInputs(inputs);
   useAfter(() => queue.flush());
-  // `start` is new on every render; `inputs` says when to take the new one.
+  // `inputs` says when to restart with `start`.
   useAfter(() => start(queue.schedule), deps);
 }
 
@@ -131,11 +137,15 @@ export function useStarted(
  * started with: after Fast Refresh, it is the edited code that runs next.
  */
 function useLatestStarted(useAfter: typeof useEffect, fn: EffectFn, inputs: unknown[]): void {
-  const [latest] = useState(() => ({ fn }));
+  const [latest] = useState(() => {
+    const kept = { fn, start: undefined as unknown as (scheduler: Scheduler) => Cleanup };
+    kept.start = deferred(() => effect(() => kept.fn())).start;
+    return kept;
+  });
   useAfter(() => {
     latest.fn = fn;
   });
-  useStarted(useAfter, deferred(() => effect(() => latest.fn())).start, inputs);
+  useStarted(useAfter, latest.start, inputs);
 }
 
 /** `$effect`. `inputs` are the values `fn` uses that are not state. */

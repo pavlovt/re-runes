@@ -5,6 +5,7 @@ import { StrictMode, Suspense, startTransition, use, useLayoutEffect, type React
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { proxyVersion } from '@re-runes/core';
+import { createContextStore, useFactory } from '@re-runes/react';
 import {
   Bailout,
   FlushInHandler,
@@ -30,6 +31,20 @@ function Writer() {
     cart.items.push({ name: 'written' });
   }, []);
   return <p>fallback</p>;
+}
+
+const [, useMissingStore] = createContextStore(() => ({ n: 0 }));
+
+function BadFactory() {
+  useFactory(() => {
+    throw new Error('factory failed');
+  });
+  return null;
+}
+
+function BadStoreUser() {
+  useMissingStore();
+  return null;
 }
 
 describe('render mode', () => {
@@ -63,6 +78,28 @@ describe('render mode', () => {
     render(
       <ErrorBoundary fallback={<Writer />}>
         <Thrower fail />
+      </ErrorBoundary>,
+    );
+    expect(cart.items.map((item) => item.name)).toEqual(['written']);
+    vi.restoreAllMocks();
+  });
+
+  test('an error fallback can mutate state after useFactory throws', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ErrorBoundary fallback={<Writer />}>
+        <BadFactory />
+      </ErrorBoundary>,
+    );
+    expect(cart.items.map((item) => item.name)).toEqual(['written']);
+    vi.restoreAllMocks();
+  });
+
+  test('an error fallback can mutate state after useStore throws', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ErrorBoundary fallback={<Writer />}>
+        <BadStoreUser />
       </ErrorBoundary>,
     );
     expect(cart.items.map((item) => item.name)).toEqual(['written']);
