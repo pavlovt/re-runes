@@ -2,7 +2,7 @@
 // read again when another tab writes it, and `initial` on the server and while
 // hydrating, so that the HTML matches.
 
-import { batch } from './graph';
+import { batch, Computed, currentObserver, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './proxy';
 
@@ -26,12 +26,12 @@ export interface PersistedOptions<T> {
 // Not `window`, which some servers define. Read each time, for tests.
 const onServer = () => typeof document === 'undefined';
 
-const isEnvelope = (data: unknown): data is { version: number; value: unknown } =>
-  typeof data === 'object' &&
-  data !== null &&
-  typeof (data as { version?: unknown }).version === 'number' &&
-  'value' in data &&
-  Object.keys(data).length === 2;
+const isEnvelope = (data: unknown): data is { version: number; value?: unknown } => {
+  if (typeof data !== 'object' || data === null) return false;
+  if (typeof (data as { version?: unknown }).version !== 'number') return false;
+  const keys = Object.keys(data);
+  return (keys.length === 2 && 'value' in data) || keys.length === 1;
+};
 
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
@@ -51,7 +51,7 @@ export class Persisted<T> {
   #text: string | null = null;
   /** The text of `initial` while it stands in for stored text that could not be
    *  read: that text is kept in storage until the value changes. */
-  #unread: string | undefined;
+  #unread: string | null | undefined = undefined;
   #queued = false;
   /** The fallback was shown in place of the stored value. */
   #stood = false;
@@ -66,6 +66,7 @@ export class Persisted<T> {
     this.#state = reactiveInstance(
       this,
       (update) => {
+        if (onServer()) return;
         const changed = (event: StorageEvent) => {
           // A key of null is `clear()`.
           if (event.storageArea === this.#storage() && (event.key === this.#id() || event.key === null)) this.#load();
@@ -73,25 +74,40 @@ export class Persisted<T> {
         window.addEventListener('storage', changed);
         // Another tab may have written while nothing listened.
         const loaded = this.#load();
-        if (this.#stood) {
+        if (this.#stood && !isHydrating()) {
           this.#stood = false;
           if (!loaded) update();
         }
         return () => window.removeEventListener('storage', changed);
       },
       () => this.#schedule(),
+      (update) => {
+        if (onServer() || isHydrating() || !this.#stood) return;
+        this.#stood = false;
+        update();
+      },
     );
     this.#state.hold(this.#value);
     if (!onServer()) this.#load();
   }
 
   get current(): T {
+    if (
+      !onServer() &&
+      !isHydrating() &&
+      !snapshotMode() &&
+      !(currentObserver() instanceof Computed) &&
+      this.#id() !== this.#loaded
+    ) {
+      this.#load();
+    }
     this.#state.watch();
     const value = onServer() || isHydrating() ? ((this.#stood = true), this.#fallback) : this.#value;
     return snapshotMode() ? frozenSnapshot(value) : value;
   }
 
   set current(next: T) {
+    if (!onServer() && this.#id() !== this.#loaded) this.#load();
     this.#replace(proxy(unview(next) as T));
   }
 
@@ -102,6 +118,7 @@ export class Persisted<T> {
 
   /** Reads storage again, for state whose key may have changed. */
   reload(): void {
+    if (onServer()) return;
     this.#load();
   }
 
@@ -131,7 +148,10 @@ export class Persisted<T> {
     const id = this.#id();
     const moved = id !== this.#loaded;
     // A change that is still waiting belongs to the key that it was made under.
-    if (moved && this.#queued) this.#write();
+    if (moved && this.#queued) {
+      this.#queued = false;
+      this.#write();
+    }
     this.#loaded = id;
     if (moved) {
       this.#text = null;
@@ -177,16 +197,17 @@ export class Persisted<T> {
     return UNREAD;
   }
 
-  #serialize(value: T): string {
+  #serialize(value: T): string | null {
     const { serialize = JSON.stringify, version } = this.#options;
-    return serialize(version === undefined ? value : { version, value });
+    return serialize(version === undefined ? value : { version, value }) ?? null;
   }
 
   #schedule(): void {
-    if (this.#queued || onServer()) return;
+    if (this.#queued || onServer() || this.#id() !== this.#loaded) return;
     this.#queued = true;
     // Once for all the changes made together.
     queueMicrotask(() => {
+      if (!this.#queued) return;
       this.#queued = false;
       this.#write();
     });
@@ -196,16 +217,18 @@ export class Persisted<T> {
     // Under the key that the value was read for, which is not always the one now.
     const id = this.#loaded;
     if (id === undefined) return;
-    let text: string;
+    let text: string | null;
     try {
-      text = this.#serialize(snapshot(this.#value));
+      text = this.#serialize(untrack(() => snapshot(this.#value)));
     } catch (error) {
       warn(`"${this.#id()}" could not be stored: serialize failed (${String(error)}).`);
       return;
     }
     if (text === this.#text || text === this.#unread) return;
     try {
-      this.#storage()?.setItem(id, text);
+      const storage = this.#storage();
+      if (text === null) storage?.removeItem(id);
+      else storage?.setItem(id, text);
       this.#text = text;
       this.#unread = undefined;
     } catch (error) {

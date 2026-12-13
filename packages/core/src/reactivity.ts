@@ -2,7 +2,7 @@
 // the way an instance of a class with rune fields is: a component hears of any
 // change to it, and effects and deriveds of the parts that they read.
 
-import { batch, isTracking, signal, type Signal } from './graph';
+import { batch, isTracking, signal, Signal } from './graph';
 import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './proxy';
 /** What code sees of a value that is held: a snapshot of state, during render. */
 const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);
@@ -15,6 +15,20 @@ function bump(s: Signal<number> | undefined): void {
   s?.set(s.peek() + 1);
 }
 
+class KeySignal<K> extends Signal<number> {
+  constructor(
+    private readonly keys: Map<K, Signal<number>>,
+    private readonly key: K,
+  ) {
+    super(0);
+  }
+
+  protected override unwatched(): void {
+    if (this.keys.get(this.key) === this) this.keys.delete(this.key);
+    this.set(this.peek() + 1);
+  }
+}
+
 /** A signal for each key that something tracked has asked about. */
 class Keys<K> {
   private readonly signals = new Map<K, Signal<number>>();
@@ -22,7 +36,7 @@ class Keys<K> {
   track(key: K): void {
     if (!isTracking()) return;
     let s = this.signals.get(key);
-    if (!s) this.signals.set(key, (s = signal(0)));
+    if (!s) this.signals.set(key, (s = new KeySignal(this.signals, key)));
     s.get();
   }
 
@@ -203,7 +217,12 @@ export class ReactiveSet<T> extends Set<T> {
         writable: true,
         value(this: ReactiveSet<unknown>, ...args: unknown[]) {
           this.#state.watch();
-          return method.apply(this, args);
+          if (!snapshotMode()) return method.apply(this, args);
+          const result = method.apply(new Set(this.values()), args);
+          if (!(result instanceof Set)) return result;
+          const out = new Set<unknown>();
+          for (const item of result) out.add(shown(item));
+          return out;
         },
       });
     }

@@ -19,7 +19,7 @@ export interface SearchParamOptions<T> {
 export function readParam<T>(search: string, name: string, options: SearchParamOptions<T> = {}): T {
   const text = new URLSearchParams(search).get(name);
   const { default: fallback, parse } = options;
-  if (text === null) return (fallback ?? (parse ? undefined : '')) as T;
+  if (text === null) return (fallback !== undefined ? fallback : (parse ? undefined : '')) as T;
   if (!parse) return text as T;
   try {
     return parse(text);
@@ -33,9 +33,13 @@ export function readParam<T>(search: string, name: string, options: SearchParamO
 export function writeParam<T>(search: string, name: string, value: T, options: SearchParamOptions<T> = {}): string {
   const params = new URLSearchParams(search);
   const { default: fallback, serialize = String } = options;
-  const text = serialize(value);
-  if (Object.is(value, fallback) || (fallback !== undefined && text === serialize(fallback))) params.delete(name);
-  else params.set(name, text);
+  if (Object.is(value, fallback)) {
+    params.delete(name);
+  } else {
+    const text = serialize(value);
+    if (fallback !== undefined && fallback !== null && text === serialize(fallback)) params.delete(name);
+    else params.set(name, text);
+  }
   const next = params.toString();
   return next ? `?${next}` : '';
 }
@@ -97,6 +101,10 @@ export function searchParam<T>(
   name: string,
   options: SearchParamOptions<T> & { default: T; parse: (text: string) => T },
 ): SearchParam<T>;
+export function searchParam(
+  name: string,
+  options: SearchParamOptions<string | null> & { default: null },
+): SearchParam<string | null>;
 export function searchParam<T>(name: string, options?: SearchParamOptions<T>): SearchParam<T> {
   return new SearchParam(name, options);
 }

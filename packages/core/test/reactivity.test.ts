@@ -1,7 +1,7 @@
 // What effects and deriveds hear of the reactive built-ins.
 import { describe, expect, test } from 'vitest';
 import { computed, effect } from '../src/graph';
-import { field, frozenSnapshot, proxy, snapshot } from '../src/proxy';
+import { field, frozenSnapshot, proxy, setRenderCheck, snapshot } from '../src/proxy';
 import {
   ReactiveDate,
   ReactiveMap,
@@ -106,6 +106,29 @@ describe('ReactiveMap', () => {
     expect(map.get('size')).toBe(1);
     stop();
   });
+
+  test('prunes unwatched key signals so absent keys can be garbage collected', async () => {
+    const map = new ReactiveMap<object, number>();
+    const makeRef = () => {
+      const key = {};
+      const stop = effect(() => void map.get(key));
+      stop();
+      return new WeakRef(key);
+    };
+    const ref = makeRef();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    (globalThis as { gc?: () => void }).gc?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    (globalThis as { gc?: () => void }).gc?.();
+    expect(ref.deref()).toBeUndefined();
+
+    // Regression: computed and effect still see updates after unwatch.
+    const c = computed(() => map.get('a' as unknown as object));
+    const stop = effect(() => void c.get());
+    stop();
+    map.set('a' as unknown as object, 42);
+    expect(c.get()).toBe(42);
+  });
 });
 
 describe('ReactiveSet', () => {
@@ -131,6 +154,34 @@ describe('ReactiveSet', () => {
     const seen: string[] = [];
     new ReactiveSet(['x', 'y']).forEach((value) => seen.push(value));
     expect(seen).toEqual(['x', 'y']);
+  });
+
+  test('set algebra methods return frozen snapshots and match snapshots during render', () => {
+    const item = proxy({ text: 'a' });
+    const extra = proxy({ text: 'b' });
+    const set = new ReactiveSet([item]) as ReactiveSet<{ text: string }> & {
+      isSupersetOf(other: Set<{ text: string }>): boolean;
+      isSubsetOf(other: Set<{ text: string }>): boolean;
+      isDisjointFrom(other: Set<{ text: string }>): boolean;
+      intersection(other: Set<{ text: string }>): Set<{ text: string }>;
+      union(other: Set<{ text: string }>): Set<{ text: string }>;
+      difference(other: Set<{ text: string }>): Set<{ text: string }>;
+      symmetricDifference(other: Set<{ text: string }>): Set<{ text: string }>;
+    };
+    const snapItem = frozenSnapshot(item);
+    const snapExtra = frozenSnapshot(extra);
+    setRenderCheck(() => true);
+    try {
+      expect(set.isSupersetOf(new Set([snapItem]))).toBe(true);
+      expect(set.isSubsetOf(new Set([snapItem]))).toBe(true);
+      expect(set.isDisjointFrom(new Set([snapItem]))).toBe(false);
+      expect([...set.intersection(new Set([snapItem]))]).toEqual([snapItem]);
+      expect([...set.union(new Set([extra]))]).toEqual([snapItem, snapExtra]);
+      expect([...set.difference(new Set([snapItem]))]).toEqual([]);
+      expect([...set.symmetricDifference(new Set([snapItem, extra]))]).toEqual([snapExtra]);
+    } finally {
+      setRenderCheck(() => false);
+    }
   });
 });
 

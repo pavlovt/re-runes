@@ -35,14 +35,19 @@ export class ReactiveValue<T> {
   constructor(read: () => T, start: (update: () => void) => Cleanup | void, fallback: T) {
     this.#read = read;
     this.#fallback = fallback;
-    this.#state = reactiveInstance(this, (update) => {
-      const stop = start(update);
-      if (this.#stood) {
+    this.#state = reactiveInstance(
+      this,
+      (update) => {
+        if (onServer()) return;
+        return start(update);
+      },
+      undefined,
+      (update) => {
+        if (onServer() || isHydrating() || !this.#stood) return;
         this.#stood = false;
         update();
-      }
-      return stop;
-    });
+      },
+    );
   }
 
   get current(): T {

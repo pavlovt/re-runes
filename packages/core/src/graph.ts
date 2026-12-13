@@ -68,13 +68,25 @@ export abstract class Source<T> {
   refresh(): void {}
 
   subscribe(sub: Subscriber): void {
+    if (this.subs.has(sub)) return;
     const first = this.subs.size === 0;
     this.subs.add(sub);
-    if (!first) return;
+    if (first) {
+      try {
+        this.watched();
+      } catch (error) {
+        this.subs.delete(sub);
+        throw error;
+      }
+    }
     try {
-      this.watched();
+      this.attached();
     } catch (error) {
-      this.subs.delete(sub);
+      try {
+        this.unsubscribe(sub);
+      } catch {
+        // The first error is the one to report.
+      }
       throw error;
     }
   }
@@ -84,6 +96,7 @@ export abstract class Source<T> {
   }
 
   protected watched(): void {}
+  protected attached(): void {}
   protected unwatched(): void {}
 
   protected track(): void {
@@ -130,7 +143,10 @@ export class Signal<T> extends Source<T> {
 export class WatchedSignal extends Signal<number> {
   private stop: Cleanup | void = undefined;
 
-  constructor(private readonly start: () => Cleanup | void) {
+  constructor(
+    private readonly start: () => Cleanup | void,
+    private readonly onAttach?: () => void,
+  ) {
     super(0);
   }
 
@@ -140,6 +156,10 @@ export class WatchedSignal extends Signal<number> {
 
   protected override watched(): void {
     this.stop = untrack(this.start);
+  }
+
+  protected override attached(): void {
+    if (this.onAttach) untrack(this.onAttach);
   }
 
   protected override unwatched(): void {

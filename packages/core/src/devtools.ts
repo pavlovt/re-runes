@@ -2,7 +2,7 @@
 // time back to it. For development: it does nothing in production, on the
 // server, or where the extension is not installed.
 
-import { batch, effect } from './graph';
+import { batch, effect, untrack } from './graph';
 import { proxyVersion, snapshot } from './proxy';
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -31,18 +31,74 @@ export interface DevtoolsOptions {
   name: string;
 }
 
+function descriptorOf(target: object, key: PropertyKey): PropertyDescriptor | undefined {
+  for (let current: object | null = target; current; current = Object.getPrototypeOf(current) as object | null) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, key);
+    if (descriptor) return descriptor;
+  }
+  return undefined;
+}
+
 /** Replaces what `target` holds by `next`, in place, so that everything reading it hears. */
 function apply(target: object, next: unknown): void {
   if (typeof next !== 'object' || next === null) return;
-  batch(() => {
-    if (Array.isArray(target)) {
-      if (Array.isArray(next)) target.splice(0, target.length, ...next);
-      return;
+  untrack(() =>
+    batch(() => {
+      if (Array.isArray(target)) {
+        if (Array.isArray(next)) target.splice(0, target.length, ...next);
+        return;
+      }
+      const record = target as Record<string, unknown>;
+      for (const key of Object.keys(record)) if (!(key in next)) delete record[key];
+      for (const [key, value] of Object.entries(next)) {
+        const descriptor = descriptorOf(target, key);
+        if (descriptor && ('value' in descriptor ? !descriptor.writable : !descriptor.set)) continue;
+        record[key] = value;
+      }
+    }),
+  );
+}
+
+function equal(a: unknown, b: unknown, seen: WeakMap<object, WeakSet<object>>): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  let paired = seen.get(a);
+  if (paired?.has(b)) return true;
+  if (!paired) seen.set(a, (paired = new WeakSet()));
+  paired.add(b);
+
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  if (a instanceof RegExp || b instanceof RegExp) {
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal(a[i], b[i], seen)) return false;
+    return true;
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [key, value] of a) {
+      if (!b.has(key) || !equal(value, b.get(key), seen)) return false;
     }
-    const record = target as Record<string, unknown>;
-    for (const key of Object.keys(record)) if (!(key in next)) delete record[key];
-    for (const [key, value] of Object.entries(next)) record[key] = value;
-  });
+    return true;
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    for (const value of a) if (!b.has(value)) return false;
+    return true;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !equal(recA[key], recB[key], seen)) return false;
+  }
+  return true;
 }
 
 /** The keys of an object whose contents differ, to name the change. */
@@ -53,7 +109,7 @@ function changed(before: unknown, after: unknown): string[] {
   const a = before as Record<string, unknown>;
   const b = after as Record<string, unknown>;
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
-    (key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]),
+    (key) => !equal(a[key], b[key], new WeakMap([[before, new WeakSet([after])]])),
   );
 }
 
@@ -82,9 +138,11 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
   // What the extension set the state to must not be sent back as a change.
   let applying = false;
   let queued = false;
+  let stopped = false;
 
   const send = () => {
     queued = false;
+    if (stopped) return;
     const next = snapshot(state);
     const keys = changed(last, next);
     last = next;
@@ -122,7 +180,7 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
   };
 
   const unsubscribe = connection.subscribe((message) => {
-    if (message.type !== 'DISPATCH') return;
+    if (stopped || message.type !== 'DISPATCH') return;
     switch (message.payload?.type) {
       case 'JUMP_TO_STATE':
       case 'JUMP_TO_ACTION':
@@ -135,7 +193,7 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
       case 'RESET':
         applying = true;
         try {
-          apply(state, initial);
+          apply(state, snapshot(initial));
         } finally {
           applying = false;
         }
@@ -149,6 +207,7 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
   });
 
   return () => {
+    stopped = true;
     stop();
     if (typeof unsubscribe === 'function') unsubscribe();
     else connection.unsubscribe?.();

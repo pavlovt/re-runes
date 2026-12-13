@@ -95,6 +95,39 @@ describe('with the Navigation API', () => {
     for (let i = 0; i < 20; i++) entryState(`n${i}`, i);
     await expect(nav.go('entry-3')).resolves.toBeUndefined();
   });
+
+  test('synchronous read and write right after navigation use the new entry', async () => {
+    const draft = entryState('draft', '');
+    draft.current = 'one';
+    await tick();
+
+    // Move to entry-2 without waiting for the currententrychange microtask.
+    nav.api.currentEntry = { key: 'entry-2' };
+    expect(draft.current).toBe('');
+
+    // Move to entry-3 and write synchronously before the microtask reloads.
+    nav.api.currentEntry = { key: 'entry-3' };
+    draft.current = 'three';
+    await tick();
+
+    expect(window.sessionStorage.getItem('re-runes:entry:entry-1:draft')).toBe('"one"');
+    expect(window.sessionStorage.getItem('re-runes:entry:entry-2:draft')).toBeNull();
+    expect(window.sessionStorage.getItem('re-runes:entry:entry-3:draft')).toBe('"three"');
+  });
+
+  test('pre-navigation write flushes once to the old entry and is not re-written after reload', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const draft = entryState('draft', '');
+    draft.current = 'unsaved';
+    // Navigate immediately before the write microtask runs.
+    await nav.go('entry-2');
+    await tick();
+
+    expect(window.sessionStorage.getItem('re-runes:entry:entry-1:draft')).toBe('"unsaved"');
+    expect(window.sessionStorage.getItem('re-runes:entry:entry-2:draft')).toBeNull();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    setItem.mockRestore();
+  });
 });
 
 describe('without it', () => {

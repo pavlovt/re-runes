@@ -90,3 +90,27 @@ test('helpers', () => {
   expect(writeParam('?a=1&b=2', 'a', 5)).toBe('?a=5&b=2');
   expect(writeParam('?a=1', 'a', 0, { default: 0 })).toBe('');
 });
+
+test('default: null is kept when missing, removes the parameter on write, and skips serialize', () => {
+  expect(readParam('', 'q', { default: null })).toBeNull();
+  const serialize = vi.fn((v: string | null) => {
+    if (v === null) throw new Error('should not serialize null default');
+    return v;
+  });
+  expect(writeParam('?q=abc', 'q', null, { default: null, serialize })).toBe('');
+  expect(serialize).not.toHaveBeenCalled();
+  // Writing a non-null value must not serialize the null default, and writing 'null' must be kept.
+  expect(writeParam('', 'q', 'abc', { default: null, serialize })).toBe('?q=abc');
+  expect(serialize).toHaveBeenCalledTimes(1);
+  expect(writeParam('', 'q', 'null', { default: null })).toBe('?q=null');
+
+  const q = searchParam('q', { default: null });
+  expectTypeOf(q).toEqualTypeOf<SearchParam<string | null>>();
+  expect(q.current).toBeNull();
+  q.current = 'abc';
+  expect(url()).toBe('/list?q=abc');
+  expect(q.current).toBe('abc');
+  q.current = null;
+  expect(url()).toBe('/list');
+  expect(q.current).toBeNull();
+});

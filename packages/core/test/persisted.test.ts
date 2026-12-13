@@ -2,6 +2,8 @@
 // persisted: state kept in web storage, written on change and read from other tabs.
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect } from '../src/graph';
+import { setHydrating } from '../src/hydration';
+import { proxyVersion } from '../src/proxy';
 import { Persisted, persisted } from '../src/reactivity';
 
 /** What another tab does: writes storage, and this tab hears of it. */
@@ -26,7 +28,10 @@ beforeEach(() => {
   window.sessionStorage.clear();
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  setHydrating(false);
+  vi.restoreAllMocks();
+});
 
 test('starts from initial, and writes each change once', async () => {
   const setItem = vi.spyOn(Storage.prototype, 'setItem');
@@ -180,6 +185,90 @@ test('another version without migrate gives initial, with a warning', async () =
   // What another version of the app stored is kept until the value changes.
   await tick();
   expect(window.localStorage.getItem('user')).toBe(JSON.stringify({ version: 1, value: 'Ann' }));
+});
+
+test('multi-subscriber hydration notifies without re-running start', () => {
+  window.localStorage.setItem('theme', '"dark"');
+  const add = vi.spyOn(window, 'addEventListener');
+  const theme = persisted('theme', 'light');
+
+  const seen1: string[] = [];
+  const stop1 = effect(() => void seen1.push(theme.current));
+  expect(seen1).toEqual(['dark']);
+  const addsAfterFirst = add.mock.calls.filter(([t]) => t === 'storage').length;
+  expect(addsAfterFirst).toBe(1);
+
+  setHydrating(true);
+  expect(theme.current).toBe('light');
+  setHydrating(false);
+
+  const version = proxyVersion(theme)!;
+  const before = version.peek();
+  const seen2: string[] = [];
+  const stop2 = effect(() => void seen2.push(theme.current));
+  expect(add.mock.calls.filter(([t]) => t === 'storage').length).toBe(1);
+  expect(version.peek()).toBeGreaterThan(before);
+  expect(seen2.at(-1)).toBe('dark');
+
+  stop1();
+  stop2();
+});
+
+test('attaching while hydrating keeps fallback flag until a non-hydrating attach', () => {
+  window.localStorage.setItem('theme', '"dark"');
+  const theme = persisted('theme', 'light');
+
+  setHydrating(true);
+  const seen1: string[] = [];
+  const stop1 = effect(() => void seen1.push(theme.current));
+  expect(seen1).toEqual(['light']);
+  setHydrating(false);
+
+  const seen2: string[] = [];
+  const stop2 = effect(() => void seen2.push(theme.current));
+  expect(seen1.at(-1)).toBe('dark');
+  expect(seen2.at(-1)).toBe('dark');
+
+  stop1();
+  stop2();
+});
+
+test('undefined initial and assigning undefined removes the key without breaking unreadable data', async () => {
+  const opt = persisted<string | undefined>('opt', undefined);
+  expect(opt.current).toBeUndefined();
+  opt.current = 'hi';
+  await tick();
+  expect(window.localStorage.getItem('opt')).toBe('"hi"');
+
+  opt.current = undefined;
+  await tick();
+  expect(window.localStorage.getItem('opt')).toBeNull();
+  expect(persisted<string | undefined>('opt', undefined).current).toBeUndefined();
+
+  // Broken stored text with initial: undefined is preserved until changed.
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  window.localStorage.setItem('broken-undef', '"ok"');
+  const broken = persisted<string | undefined>('broken-undef', undefined);
+  const stop = effect(() => void broken.current);
+  otherTab('broken-undef', '{not json');
+  await tick();
+  expect(broken.current).toBeUndefined();
+  expect(window.localStorage.getItem('broken-undef')).toBe('{not json');
+  stop();
+  warn.mockRestore();
+});
+
+test('versioned persisted with undefined value reads back without version warning', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const vopt = persisted<string | undefined>('vopt', 'start', { version: 1 });
+  vopt.current = undefined;
+  await tick();
+  expect(window.localStorage.getItem('vopt')).toBe('{"version":1}');
+
+  const reloaded = persisted<string | undefined>('vopt', 'start', { version: 1 });
+  expect(reloaded.current).toBeUndefined();
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 
 test('types', () => {

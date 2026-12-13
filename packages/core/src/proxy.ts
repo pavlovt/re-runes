@@ -672,11 +672,18 @@ export function reactiveInstance(
   instance: object,
   start?: (update: () => void) => Cleanup | void,
   onChange?: () => void,
+  onAttach?: (update: () => void) => void,
 ) {
   const meta = instanceMeta(instance);
   meta.onChange = onChange;
   // A value from outside, followed only while something listens to the instance.
-  if (start) meta.version = new WatchedSignal(() => start(() => batch(() => invalidate(meta))));
+  if (start) {
+    const update = () => batch(() => invalidate(meta));
+    meta.version = new WatchedSignal(
+      () => start(update),
+      onAttach && (() => onAttach(update)),
+    );
+  }
   return {
     /** Makes what is running depend on every change. */
     watch: () => void meta.version.get(),

@@ -2,8 +2,10 @@
 // follow while something listens.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { computed, effect } from '../src/graph';
+import { setHydrating } from '../src/hydration';
 import { frozenSnapshot, proxyVersion } from '../src/proxy';
-import { createSubscriber, MediaQuery } from '../src/reactivity';
+import { createSubscriber, MediaQuery, persisted } from '../src/reactivity';
+import { ReactiveValue } from '../src/subscriber';
 
 /** Runs `read` in an effect and records what it gave, each time. */
 function watching<T>(read: () => T): { seen: T[]; stop: () => void } {
@@ -175,6 +177,63 @@ describe('MediaQuery', () => {
   });
 });
 
+describe('ReactiveValue hydration', () => {
+  beforeEach(() => {
+    vi.stubGlobal('document', {});
+  });
+  afterEach(() => {
+    setHydrating(false);
+    vi.unstubAllGlobals();
+  });
+
+  test('multi-subscriber hydration notifies new subscriber without re-running start', () => {
+    const start = vi.fn(() => () => {});
+    const val = new ReactiveValue(() => 'real', start, 'fallback');
+
+    // First subscriber attaches normally (0 -> 1).
+    const first = watching(() => val.current);
+    expect(first.seen).toEqual(['real']);
+    expect(start).toHaveBeenCalledTimes(1);
+
+    // Another root hydrates while the first subscriber is still active.
+    setHydrating(true);
+    expect(val.current).toBe('fallback');
+    setHydrating(false);
+
+    // Second subscriber attaches (1 -> 2): should bump and notify without re-running start.
+    const version = proxyVersion(val)!;
+    const before = version.peek();
+    const second = watching(() => val.current);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(version.peek()).toBeGreaterThan(before);
+    expect(second.seen.at(-1)).toBe('real');
+
+    first.stop();
+    second.stop();
+  });
+
+  test('attaching while hydrating keeps fallback flag until a non-hydrating attach', () => {
+    const start = vi.fn(() => () => {});
+    const val = new ReactiveValue(() => 'real', start, 'fallback');
+
+    setHydrating(true);
+    // 0 -> 1 while hydrating
+    const first = watching(() => val.current);
+    expect(first.seen).toEqual(['fallback']);
+    expect(start).toHaveBeenCalledTimes(1);
+    setHydrating(false);
+
+    // 1 -> 2 after hydration ends should clear stood and notify existing subscriber too.
+    const second = watching(() => val.current);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(first.seen.at(-1)).toBe('real');
+    expect(second.seen.at(-1)).toBe('real');
+
+    first.stop();
+    second.stop();
+  });
+});
+
 describe('window values', () => {
   let listeners: Map<string, Set<() => void>>;
   let fake: Record<string, unknown>;
@@ -292,5 +351,46 @@ describe('window values read every frame', () => {
     expect(frames.size).toBe(1);
     stop();
     expect(frames.size).toBe(0);
+  });
+});
+
+describe('watching on the server', () => {
+  beforeEach(() => vi.unstubAllGlobals());
+
+  test('MediaQuery can be watched on the server without throwing', () => {
+    const mq = new MediaQuery('(min-width: 600px)', true);
+    const { seen, stop } = watching(() => mq.current);
+    try {
+      expect(seen).toEqual([true]);
+    } finally {
+      stop();
+    }
+  });
+
+  test('window values can be watched on the server without throwing', async () => {
+    const { innerWidth, screenLeft } = await import('../src/window');
+    const w = watching(() => innerWidth.current);
+    const s = watching(() => screenLeft.current);
+    try {
+      expect(w.seen).toEqual([undefined]);
+      expect(s.seen).toEqual([undefined]);
+    } finally {
+      w.stop();
+      s.stop();
+    }
+  });
+
+  test('persisted can be watched and reloaded on the server without throwing', () => {
+    const p = persisted('k', 'init');
+    const pw = watching(() => p.current);
+    try {
+      expect(pw.seen).toEqual(['init']);
+      const version = proxyVersion(p)!;
+      const before = version.peek();
+      expect(() => p.reload()).not.toThrow();
+      expect(version.peek()).toBe(before);
+    } finally {
+      pw.stop();
+    }
   });
 });

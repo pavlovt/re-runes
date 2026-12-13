@@ -3,7 +3,8 @@
 // extension is a stub of the part of its API that is used.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { batch, effect } from '../src/graph';
-import { field, snapshot, state } from '../src/proxy';
+import { derivedField, field, rawField, snapshot, state } from '../src/proxy';
+import { ReactiveMap, ReactiveSet } from '../src/reactivity';
 import { devtools } from '../src/devtools';
 
 type Listener = (message: unknown) => void;
@@ -211,4 +212,104 @@ test('does nothing without the extension, and in production', () => {
 
 test('a value that is not state is an error that says what to pass', () => {
   expect(() => devtools({ n: 1 }, { name: 'plain' })).toThrow(/devtools\(state\) needs state/);
+});
+
+test('jump in time skips getter-only and non-writable properties', () => {
+  class Counter {
+    #count = field(this, 'count', 1);
+    get count() {
+      return this.#count.get();
+    }
+    set count(v: number) {
+      this.#count.set(v);
+    }
+    #doubled = derivedField(this, 'doubled', () => this.count * 2);
+    get doubled() {
+      return this.#doubled.get();
+    }
+  }
+  const ext = stubExtension();
+  const counter = new Counter();
+  devtools(counter, { name: 'counter' });
+  counter.count = 5;
+  expect(() => ext.dispatch('JUMP_TO_STATE', { count: 2, doubled: 4 })).not.toThrow();
+  expect(counter.count).toBe(2);
+  expect(counter.doubled).toBe(4);
+});
+
+test('RESET does not share mutable references with initial', () => {
+  class Box {
+    #items = rawField(this, 'items', ['a']);
+    get items() {
+      return this.#items.get();
+    }
+    set items(v: string[]) {
+      this.#items.set(v);
+    }
+  }
+  const ext = stubExtension();
+  const box = new Box();
+  devtools(box, { name: 'box' });
+  ext.dispatch('RESET');
+  box.items.push('mutated');
+  ext.dispatch('RESET');
+  expect(box.items).toEqual(['a']);
+});
+
+test('stop cancels pending microtask sends and ignores late messages', async () => {
+  const ext = stubExtension();
+  // Simulate an extension whose subscribe does not remove the listener on unsubscribe.
+  let lateListener: Listener | undefined;
+  ext.connection.subscribe.mockImplementation((listener: Listener) => {
+    lateListener = listener;
+    return () => undefined;
+  });
+
+  const cart = make({ n: 1 });
+  const stop = devtools(cart, { name: 'cart' });
+  cart.n = 2;
+  stop();
+  await tick();
+  expect(ext.connection.send).not.toHaveBeenCalled();
+
+  // Late message after stop must not mutate state.
+  lateListener!({ type: 'DISPATCH', payload: { type: 'JUMP_TO_STATE' }, state: JSON.stringify({ n: 99 }) });
+  expect(cart.n).toBe(2);
+});
+
+test('changed handles BigInt, cycles, Date, RegExp, Map, Set, and NaN', async () => {
+  const ext = stubExtension();
+  const store = make({
+    big: 1n,
+    re: /a/,
+    map: new ReactiveMap([['k', 1]]),
+    set: new ReactiveSet([1]),
+    when: new Date(1000),
+    nan: Number.NaN,
+    self: null as unknown,
+  });
+  store.self = store;
+  const stop = devtools(store, { name: 'complex' });
+
+  store.big = 2n;
+  await tick();
+  expect(ext.connection.send).toHaveBeenLastCalledWith({ type: 'update big' }, expect.anything());
+
+  store.re = /b/;
+  await tick();
+  expect(ext.connection.send).toHaveBeenLastCalledWith({ type: 'update re' }, expect.anything());
+
+  store.map.set('k', 2);
+  await tick();
+  expect(ext.connection.send).toHaveBeenLastCalledWith({ type: 'update map' }, expect.anything());
+
+  store.set.add(2);
+  await tick();
+  expect(ext.connection.send).toHaveBeenLastCalledWith({ type: 'update set' }, expect.anything());
+
+  store.when = new Date(2000);
+  await tick();
+  expect(ext.connection.send).toHaveBeenLastCalledWith({ type: 'update when' }, expect.anything());
+
+  stop();
 });
