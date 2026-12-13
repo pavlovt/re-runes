@@ -21,8 +21,8 @@ function PlainHandler() {
 }
 
 // No runes: it keeps an instance in `useState` and hands it down.
-function Holder() {
-  const [held] = useState(() => new Box());
+function Holder({ initial }: { initial: Box }) {
+  const [held] = useState(initial);
   return <ShowOther held={held} />;
 }
 
@@ -121,7 +121,7 @@ test('a read in an event handler is not a render', () => {
 });
 
 test('an instance that reaches a component with runes through useState and props warns', () => {
-  render(<Holder />);
+  render(<Holder initial={new Box()} />);
   const messages = ours();
   expect(messages).toHaveLength(1);
   expect(messages[0]).toContain('other');

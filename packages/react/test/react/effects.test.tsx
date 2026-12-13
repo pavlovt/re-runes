@@ -2,7 +2,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { Clamp, Effects, Loop, Order, PreLoop, Ticker, createTicker } from './fixtures/effects';
+import { Clamp, Effects, Loop, Order, PreLoop, PreUnmountParent, Ticker, createTicker } from './fixtures/effects';
+import { cart, reset } from './fixtures/store';
 import { ErrorBoundary } from './helpers';
 
 let lines: string[] = [];
@@ -12,6 +13,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 let errors: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  reset();
   lines = [];
   errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -144,4 +146,11 @@ describe('an effect in a factory called with useFactory', () => {
   test('needs an owner when the factory is called by itself', () => {
     expect(() => createTicker(log)).toThrow('needs an owner');
   });
+});
+
+test('P0 #2 (2b): $effect.pre cleanup unmounting via flushSync reads live state and writes shared state', () => {
+  render(<PreUnmountParent log={log} />);
+  fireEvent.click(screen.getByRole('button', { name: 'unmount-pre' }));
+  expect(taken()).toEqual(['frozen=false']);
+  expect(cart.items.map((item) => item.name)).toEqual(['pre-cleanup']);
 });

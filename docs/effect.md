@@ -122,7 +122,7 @@ export function Results({ query }: { query: string }) {
 ```
 
 - The signal aborts **before** the cleanup function runs. In Strict Mode, the first run's signal is aborted when the effect starts again.
-- It works the same in `$effect.pre`, in effects in factories and in `$effect.root`. In a `$derived.by` it aborts when the derived is computed again; in a component, also when a prop that it uses changes. It does not abort when a component unmounts: use an effect for work that must stop then.
+- It works the same in `$effect.pre`, in effects in factories and in `$effect.root`. In a `$derived.by` it aborts when the derived is computed again, and in a component also when a prop it uses changes or when the component unmounts (after a microtask, surviving Strict Mode).
 - Anywhere else, in a component body, an event handler, a cleanup function or after an `await`, it throws and names where it can be called.
 - Aborting makes `fetch` reject with an `AbortError`, so check `signal.aborted` as above before treating a rejection as a failure.
 

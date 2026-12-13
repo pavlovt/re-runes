@@ -16,6 +16,16 @@ export function useSlowRender(name: string, value: number, log: string[], during
   while (performance.now() < until);
 }
 
+/** Logs a render value from a compiled component without tripping React Compiler. */
+export function useRenderLog(name: string, value: unknown, log: string[]): void {
+  log.push(`${name}:${String(value)}`);
+}
+
+/** Schedules a callback in a microtask during render (test helper for time-slicing). */
+export function useScheduleMicrotask(fn?: () => void): void {
+  if (fn) queueMicrotask(fn);
+}
+
 export class ErrorBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
   { failed: boolean }

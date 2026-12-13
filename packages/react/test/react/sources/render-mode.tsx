@@ -1,5 +1,5 @@
 // The components of fixtures/render-mode.tsx, written with runes.
-import { memo, use, useState, type ReactNode } from 'react';
+import { memo, use, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { $state } from '@re-runes/react';
 import { useSlowRender } from '../helpers';
@@ -95,5 +95,26 @@ export function Slow({ name, log, during }: { name: string; log: string[]; durin
     <span>
       {name}:{value}{' '}
     </span>
+  );
+}
+
+function PlainCleanupChild({ onCleanup }: { onCleanup: (frozen: boolean) => void }) {
+  useLayoutEffect(
+    () => () => {
+      onCleanup(Object.isFrozen(cart.items));
+      cart.items.push({ name: 'plain-cleanup' });
+    },
+    [onCleanup],
+  );
+  return <p>child</p>;
+}
+
+export function UnmountLayoutParent({ onCleanup }: { onCleanup: (frozen: boolean) => void }) {
+  let show = $state(true);
+  return (
+    <div>
+      {show && <PlainCleanupChild onCleanup={onCleanup} />}
+      <button onClick={() => flushSync(() => (show = false))}>hide</button>
+    </div>
   );
 }

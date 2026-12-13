@@ -399,3 +399,77 @@ describe('M27 graph fixes', () => {
     expect(w1.subs.size).toBe(0);
   });
 });
+
+describe('M30 SuspenseException handling in Computed', () => {
+  test.each([
+    ['DEV SuspenseException', () => new Error('Suspense Exception: This is not a real error!')],
+    ['DEV SuspenseyCommitException (#474)', () => new Error('Suspense Exception: should not leak')],
+    ['DEV SuspenseActionException (#542)', () => new Error('Suspense Exception: action')],
+    ['PROD #460', () => new Error('Minified React error #460; visit https://react.dev/errors/460')],
+    ['PROD #474', () => new Error('Minified React error #474; visit https://react.dev/errors/474')],
+    ['PROD #542', () => new Error('Minified React error #542; visit https://react.dev/errors/542')],
+    ['thrown thenable', () => ({ then() {} })],
+  ])('initial throw of %s does not cache failure or bump version', (_, makeError) => {
+    let ready = false;
+    let runs = 0;
+    const c = computed(() => {
+      runs++;
+      if (!ready) throw makeError();
+      return 'resolved';
+    });
+
+    const initialVersion = c.version;
+    expect(() => c.get()).toThrow();
+    expect(c.version).toBe(initialVersion);
+
+    // Even while still suspending, it retries instead of returning cached failure.
+    expect(() => c.get()).toThrow();
+    expect(runs).toBe(2);
+    expect(c.version).toBe(initialVersion);
+
+    ready = true;
+    expect(c.get()).toBe('resolved');
+    expect(runs).toBe(3);
+    expect(c.version).toBe(initialVersion + 1);
+  });
+
+  test('recompute-after-initialized when s changes 1 -> 2 and suspends does not cache failure', () => {
+    const s = signal(1);
+    let ready = false;
+    let runs = 0;
+    const c = computed(() => {
+      runs++;
+      const v = s.get();
+      if (v === 2 && !ready) {
+        throw new Error('Suspense Exception: This is not a real error!');
+      }
+      return v * 10;
+    });
+
+    expect(c.get()).toBe(10);
+    const settledVersion = c.version;
+
+    // Subscribe to ensure before-deps and subscriptions survive suspension.
+    const notifications = vi.fn();
+    c.subscribe({ notify: notifications });
+    expect(s.subs.size).toBe(1);
+
+    s.set(2);
+    expect(notifications).toHaveBeenCalledTimes(1);
+    expect(() => c.get()).toThrow('Suspense Exception:');
+    expect(c.version).toBe(settledVersion);
+    // Subscriptions to `s` remain intact.
+    expect(s.subs.size).toBe(1);
+
+    // Without `s` changing again, resolving `ready` recomputes and returns 20.
+    ready = true;
+    expect(c.get()).toBe(20);
+    expect(c.version).toBe(settledVersion + 1);
+    expect(runs).toBe(3);
+
+    // Subsequent writes to `s` still notify `c`.
+    s.set(3);
+    expect(notifications).toHaveBeenCalledTimes(2);
+    expect(c.get()).toBe(30);
+  });
+});

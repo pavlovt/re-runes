@@ -25,7 +25,7 @@ import {
   enqueue,
   type Subscriber,
   inComponent,
-  setWriteRenderCheck,
+  SERVER,
   type DerivedRune,
   type StateRune,
   setHydrating,
@@ -43,7 +43,6 @@ import {
   raw,
   readName,
   setReadHook,
-  setRenderCheck,
   snapshotMode,
   state,
   stateOf,
@@ -51,6 +50,13 @@ import {
   deferred,
 } from '@re-runes/core';
 import { useInputs, useStarted } from './effects';
+import {
+  isRendering,
+  isServerRenderDispatcher,
+  observeIdleDispatcher,
+  outsideRender,
+  withFallbackRender,
+} from './render';
 
 export interface RuneScope {
   /** What this render depends on, with the versions it saw. */
@@ -60,35 +66,6 @@ export interface RuneScope {
 }
 
 export type { DerivedRune, StateRune };
-
-// Whether a rune component is rendering. It starts in useRuneScope and ends at
-// the first of: the commit, a throw (see withRunes), or the next microtask.
-let rendering = false;
-let microtaskQueued = false;
-
-function beginRender(): void {
-  if (DEV && !session) session = { seen: [], reads: new Map(), checked: false };
-  rendering = true;
-  // Until useSyncExternalStore asks for the server snapshot.
-  setHydrating(false);
-  if (microtaskQueued) return;
-  microtaskQueued = true;
-  queueMicrotask(() => {
-    microtaskQueued = false;
-    rendering = false;
-    session = null;
-    setHydrating(false);
-  });
-}
-
-function endRender(): void {
-  rendering = false;
-  session = null;
-  setHydrating(false);
-}
-
-setRenderCheck(() => rendering);
-setWriteRenderCheck(() => rendering);
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -108,9 +85,9 @@ interface Session {
 let session: Session | null = null;
 const warnedReads = new WeakMap<object, Set<ReadKey>>();
 
-if (DEV) {
+if (DEV && !SERVER) {
   setReadHook((owner, key) => {
-    if (!session) return;
+    if (!session || !isRendering() || isServerRenderDispatcher()) return;
     let keys = session.reads.get(owner);
     if (!keys) session.reads.set(owner, (keys = new Set()));
     keys.add(key);
@@ -138,22 +115,27 @@ function warnUnfollowed({ seen, reads }: Session): void {
   }
 }
 
+// Active render-time `seen` maps per store, cleared when that render commits.
+const activeSeen = new WeakMap<ScopeStore, Map<Source<unknown>, number>>();
+
 /**
- * Wraps a component or custom hook that uses runes, so that rendering ends when
- * it throws or suspends. A wrapper because React Compiler does not compile
- * functions that contain try.
+ * Wraps a component or custom hook that uses runes, so that its component
+ * and fallback-render tracking unwind if it throws or suspends. A wrapper because
+ * React Compiler does not compile functions that contain try.
  */
 export function withRunes<A extends unknown[], R>(inner: (...args: A) => R): (...args: A) => R {
-  const outer = (...args: A): R => {
-    try {
-      return inComponent(() => inner(...args));
-    } catch (error) {
-      endRender();
-      throw error;
-    }
-  };
+  const outer = (...args: A): R => withFallbackRender(() => inComponent(() => inner(...args)));
   Object.defineProperty(outer, 'name', { value: inner.name.replace(/\$$/, '') });
   return outer;
+}
+
+/** Whether any source in `seen` has a newer version than `seen` recorded, without mutating `seen`. */
+function hasOutdated(seen: Map<Source<unknown>, number>): boolean {
+  for (const [source, version] of seen) {
+    source.refresh();
+    if (source.version !== version) return true;
+  }
+  return false;
 }
 
 /** Brings the versions in `seen` up to date and says whether any had changed. */
@@ -195,9 +177,8 @@ class ScopeStore implements Subscriber {
   readonly calls = new Map<object, Calls>();
   /** Keyed by the object whose methods are called. */
   readonly shown = new Map<object, Shown>();
-  /** The render in progress. */
-  pending: Map<Source<unknown>, number> | null = null;
   private committed = new Map<Source<unknown>, number>();
+  private checked = new Map<Source<unknown>, number>();
   private listener: (() => void) | null = null;
   private version = 0;
 
@@ -217,6 +198,7 @@ class ScopeStore implements Subscriber {
     // Defensive: React before 19.3 can unsubscribe and subscribe again without
     // reading in between (mobxjs/mobx#4608), losing a write that nobody heard.
     if (outdated(this.committed)) {
+      this.checked = new Map(this.committed);
       this.version++;
       listener();
     }
@@ -226,19 +208,27 @@ class ScopeStore implements Subscriber {
     };
   };
 
-  getSnapshot = (): number => {
-    const committed = outdated(this.committed);
-    // Also the render in progress, so that React notices tearing.
-    const pending = this.pending !== null && outdated(this.pending);
-    if (committed || pending) this.version++;
+  snapshot(seen: Map<Source<unknown>, number>): number {
+    let changed = false;
+    for (const source of this.committed.keys()) {
+      source.refresh();
+      if (this.checked.get(source) !== source.version) {
+        this.checked.set(source, source.version);
+        changed = true;
+      }
+    }
+    if (changed) this.version++;
+    if (seen !== this.committed && hasOutdated(seen)) {
+      return -1 - this.version;
+    }
     return this.version;
-  };
+  }
 
   // React asks for this on the server and while hydrating, and nowhere else.
-  getServerSnapshot = (): number => {
-    setHydrating(true);
-    return this.getSnapshot();
-  };
+  serverSnapshot(seen: Map<Source<unknown>, number>): number {
+    if (!SERVER && !isServerRenderDispatcher()) setHydrating(true);
+    return this.snapshot(seen);
+  }
 
   commit(seen: Map<Source<unknown>, number>): void {
     if (this.listener) {
@@ -248,9 +238,10 @@ class ScopeStore implements Subscriber {
       for (const source of seen.keys()) source.subscribe(this);
     }
     this.committed = seen;
-    this.pending = null;
+    const changed = outdated(seen);
+    this.checked = new Map(seen);
     // A write between render and commit.
-    if (outdated(seen)) {
+    if (changed) {
       this.version++;
       this.listener?.();
     }
@@ -258,16 +249,33 @@ class ScopeStore implements Subscriber {
 }
 
 export function useRuneScope(): RuneScope {
-  beginRender();
+  const activeSession = DEV && !SERVER && !isServerRenderDispatcher();
+  if (activeSession && !session) {
+    const created = (session = { seen: [], reads: new Map(), checked: false });
+    queueMicrotask(() => {
+      if (session === created) session = null;
+    });
+  }
+  const own = activeSession ? session : null;
   const [store] = useState(() => new ScopeStore());
-  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
-  const scope: RuneScope = { seen: new Map(), store };
-  const own = session;
-  own?.seen.push(scope.seen);
-  store.pending = scope.seen;
-  useInsertionEffect(endRender);
+  const seen = new Map<Source<unknown>, number>();
+  const getSnapshot = () => {
+    if (!isServerRenderDispatcher()) setHydrating(false);
+    return store.snapshot(seen);
+  };
+  const getServerSnapshot = () => store.serverSnapshot(seen);
+  useSyncExternalStore(store.subscribe, getSnapshot, getServerSnapshot);
+  activeSeen.set(store, seen);
+  own?.seen.push(seen);
+  const scope: RuneScope = { seen, store };
+  useInsertionEffect(() => {
+    observeIdleDispatcher();
+    setHydrating(false);
+    if (activeSeen.get(store) === seen) activeSeen.delete(store);
+    if (own && session === own) session = null;
+  });
   useLayoutEffect(() => {
-    store.commit(scope.seen);
+    store.commit(seen);
     if (own && !own.checked) {
       own.checked = true;
       warnUnfollowed(own);
@@ -384,20 +392,33 @@ export function useDerivedRune<T>(scope: RuneScope, fn: () => T, inputs?: unknow
     const live = computed(fn);
     return { render: renderView(() => live.get()), live };
   }, deps);
-  useAbortReplaced(derived);
+  useAbortDerived(derived);
   return useDerived(scope, derived);
 }
 
 /**
- * When a derived is replaced by one made for new inputs, aborts the signal that
- * the old one handed out. After the commit, so that a render React drops aborts
- * nothing; and not at unmount, since StrictMode's does not end the derived.
+ * Aborts the signal a derived value handed out when replaced by new inputs
+ * (synchronously on commit) or on real unmount (after a microtask, so a
+ * StrictMode remount cancels the abort before it runs).
  */
-function useAbortReplaced(derived: Derived<unknown>): void {
-  const previous = useRef<Derived<unknown>>(undefined);
+function useAbortDerived(derived: Derived<unknown>): void {
+  const pending = useRef(new Map<Derived<unknown>, { cancelled: boolean }>());
   useEffect(() => {
-    if (previous.current && previous.current !== derived) abort(previous.current.live);
-    previous.current = derived;
+    const map = pending.current;
+    for (const [old, token] of map) {
+      token.cancelled = true;
+      map.delete(old);
+      if (old !== derived) abort(old.live);
+    }
+    return () => {
+      const token = { cancelled: false };
+      map.set(derived, token);
+      queueMicrotask(() => {
+        if (token.cancelled) return;
+        map.delete(derived);
+        abort(derived.live);
+      });
+    };
   }, [derived]);
 }
 
@@ -416,7 +437,7 @@ export function useWritableDerivedRune<T>(
     const live = computed(fn);
     return { render: renderView(() => live.get()), live };
   }, deps);
-  useAbortReplaced(derived);
+  useAbortDerived(derived);
   return useDerived(scope, derived);
 }
 
@@ -509,9 +530,10 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
       try {
         return probe.get();
       } finally {
+        const seen = isRendering() ? activeSeen.get(store) : undefined;
         for (const [source, version] of probe.deps) {
           record.read.set(source, version);
-          store.pending?.set(source, version);
+          seen?.set(source, version);
         }
       }
     },
@@ -702,17 +724,6 @@ function useFunctionHolder(scope: RuneScope, fn: Function): DerivedRune<unknown>
   return handle;
 }
 
-/** Runs `fn` as ordinary code although a component is rendering. */
-function outsideRender<T>(fn: () => T): T {
-  const was = rendering;
-  rendering = false;
-  try {
-    return fn();
-  } finally {
-    rendering = was;
-  }
-}
-
 /** What a factory creates, once, with its effects, which run while mounted. */
 function useMade<T>(create: () => T) {
   const [made] = useState(() => deferred(() => outsideRender(create)));
@@ -722,13 +733,8 @@ function useMade<T>(create: () => T) {
 
 /** One instance per component of what a factory creates, and of its effects. */
 export function useFactory<T>(create: () => T): T {
-  try {
-    const scope = useRuneScope();
-    return useShown(scope, useMade(create).value);
-  } catch (error) {
-    endRender();
-    throw error;
-  }
+  const scope = useRuneScope();
+  return useShown(scope, useMade(create).value);
 }
 
 /** What a component gets of a store, so that it hears of changes to it. */
@@ -769,20 +775,15 @@ export function createContextStore<P, T>(
   }
 
   function useStore(): T {
-    try {
-      const scope = useRuneScope();
-      const made = useContext(Context);
-      if (!made) {
-        throw new Error(
-          're-runes: this component uses a context store, so render its Provider above it, for ' +
-            'example in a layout.',
-        );
-      }
-      return useShown(scope, made.value);
-    } catch (error) {
-      endRender();
-      throw error;
+    const scope = useRuneScope();
+    const made = useContext(Context);
+    if (!made) {
+      throw new Error(
+        're-runes: this component uses a context store, so render its Provider above it, for ' +
+          'example in a layout.',
+      );
     }
+    return useShown(scope, made.value);
   }
 
   return [Provider, useStore];
@@ -790,7 +791,7 @@ export function createContextStore<P, T>(
 
 /** Generated at the top of a function that creates state outside a component. */
 export function assertNotRendering(name: string): void {
-  if (!DEV || !rendering) return;
+  if (!DEV || !isRendering()) return;
   throw new Error(
     `re-runes: ${name}() creates state and was called while a component was rendering, which would ` +
       `create new state on every render. Use useFactory(${name}) in the component, or call it at module level.`,

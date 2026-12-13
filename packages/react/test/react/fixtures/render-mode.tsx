@@ -1,5 +1,5 @@
 // The awkward places for telling whether a component is rendering.
-import { memo, use, useState, type ReactNode } from 'react';
+import { memo, use, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useModuleRune, useRuneScope, useStateRune, withRunes } from '../../../src/internal';
 import { useSlowRender } from '../helpers';
@@ -116,3 +116,26 @@ function Slow$({ name, log, during }: { name: string; log: string[]; during?: ()
   );
 }
 export const Slow = withRunes(Slow$);
+
+function PlainCleanupChild({ onCleanup }: { onCleanup: (frozen: boolean) => void }) {
+  useLayoutEffect(
+    () => () => {
+      onCleanup(Object.isFrozen(cart.items));
+      cart.items.push({ name: 'plain-cleanup' });
+    },
+    [onCleanup],
+  );
+  return <p>child</p>;
+}
+
+function UnmountLayoutParent$({ onCleanup }: { onCleanup: (frozen: boolean) => void }) {
+  const $$scope = useRuneScope();
+  const show = useStateRune($$scope, true);
+  return (
+    <div>
+      {show.get() && <PlainCleanupChild onCleanup={onCleanup} />}
+      <button onClick={() => flushSync(() => show.set(false))}>hide</button>
+    </div>
+  );
+}
+export const UnmountLayoutParent = withRunes(UnmountLayoutParent$);

@@ -1,15 +1,18 @@
 import { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { useFactory } from '../../../src/index';
 import {
   accessors,
   effect,
   state,
   useEffectRune,
+  useModuleRune,
   usePreEffectRune,
   useRuneScope,
   useStateRune,
   withRunes,
 } from '../../../src/internal';
+import { cart } from './store';
 
 type Log = (line: string) => void;
 
@@ -101,3 +104,29 @@ function Ticker$({ log }: { log: Log }) {
   return <button onClick={() => ticker.increment()}>ticks {ticker.count}</button>;
 }
 export const Ticker = withRunes(Ticker$);
+
+function PreCleanupChild$({ log }: { log: Log }) {
+  const $$scope = useRuneScope();
+  const c = useModuleRune($$scope, cart);
+  usePreEffectRune(() => {
+    void c.get().items.length;
+    return () => {
+      log(`frozen=${Object.isFrozen(cart.items)}`);
+      cart.items.push({ name: 'pre-cleanup' });
+    };
+  }, [log]);
+  return <p>pre-child</p>;
+}
+const PreCleanupChild = withRunes(PreCleanupChild$);
+
+function PreUnmountParent$({ log }: { log: Log }) {
+  const $$scope = useRuneScope();
+  const show = useStateRune($$scope, true);
+  return (
+    <div>
+      {show.get() && <PreCleanupChild log={log} />}
+      <button onClick={() => flushSync(() => show.set(false))}>unmount-pre</button>
+    </div>
+  );
+}
+export const PreUnmountParent = withRunes(PreUnmountParent$);

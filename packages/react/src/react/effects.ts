@@ -2,7 +2,7 @@
 // effect is out of date and React decides when it runs: after a commit, so that
 // the effect sees the screen as it now is.
 
-import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { useEffect, useInsertionEffect, useLayoutEffect, useReducer, useState } from 'react';
 import {
   type Cleanup,
   type EffectFn,
@@ -13,6 +13,7 @@ import {
   effect,
   isPlain,
 } from '@re-runes/core';
+import { outsideRender } from './render';
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
@@ -104,15 +105,23 @@ function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>
 
 /**
  * The deps to give React: each fresh input stays what it was while what is in it
- * does not change.
+ * does not change. Staged during render and committed in `useInsertionEffect` so
+ * a thrown-away concurrent render never clobbers committed inputs.
  */
 export function useInputs(inputs: unknown[]): unknown[] {
   const [kept] = useState(() => new Map<number, unknown>());
-  return inputs.map((input, i) => {
+  const pending = new Map<number, unknown>();
+  const next = inputs.map((input, i) => {
     if (!(input instanceof Fresh)) return input;
-    if (!kept.has(i) || !sameContents(kept.get(i), input.value)) kept.set(i, input.value);
-    return kept.get(i);
+    const value = kept.has(i) && sameContents(kept.get(i), input.value) ? kept.get(i) : input.value;
+    pending.set(i, value);
+    return value;
   });
+  useInsertionEffect(() => {
+    kept.clear();
+    for (const [i, value] of pending) kept.set(i, value);
+  });
+  return next;
 }
 
 /**
@@ -127,9 +136,12 @@ export function useStarted(
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [queue] = useState(() => new CommitQueue(rerender));
   const deps = useInputs(inputs);
-  useAfter(() => queue.flush());
+  useAfter(() => outsideRender(() => queue.flush()));
   // `inputs` says when to restart with `start`.
-  useAfter(() => start(queue.schedule), deps);
+  useAfter(() => {
+    const stop = outsideRender(() => start(queue.schedule));
+    return () => outsideRender(stop);
+  }, deps);
 }
 
 /**

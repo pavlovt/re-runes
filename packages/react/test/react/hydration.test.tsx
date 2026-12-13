@@ -1,16 +1,20 @@
 // HTML from the server is taken over by the browser without a mismatch.
 import { act, fireEvent, within } from '@testing-library/react';
-import type { ReactElement } from 'react';
-import { hydrateRoot, type Root } from 'react-dom/client';
-import { renderToString } from 'react-dom/server';
+import { Suspense, type ReactElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
+import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { isHydrating } from '@re-runes/core';
+import { persisted } from '@re-runes/react/reactivity';
 import { Local, OwnList, SharedList, reset as resetList } from './fixtures/classes';
 import { Counter, Todos } from './fixtures/counter';
 import { Doubles, ModuleList } from './fixtures/derived';
 import { Effects, Ticker } from './fixtures/effects';
 import { Accessors, Factory, List, Stats } from './fixtures/factories';
+import { Suspender } from './fixtures/render-mode';
 import { CartCount, MemoParent, UsesCounter } from './fixtures/shared';
-import { cart, reset } from './fixtures/store';
+import { cart, profile, reset } from './fixtures/store';
 
 const nothing = () => {};
 let root: Root | undefined;
@@ -69,4 +73,124 @@ test.each<[string, ReactElement, RegExp | null, string]>([
   }
   expect(container.textContent).toContain(shows);
   expect(errors).toEqual([]);
+});
+
+test('P0 #2 (2a): hydrating Suspense fallback and sibling keep isHydrating() intact when rune child suspends', async () => {
+  localStorage.setItem('m30-hydrating-fallback', JSON.stringify('client-value'));
+  const pref = persisted('m30-hydrating-fallback', 'server-fallback');
+  const never = new Promise(() => {});
+  const seenHydrating: boolean[] = [];
+
+  function HydratingFallback() {
+    seenHydrating.push(isHydrating());
+    return <p data-testid="fb">{pref.current}</p>;
+  }
+
+  function PlainSibling() {
+    seenHydrating.push(isHydrating());
+    return <p data-testid="sib">{pref.current}</p>;
+  }
+
+  // 1. In SSR (renderToString), Suspender suspends before HydratingFallback and PlainSibling:
+  // withRunes must not clear hydrating when Suspender throws SuspenseException.
+  const ssrHtml = renderToString(
+    <>
+      <Suspense fallback={<HydratingFallback />}>
+        <Suspender promise={never} />
+      </Suspense>
+      <PlainSibling />
+    </>,
+  );
+  expect(ssrHtml).toContain('server-fallback');
+  expect(seenHydrating).toEqual([true, true]);
+  expect(isHydrating()).toBe(false);
+
+  // 2. Hydrating SSR output with a rune sibling before Suspense keeps isHydrating()
+  // true for PlainSibling during the hydration pass and reports zero mismatches.
+  const element = (
+    <>
+      <CartCount />
+      <Suspense fallback={<HydratingFallback />}>
+        <Suspender promise={never} />
+      </Suspense>
+      <PlainSibling />
+    </>
+  );
+  seenHydrating.length = 0;
+  container = document.createElement('div');
+  container.innerHTML = renderToString(element);
+  expect(seenHydrating).toEqual([true, true]);
+  seenHydrating.length = 0;
+  document.body.append(container);
+
+  await act(async () => {
+    root = hydrateRoot(container, element, {
+      onRecoverableError: (error) => void errors.push(error),
+    });
+  });
+
+  expect(seenHydrating[0]).toBe(true);
+  expect(container.querySelector('[data-testid="sib"]')?.textContent).toBe('server-fallback');
+  expect(errors.filter((e) => !String(e).includes('does not support Suspense'))).toEqual([]);
+  expect(isHydrating()).toBe(false);
+  localStorage.clear();
+});
+
+test('P0 #2 (2d): renderToString leaves isHydrating() false and allows immediate shared-state writes', () => {
+  const html = renderToString(<CartCount />);
+  expect(html).toContain('1');
+  expect(isHydrating()).toBe(false);
+  expect(() => cart.items.push({ name: 'after-renderToString' })).not.toThrow();
+});
+
+test('P0 #2 (2d): renderToReadableStream (onShellReady) leaves isHydrating() false and allows immediate shared-state writes', async () => {
+  const never = new Promise(() => {});
+  const stream = await renderToReadableStream(
+    <>
+      <CartCount />
+      <Suspense fallback={<p>wait</p>}>
+        <Suspender promise={never} />
+      </Suspense>
+    </>,
+    { onError() {} },
+  );
+  expect(isHydrating()).toBe(false);
+  expect(() => cart.items.push({ name: 'after-onShellReady' })).not.toThrow();
+  await stream.cancel();
+});
+
+test('jsdom SSR renderToString does not leak DEV session into later client mount', () => {
+  const warnings: unknown[] = [];
+  vi.spyOn(console, 'warn').mockImplementation((...args) => void warnings.push(args));
+  function PlainReadsProfile() {
+    return <p>{profile.name}</p>;
+  }
+
+  // 1. SSR renders Counter + PlainReadsProfile: must not create or record into a DEV session.
+  expect(
+    renderToString(
+      <>
+        <Counter />
+        <PlainReadsProfile />
+      </>,
+    ),
+  ).toContain('abc');
+  expect(warnings).toEqual([]);
+
+  // 2. An unrelated synchronous client mount (same turn, before microtasks) must not inherit
+  // any SSR session or warn spuriously.
+  container = document.createElement('div');
+  document.body.append(container);
+  const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const prevAct = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    root = createRoot(container);
+    flushSync(() => {
+      root!.render(<Counter />);
+    });
+  } finally {
+    globals.IS_REACT_ACT_ENVIRONMENT = prevAct;
+  }
+  expect(warnings).toEqual([]);
 });

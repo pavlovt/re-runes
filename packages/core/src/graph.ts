@@ -223,6 +223,18 @@ function resubscribe(
   if (failure) throw failure.error;
 }
 
+const PROD_SUSPENSE_ERROR = /^Minified React error #(460|474|542)\b/;
+
+function isSuspenseError(error: unknown): boolean {
+  if (error === null || (typeof error !== 'object' && typeof error !== 'function')) return false;
+  if (typeof (error as { then?: unknown }).then === 'function') return true;
+  const message = (error as { message?: unknown }).message;
+  return (
+    typeof message === 'string' &&
+    (message.startsWith('Suspense Exception:') || PROD_SUSPENSE_ERROR.test(message))
+  );
+}
+
 export class Computed<T> extends Source<T> implements Observer, Subscriber {
   deps = new Map<Source<unknown>, number>();
   private value!: T;
@@ -298,6 +310,7 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
     abort(this);
     activeObserver = this;
     this.running = true;
+    let suspended = false;
     try {
       const next = this.fn();
       if (!this.initialized || this.failure || !Object.is(this.value, next)) {
@@ -306,13 +319,19 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
         this.version++;
       }
     } catch (error) {
+      if (isSuspenseError(error)) {
+        suspended = true;
+        this.deps = before;
+        this.initialized = false;
+        throw error;
+      }
       this.failure = { error };
       this.version++;
     } finally {
-      this.initialized = true;
+      if (!suspended) this.initialized = true;
       this.running = false;
       activeObserver = previousObserver;
-      if (this.subs.size > 0) resubscribe(this, before, this.deps);
+      if (!suspended && this.subs.size > 0) resubscribe(this, before, this.deps);
     }
   }
 

@@ -1,5 +1,8 @@
 // What Server Components get in place of the hooks.
+import { createElement, Suspense } from 'react';
+import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { isHydrating, proxy, state } from '@re-runes/core';
 import * as index from '../src/index';
 import * as indexServer from '../src/index.server';
 import * as client from '../src/internal';
@@ -166,4 +169,48 @@ test('effects do nothing', () => {
   server.effect(never);
   expect(server.effectRoot(never)).toBeTypeOf('function');
   expect(server.effectRoot(never)()).toBeUndefined();
+});
+
+test('P0 #2 (2d): SSR renderToString and renderToReadableStream on server never set isHydrating() and allow shared-state writes immediately after', async () => {
+  const shared = proxy({ items: ['a'] });
+  const count = state(0);
+  let hydratingDuringRender: boolean | undefined;
+
+  const Comp = client.withRunes(function Comp$() {
+    const scope = client.useRuneScope();
+    const s = client.useModuleRune(scope, shared);
+    hydratingDuringRender = isHydrating();
+    return createElement('p', null, s.get().items.length);
+  });
+
+  const html = renderToString(createElement(Comp));
+  expect(html).toContain('>1<');
+  expect(hydratingDuringRender).toBe(false);
+  expect(isHydrating()).toBe(false);
+  expect(() => {
+    shared.items.push('b');
+    count.set(1);
+  }).not.toThrow();
+
+  const never = new Promise(() => {});
+  const SuspComp = client.withRunes(function SuspComp$() {
+    client.useRuneScope();
+    throw never;
+  });
+
+  const stream = await renderToReadableStream(
+    createElement(
+      Suspense,
+      { fallback: createElement('p', null, 'loading') },
+      createElement(Comp),
+      createElement(SuspComp),
+    ),
+    { onError() {} },
+  );
+  expect(isHydrating()).toBe(false);
+  expect(() => {
+    shared.items.push('c');
+    count.set(2);
+  }).not.toThrow();
+  await stream.cancel();
 });

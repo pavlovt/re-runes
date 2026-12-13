@@ -1,6 +1,6 @@
 // The components of fixtures/derived.tsx, written with runes.
-import { memo, useLayoutEffect } from 'react';
-import { $derived, $state } from '@re-runes/react';
+import { memo, use, useLayoutEffect } from 'react';
+import { $derived, $state, getAbortSignal } from '@re-runes/react';
 import { useRenderCount } from '../helpers';
 import { lists } from './derived-store.rune';
 import { cart, counter, setCount } from './store.rune';
@@ -83,4 +83,17 @@ export function Late({ show }: { show: boolean }) {
       {show && <SetsCount />}
     </div>
   );
+}
+
+export function DerivedUse({ promise, label }: { promise: Promise<string>; label: string }) {
+  const value = $derived(`${label}:${use(promise)}`);
+  return <p data-testid="derived-use">{value}</p>;
+}
+
+export function DerivedSignal({ factor, onSignal }: { factor: number; onSignal: (s: AbortSignal) => void }) {
+  const result = $derived.by(() => {
+    onSignal(getAbortSignal());
+    return factor * 2 + counter.count;
+  });
+  return <p data-testid="derived-signal">{result}</p>;
 }

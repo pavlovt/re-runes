@@ -13,6 +13,7 @@ import {
   Slow,
   Suspender,
   Thrower,
+  UnmountLayoutParent,
   Wrap,
 } from './fixtures/render-mode';
 import { CartCount, UsesCounter } from './fixtures/shared';
@@ -55,13 +56,14 @@ describe('render mode', () => {
     expect(frozen).toEqual([true]);
 
     fireEvent.click(screen.getByText('list 0'));
-    // Known limit: when the plain component re-renders alone, nothing says that
-    // a render is running, so the row gets the live object.
-    expect(frozen).toEqual([true, false]);
+    // Passive dispatcher tracking keeps snapshots active even when the plain
+    // function component re-renders on its own, so Row still gets the same
+    // frozen snapshot and memo skips re-rendering it.
+    expect(frozen).toEqual([true]);
 
     act(() => void (cart.items[0]!.name = 'two'));
     expect(screen.getByTestId('row').textContent).toBe('two');
-    expect(frozen.at(-1)).toBe(true);
+    expect(frozen).toEqual([true, true]);
   });
 
   test('S4: a fallback can mutate state after a component suspends', () => {
@@ -203,11 +205,18 @@ describe('render mode', () => {
     expect(readers()).toBe(0);
     vi.restoreAllMocks();
   });
+
+  test('P0 #2 (2b): plain child useLayoutEffect cleanup unmounting via flushSync reads live state and writes shared state', () => {
+    const frozen: boolean[] = [];
+    render(<UnmountLayoutParent onCleanup={(isFrozen) => frozen.push(isFrozen)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'hide' }));
+    expect(frozen).toEqual([false]);
+    expect(cart.items.map((item) => item.name)).toEqual(['plain-cleanup']);
+  });
 });
 
-// Known limits: render mode stays on when a rune component renders but neither
-// commits nor throws itself. It ends at the next microtask. See DESIGN.md.
-describe('render mode left on (known limits)', () => {
+// Render mode ends as soon as React leaves component rendering (no microtask delay).
+describe('render mode ends outside component render', () => {
   const errors: unknown[] = [];
   function TryWriter() {
     useLayoutEffect(() => {
@@ -251,18 +260,17 @@ describe('render mode left on (known limits)', () => {
         </Wrap>
       </ErrorBoundary>,
     ],
-  ])('a plain child that %s: the fallback gets a snapshot until the next microtask', async (_, tree) => {
+  ])('a plain child that %s: the fallback writes immediately without a snapshot error', (_, tree) => {
     render(tree);
-    expect(String(errors[0])).toContain('read-only snapshot');
-    await Promise.resolve();
-    cart.items.push({ name: 'later' });
-    expect(cart.items.map((item) => item.name)).toContain('later');
+    expect(errors).toEqual([]);
+    expect(cart.items.map((item) => item.name)).toContain('written');
   });
 
-  test('a render that bails out inside flushSync', () => {
+  test('a render that bails out inside flushSync allows immediate writes', () => {
     const seen: unknown[] = [];
     render(<Bailout onError={(error) => seen.push(error)} />);
     fireEvent.click(screen.getByRole('button'));
-    expect(String(seen[0])).toContain('read-only snapshot');
+    expect(seen).toEqual([]);
+    expect(screen.getByRole('button').textContent).toBe('0 1');
   });
 });

@@ -1,5 +1,6 @@
-import { memo, useLayoutEffect } from 'react';
+import { memo, use, useLayoutEffect } from 'react';
 import { computed } from '@re-runes/core';
+import { getAbortSignal } from '../../../src/index';
 import {
   useDerivedRune,
   useModuleRune,
@@ -109,3 +110,25 @@ function Late$({ show }: { show: boolean }) {
   );
 }
 export const Late = withRunes(Late$);
+
+function DerivedUse$({ promise, label }: { promise: Promise<string>; label: string }) {
+  const $$scope = useRuneScope();
+  const value = useDerivedRune($$scope, () => `${label}:${use(promise)}`, [label, promise]);
+  return <p data-testid="derived-use">{value.get()}</p>;
+}
+export const DerivedUse = withRunes(DerivedUse$);
+
+function DerivedSignal$({ factor, onSignal }: { factor: number; onSignal: (s: AbortSignal) => void }) {
+  const $$scope = useRuneScope();
+  const c = useModuleRune($$scope, count);
+  const result = useDerivedRune(
+    $$scope,
+    () => {
+      onSignal(getAbortSignal());
+      return factor * 2 + c.get();
+    },
+    [factor, onSignal],
+  );
+  return <p data-testid="derived-signal">{result.get()}</p>;
+}
+export const DerivedSignal = withRunes(DerivedSignal$);

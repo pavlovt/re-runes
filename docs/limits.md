@@ -23,8 +23,7 @@ In development, re-runes warns once for each state and key when a component read
 - In development, `structuredClone` of a value read during render throws. Use `$state.snapshot`.
 - In a component, `$state(cart)` shares the object, while `$state(cart.items)` starts from a copy of what render saw.
 - In development, a write to shared state during render throws. A component's own state can still be written then.
-- A render prop that a component without runes calls on its own can get live state instead of a snapshot (**silent**).
-- If a child without runes suspends or throws, state can stay frozen until the next microtask, so a write made in that moment throws.
+- A render prop that a class component calls on its own can get live state instead of a snapshot (**silent**).
 - A value from render, such as `inner`, put into new state, such as `$state({ outer: { inner } })`, is a copy: later changes to `inner` do not reach it. Make both where the state is live, in a `*.rune` file, or put `inner` there.
 
 ## Rendering
