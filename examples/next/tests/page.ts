@@ -7,6 +7,8 @@ export const test = base.extend<{ errors: string[] }>({
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('console', (message) => {
+        // A second copy of the package in the browser, which is a bug of the build, not of a page.
+        if (message.text().includes('two copies of @re-runes')) errors.push(message.text());
         // The example has no icon.
         if (message.type() !== 'error' || message.location().url.endsWith('/favicon.ico')) return;
         errors.push(message.text());

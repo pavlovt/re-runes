@@ -63,4 +63,5 @@ In development, re-runes warns once for each state and key when a component read
 - Turbopack drops source maps from loaders for browser code, so production stack traces there show the rewritten code, on the right lines.
 - With `"type": "commonjs"` in an app's `package.json`, Turbopack fails to build.
 - Rollup, esbuild, webpack and Rspack are only tested by building a small app.
+- In development, a warning says when two copies of `@re-runes/core` or `@re-runes/react` that differ in version or in format (ESM and CommonJS) are loaded, which happens when your code and a dependency reach the package through `import` and through `require`. Each copy has its own state, so what one makes is not seen by the other. Two copies of the same version and format are not reported, because Next.js loads one for Server Components and one for the rest on purpose.
 - A component with runes becomes a `const`, so it cannot be used above its declaration, for example across a circular import.

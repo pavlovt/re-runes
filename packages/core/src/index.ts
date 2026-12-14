@@ -4,6 +4,7 @@
 // `@re-runes/core/reactivity/window` and `@re-runes/core/devtools`, which the framework
 // packages also pass on.
 
+export * from './copies';
 export * from './graph';
 export * from './guard';
 export * from './helpers';

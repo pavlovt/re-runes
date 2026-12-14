@@ -2,6 +2,20 @@
 // effects; values are pulled, and compared by version, only when someone reads.
 
 import { checkWrite, created } from './guard';
+import { registerCopy } from './copies';
+
+// Put in by tsup (tsup.config.ts); not there in the sources that the tests run.
+declare const __RE_RUNES_VERSION__: string | undefined;
+declare const __RE_RUNES_FORMAT__: string | undefined;
+declare const process: { env: { NODE_ENV?: string } };
+// Here, where `activeObserver` and the other singletons are, so that every entry has it.
+if (process.env.NODE_ENV !== 'production') {
+  registerCopy(
+    '@re-runes/core',
+    typeof __RE_RUNES_VERSION__ === 'string' ? __RE_RUNES_VERSION__ : undefined,
+    typeof __RE_RUNES_FORMAT__ === 'string' ? __RE_RUNES_FORMAT__ : undefined,
+  );
+}
 
 export interface Subscriber {
   notify(): void;

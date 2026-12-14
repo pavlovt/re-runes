@@ -2,7 +2,18 @@
 // hook dispatcher, falling back to a `withRunes` call-depth stack if absent.
 
 import * as ReactNs from 'react';
-import { inModule, setHydratingCheck, setRenderCheck, setWriteRenderCheck } from '@re-runes/core';
+import {
+  inModule,
+  registerCopy,
+  setHydratingCheck,
+  setRenderCheck,
+  setWriteRenderCheck,
+} from '@re-runes/core';
+
+// Put in by tsup (tsup.config.ts); not there in the sources that the tests run.
+declare const __RE_RUNES_VERSION__: string | undefined;
+declare const __RE_RUNES_FORMAT__: string | undefined;
+declare const process: { env: { NODE_ENV?: string } };
 
 interface DispatcherShape {
   useState?: unknown;
@@ -95,3 +106,12 @@ export function withFallbackRender<T>(fn: () => T): T {
 setRenderCheck(isRendering);
 setWriteRenderCheck(isRendering);
 setHydratingCheck((hydrating) => isRendering() && (hydrating || isServerRenderDispatcher()));
+
+// Two copies of this module would each set the checks above, the second over the first.
+if (process.env.NODE_ENV !== 'production') {
+  registerCopy(
+    '@re-runes/react',
+    typeof __RE_RUNES_VERSION__ === 'string' ? __RE_RUNES_VERSION__ : undefined,
+    typeof __RE_RUNES_FORMAT__ === 'string' ? __RE_RUNES_FORMAT__ : undefined,
+  );
+}
