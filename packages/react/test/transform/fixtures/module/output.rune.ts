@@ -1,4 +1,5 @@
-import { updatePre as $$updatePre, update as $$update, snapshot as $$snapshot, proxy as $$proxy, state as $$state, raw as $$raw, computed as $$computed } from "@re-runes/react/internal";
+import { updatePre as $$updatePre, update as $$update, snapshot as $$snapshot, proxy as $$proxy, state as $$state, raw as $$raw, computed as $$computed, moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from "@re-runes/react/internal";
+$$moduleStart();
 interface Item {
   name: string;
   price: number;
@@ -51,3 +52,4 @@ export const totals = {
 export const copy = () => $$snapshot(cart);
 export type Count = typeof count;
 export { settings };
+$$moduleEnd();

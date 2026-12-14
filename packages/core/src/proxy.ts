@@ -13,7 +13,7 @@ import {
   signal,
   untrack,
 } from './graph';
-import { checkWrite, created, inherit, isShared } from './guard';
+import { checkWrite, created, inherit, inModule, isShared } from './guard';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -50,6 +50,8 @@ const readOnly: ProxyHandler<object> = {
 };
 
 let renderCheck: () => boolean = () => false;
+/** Whether a component renders, which module code that makes state is not part of. */
+const rendering = () => !inModule() && renderCheck();
 let forcedFor: object | null = null;
 
 /** Lets the React layer say whether a component is rendering. */
@@ -94,7 +96,7 @@ export function snapshotMode(): boolean {
   // A derived or an effect reads live state even if it first runs during a
   // render: what it keeps is used outside that render too.
   const observer = currentObserver();
-  return observer ? observer === forcedFor : renderCheck();
+  return observer ? observer === forcedFor : rendering();
 }
 
 /** Makes the running computed, and only it, read snapshots. */
@@ -899,7 +901,7 @@ function instanceView(meta: Meta): object {
 
 function instanceMeta(instance: object): Meta {
   if (Object.prototype.hasOwnProperty.call(instance, META)) return metaOf(instance)!;
-  if (DEV && renderCheck()) {
+  if (DEV && rendering()) {
     const name = instance.constructor.name;
     throw new Error(
       `re-runes: new ${name}() creates state and was called while a component was rendering, ` +
@@ -957,7 +959,7 @@ class FieldSignal<T> extends Signal<T> {
 
   override get(): T {
     const value = super.get();
-    if (DEV && renderCheck() && !currentObserver()) {
+    if (DEV && rendering() && !currentObserver()) {
       readHook?.(this.meta, this);
       checkHeld(this.meta.target);
     }
@@ -1004,7 +1006,7 @@ export function derivedField<T>(instance: object, name: string, fn: () => T) {
   const render = computed(() => withSnapshots(() => frozenView(live.get())));
   const source = {
     get: () => {
-      if (DEV && renderCheck() && !currentObserver()) checkHeld(instance);
+      if (DEV && rendering() && !currentObserver()) checkHeld(instance);
       return snapshotMode() ? render.get() : live.get();
     },
     peek: () => live.peek(),

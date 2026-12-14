@@ -1,4 +1,5 @@
-import { state as $$state, proxy as $$proxy, computed as $$computed, assertNotRendering as $$assertNotRendering } from "@re-runes/react/internal";
+import { state as $$state, proxy as $$proxy, computed as $$computed, assertNotRendering as $$assertNotRendering, moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from "@re-runes/react/internal";
+$$moduleStart();
 export function createCounter(start = 0) {
   $$assertNotRendering("createCounter");
   const count = $$state(start);
@@ -24,3 +25,4 @@ export const createList = (names: string[]) => {
   return list;
 };
 export const shared = createCounter(1);
+$$moduleEnd();

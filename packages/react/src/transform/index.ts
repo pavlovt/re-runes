@@ -320,6 +320,7 @@ class Transform {
     for (const effect of this.effects) this.rewriteEffect(effect);
     this.addAssertions();
     this.rewriteUnits();
+    this.surroundModuleBody();
     this.rewriteImports();
     return this.changed;
   }
@@ -2167,6 +2168,23 @@ class Transform {
       this.helpers.set(name, (local = t.identifier(free)));
     }
     return t.cloneNode(local);
+  }
+
+  /**
+   * The body of a *.rune file is module code. A bundler may still run it for the first
+   * time while a component renders, so it is marked as not part of that render.
+   * Imports run before the start, so what they pull in is not covered.
+   */
+  private surroundModuleBody(): void {
+    if (!RUNE_FILE.test(this.filename)) return;
+    const body = this.program.node.body;
+    const call = (name: string) => t.expressionStatement(t.callExpression(this.helper(name), []));
+    const first = body.findIndex((statement) => !t.isImportDeclaration(statement));
+    const start = call('moduleStart');
+    if (first < 0) body.push(start);
+    else body.splice(first, 0, start);
+    body.push(call('moduleEnd'));
+    this.changed = true;
   }
 
   private rewriteImports(): void {

@@ -12,6 +12,7 @@ export type { DerivedRune, RuneScope, StateRune };
 export { computed, isTracking } from '@re-runes/core';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from '@re-runes/core';
 export { accessors, update, updatePre } from '@re-runes/core';
+export { moduleEnd, moduleStart } from '@re-runes/core';
 
 interface Cell {
   version: number;

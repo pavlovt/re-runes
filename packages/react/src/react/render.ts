@@ -2,7 +2,7 @@
 // hook dispatcher, falling back to a `withRunes` call-depth stack if absent.
 
 import * as ReactNs from 'react';
-import { setHydratingCheck, setRenderCheck, setWriteRenderCheck } from '@re-runes/core';
+import { inModule, setHydratingCheck, setRenderCheck, setWriteRenderCheck } from '@re-runes/core';
 
 interface DispatcherShape {
   useState?: unknown;
@@ -67,7 +67,8 @@ export function isServerRenderDispatcher(): boolean {
 }
 
 export function isRendering(): boolean {
-  if (outsideDepth > 0) return false;
+  // The body of a module that makes state is not part of a render, whenever it first runs.
+  if (outsideDepth > 0 || inModule()) return false;
   return hasDispatcherSlot ? activeRenderDispatcher() : renderDepth > 0;
 }
 

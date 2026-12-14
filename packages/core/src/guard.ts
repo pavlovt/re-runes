@@ -16,6 +16,27 @@ let renderCheck: () => boolean = () => false;
 /** In development: state created outside any component. */
 const outside = new WeakSet<object>();
 
+/** How many module bodies are running; see `moduleStart`. */
+let moduleDepth = 0;
+
+/**
+ * Start and end of the body of a module that makes state. It is module code,
+ * though a bundler may first run it while a component renders, as Next.js does on
+ * the server when React resolves a reference to a client module. The render check
+ * does not hold for it. A body that throws leaves its start unmatched; the module
+ * has failed to load then.
+ */
+export function moduleStart(): void {
+  moduleDepth++;
+}
+
+export function moduleEnd(): void {
+  if (moduleDepth > 0) moduleDepth--;
+}
+
+/** Whether the code that runs is the body of a module that said so. */
+export const inModule = (): boolean => moduleDepth > 0;
+
 /** Lets the React layer say whether a component is rendering. */
 export function setWriteRenderCheck(check: () => boolean): void {
   renderCheck = check;
@@ -74,7 +95,7 @@ export function checkWrite(state: object): void {
       'handler, or keep the data of a request in props or in $state of a component.',
     );
   }
-  if (DEV && outside.has(state) && renderCheck()) {
+  if (DEV && outside.has(state) && !inModule() && renderCheck()) {
     throw new Error(
       're-runes: shared state was changed while a component was rendering, which would update ' +
         'other components in the middle of it. Change it in an event handler or an $effect.',

@@ -1,4 +1,5 @@
-import { update as $$update, updatePre as $$updatePre, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect } from "@re-runes/react/internal";
+import { update as $$update, updatePre as $$updatePre, state as $$state, field as $$field, rawField as $$rawField, derivedField as $$derivedField, effect as $$effect, moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from "@re-runes/react/internal";
+$$moduleStart();
 const created = $$state(0);
 export class Todo {
   #done_ = $$field(this, "done", false);
@@ -98,3 +99,4 @@ export const Counter = class {
     this.#value.set(value);
   }
 };
+$$moduleEnd();

@@ -1,6 +1,6 @@
 // Inputs that once gave wrong output.
 import { parse } from '@babel/parser';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
 const RUNES = `import { $state } from '@re-runes/react';\n`;
@@ -283,4 +283,48 @@ test('BigInt discarded n++ uses $$update instead of + 1', () => {
   expect(out).toContain('$$update(n, 1)');
   expect(out).toContain('$$updatePre(n, -1)');
   expect(out).not.toContain('+ 1');
+});
+
+describe('the body of a rune file runs outside any render', () => {
+  const store = `${RUNES}export const n = $state({ count: 0 });\nexport function inc() { n.count++; }`;
+
+  test('is between a start and an end, after the imports', () => {
+    const lines = rewrite(store, 's.rune.ts').split('\n');
+    const start = lines.findIndex((line) => line.startsWith('$$moduleStart('));
+    const lastImport = lines.map((line) => line.startsWith('import ')).lastIndexOf(true);
+    expect(start).toBeGreaterThan(lastImport);
+    expect(lines.filter((line) => line.trim() !== '').at(-1)).toBe('$$moduleEnd();');
+  });
+
+  test('also when the file has no runes in it', () => {
+    const out = rewrite(
+      `import { ReactiveMap } from '@re-runes/react/reactivity';\nexport const map = new ReactiveMap();`,
+      's.rune.ts',
+    );
+    expect(out).toContain('$$moduleStart();');
+    expect(out).toContain('$$moduleEnd();');
+  });
+
+  test('a file that only passes things on is wrapped as well, and its exports stay', () => {
+    const out = rewrite(`${RUNES}export * from './other.rune';\nexport const a = $state(1);`, 's.rune.ts');
+    expect(out).toContain("export * from './other.rune'");
+    expect(out).toContain('$$moduleStart();');
+  });
+
+  test('not a component file or a hook file', () => {
+    const component = `${RUNES}export function A() { const n = $state(0); return <p>{n}</p>; }`;
+    expect(rewrite(component, 'a.tsx')).not.toContain('moduleStart');
+    const hook = `${RUNES}export function useA() { const n = $state(0); return n; }`;
+    expect(rewrite(hook, 'use-a.ts')).not.toContain('moduleStart');
+  });
+
+  test('takes another name when the file uses that one', () => {
+    const out = rewrite(`${store}\nconst $$moduleStart = 1;`, 's.rune.ts');
+    expect(out).toMatch(/import \{[^}]*moduleStart as (?!\$\$moduleStart\b)\w+/);
+  });
+
+  test('is not done twice to what has been done', () => {
+    const once = transform(store, 's.rune.ts')!.code;
+    expect(transform(once, 's.rune.ts')).toBeNull();
+  });
 });

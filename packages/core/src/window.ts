@@ -3,6 +3,7 @@
 // the server and while hydrating.
 
 import type { Cleanup } from './graph';
+import { moduleEnd, moduleStart } from './guard';
 import { ReactiveValue } from './subscriber';
 type Start = (update: () => void) => Cleanup;
 
@@ -41,6 +42,9 @@ const everyFrame =
 
 const value = <T>(read: () => T, start: Start) => new ReactiveValue<T | undefined>(read, start, undefined);
 
+// These are made when the module is evaluated, which may be while a component renders.
+moduleStart();
+
 export const innerWidth = value(() => window.innerWidth, on('resize'));
 export const innerHeight = value(() => window.innerHeight, on('resize'));
 export const outerWidth = value(() => window.outerWidth, on('resize'));
@@ -69,3 +73,5 @@ export const devicePixelRatio = value(
     return () => list?.removeEventListener('change', changed);
   },
 );
+
+moduleEnd();

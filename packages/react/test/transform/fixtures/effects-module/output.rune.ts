@@ -1,4 +1,5 @@
-import { update as $$update, state as $$state, effectRoot as $$effectRoot, effect as $$effect, assertNotRendering as $$assertNotRendering } from "@re-runes/react/internal";
+import { update as $$update, state as $$state, effectRoot as $$effectRoot, effect as $$effect, assertNotRendering as $$assertNotRendering, moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from "@re-runes/react/internal";
+$$moduleStart();
 const count = $$state(0);
 export const stop = $$effectRoot(() => {
   $$effect(() => {
@@ -23,3 +24,4 @@ export function createTimer(ms: number) {
 export function add() {
   $$update(count, 1);
 }
+$$moduleEnd();
