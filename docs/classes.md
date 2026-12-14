@@ -109,7 +109,7 @@ export class SignUpForm {
 
 - `$derived(expression)` for one expression, `$derived.by(() => …)` for a block.
 - A derived field that reads a field assigned only in the constructor needs `$derived.by`, or TypeScript reports error 2729 ("used before its initialization").
-- A derived field cannot read state of the module, such as another store imported from a rune file. That is a compile error. Pass the other store to the constructor instead, as in [Stores that use other stores](#stores-that-use-other-stores).
+- A derived field cannot read state of the module, such as another store imported from a rune file, a value of `@re-runes/react/reactivity/window` such as `innerWidth`, or something imported through a barrel that leads to shared state. That is a compile error. Pass the other store to the constructor instead, as in [Stores that use other stores](#stores-that-use-other-stores).
 
 ### Private fields and getters
 

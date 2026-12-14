@@ -25,6 +25,7 @@ In development, re-runes warns once for each state and key when a component read
 - In development, a write to shared state during render throws. A component's own state can still be written then.
 - A render prop that a class component calls on its own can get live state instead of a snapshot (**silent**).
 - A value from render, such as `inner`, put into new state, such as `$state({ outer: { inner } })`, is a copy: later changes to `inner` do not reach it. Make both where the state is live, in a `*.rune` file, or put `inner` there.
+- `Object.freeze`, `Object.seal`, `Object.preventExtensions` and `Object.setPrototypeOf` on state throw a `TypeError`: state keeps its shape so that render can freeze its own snapshots. Freeze a `$state.snapshot` instead.
 
 ## Rendering
 
@@ -45,7 +46,7 @@ In development, re-runes warns once for each state and key when a component read
 
 - A subclass that declares a plain field under the name of a parent's rune field hides it.
 - A factory or class that arrives as a prop, through context or from a package is not checked for being called during render, if the component has no other runes. The state is then new on every render (**silent**).
-- State that holds other state is kept in memory by it until removed from the holder.
+- State that holds other state keeps it in memory until it is removed from the holder. The other way round it does not: shared state does not keep alive a local state that wrapped it, so `$state({ shared })` in a component can be collected once the component is gone.
 
 ## Server
 

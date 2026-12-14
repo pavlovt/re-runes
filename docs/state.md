@@ -55,6 +55,8 @@ export function Basket() {
 
 `$state` makes its own copy of the object you give it. Changing the original afterwards changes nothing on screen.
 
+An object that is held in two places of what you give it stays one object in the state: after `$state({ a: shared, b: shared })`, `state.a === state.b`, and a change through one shows through the other. A cycle, an object that holds itself, works the same way.
+
 Only plain objects and arrays are deep. These are kept as they are, and changing them inside notifies nobody:
 
 - instances of classes without runes (see [Classes](#classes));
@@ -117,6 +119,8 @@ export function Draft() {
 ```
 
 For an instance of a class with runes, the snapshot is what its `toJSON` returns. Without a `toJSON`, it is a plain object of its public rune fields and own properties.
+
+The copy is deep and shares nothing with the state: a `Date`, a `RegExp`, a `Map`, a `Set` or a typed array inside it is copied too, so changing the snapshot never changes the state. Cycles are kept, and a `toJSON` that returns the value itself or a cycle does not loop.
 
 ## Passing state into functions
 

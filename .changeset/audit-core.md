@@ -1,0 +1,16 @@
+---
+'@re-runes/core': patch
+---
+
+Fixes from an audit of the runtime (0.7.1 to 0.7.9):
+
+- Effects: a child effect that writes what its parent read now counts towards the loop limit, so such a loop throws instead of hanging. A cleanup that throws no longer stops the cleanup of the effect around it or of the root. A disposed effect that was already queued does not run. A `WatchedSignal` whose `start` or `stop` throws no longer breaks subscribing or unsubscribing. Disposing a group, and starting a deferred one, run in one batch.
+- Browser values: `screenLeft` and `screenTop` update only when they change, not on every frame. A second root or streamed boundary that hydrates against a value that something already listens to now gets the real value instead of staying on the fallback. On the server, no browser listener is started. A change to one `searchParam` wakes only the parameters whose own value changed, and `default: null` is kept as `null`.
+- `persisted`: an `undefined` initial value works (it removes the key), a change that was waiting when the key moved is written once, under the key it was made for, and `entryState` no longer writes to the previous history entry after a navigation.
+- `ReactiveSet`: the ES2025 set methods (`union`, `intersection` and so on) return snapshots during render, like the rest. The key signals of a reactive `Map` or `Set` are dropped when nothing listens.
+- `devtools`: a jump in time skips getters, a reset does not corrupt the initial state, a stopped connection sends nothing, and a state with a `BigInt` or a cycle no longer crashes the change check.
+- `$inspect.trace` closes its console group when a source throws, and `inspect` no longer needs `process` to be defined.
+- State: one object held in two places of a `$state` is one proxy (`state.a === state.b`), and a cycle works the same way. `Object.defineProperty` that turns an accessor into a value or changes an attribute is noticed, `length = null`, `false` or `''` on an array drops its items, and `Object.freeze(state)`, `Object.seal`, `preventExtensions` and `setPrototypeOf` throw a `TypeError` instead of breaking later reads. `$state.snapshot` copies `Date`, `RegExp`, `Map`, `Set` and typed arrays, registers an object before calling its `toJSON`, and is tracked for class instances. Plain cyclic data with no state inside is returned unchanged by the render view.
+- Memory: a state that wraps shared state no longer stays alive through it after the component is gone, and the signals of deleted keys are dropped.
+- Module bodies of `*.rune` files run outside any render, also when a bundler evaluates them in the middle of a server render (a Next.js case).
+- In development, a warning names the cause when two copies of core are loaded.

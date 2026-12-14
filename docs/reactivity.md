@@ -183,6 +183,7 @@ In a component, wrap it as with the other classes: `$state(persisted('draft', ''
 
 - **Bad data does not break the page.** Text that cannot be read, a version without `migrate`, a full or blocked storage: you get a warning that names the key, and the value starts from `initial`. What is already stored is left alone until the value changes.
 - Keep `initial` and what you store plain: objects, arrays and primitives. Do not put secrets in it; anything in the page's script can read web storage.
+- A value of `undefined`, or one that `serialize` turns into nothing, removes the key from storage instead of storing text.
 
 ## State in the URL: `searchParam`
 
@@ -214,12 +215,14 @@ On `/list?page=3`, `page.current` is `3`. Assigning changes the address bar with
 
 | Option | Default | |
 | --- | --- | --- |
-| `default` | `''` | The value while the parameter is missing. Setting the default removes the parameter, so `?page=1` never appears. |
+| `default` | `''` | The value while the parameter is missing. Setting the default removes the parameter, so `?page=1` never appears. `default: null` is kept as `null`, not turned into `undefined` or `''`. |
 | `parse` | none | Turns the text into the value, such as `Number`. If it throws, the value is `default`: a hand-edited URL does not break the page. |
 | `serialize` | `String` | Turns the value into text. |
 | `history` | `'replace'` | `'push'` adds a history entry for each change, so that Back goes to the previous value. |
 
 This version is for pages that the browser renders, such as a Vite app. On the server, and while hydrating, it is `default`, since the server has no address bar to read.
+
+A change to the URL wakes only the parameters whose own value changed: setting `sort` does not re-render what reads `page`.
 
 ### In Next.js
 
