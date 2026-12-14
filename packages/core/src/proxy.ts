@@ -13,13 +13,17 @@ import {
   signal,
   untrack,
 } from './graph';
-import { checkWrite, created, inherit, inModule, isShared } from './guard';
+import { checkWrite, created, inherit, isShared } from './guard';
+import { META, emptyLike, frozenFrom, isPlain, metaOf, stateOf, unview, type Meta } from './meta';
+export { isPlain, stateOf, unview } from './meta';
+import { snapshot } from './snapshot';
+export { COPY, snapshot } from './snapshot';
+import { readHook, rendering, snapshotMode, withSnapshots, type ReadKey } from './render-mode';
+export { setRenderCheck, setReadHook, snapshotMode, withSnapshots, type ReadKey } from './render-mode';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
-
-const META = Symbol('re-runes.meta');
 
 /** In development: what a source of a proxy or an instance stands for, for $inspect.trace. */
 const sourceNames = new WeakMap<object, () => [name: string, value: unknown]>();
@@ -49,27 +53,6 @@ const readOnly: ProxyHandler<object> = {
   deleteProperty: refuse,
 };
 
-let renderCheck: () => boolean = () => false;
-/** Whether a component renders, which module code that makes state is not part of. */
-const rendering = () => !inModule() && renderCheck();
-let forcedFor: object | null = null;
-
-/** Lets the React layer say whether a component is rendering. */
-export function setRenderCheck(check: () => boolean): void {
-  renderCheck = check;
-}
-
-/** What a read of state names: a key of an object, or the signal of a class field. */
-export type ReadKey = PropertyKey | Signal<unknown>;
-
-// In development, told of each read of live state while a component renders, so
-// that it can warn about one that the component does not follow.
-let readHook: ((owner: object, key: ReadKey) => void) | null = null;
-
-export function setReadHook(hook: typeof readHook): void {
-  readHook = hook;
-}
-
 /**
  * Whether a read of `key` of `owner` (as given to the read hook) is followed by
  * something in one of `seen`: the key's own signal, or the deep version of the
@@ -89,84 +72,6 @@ export function isFollowed(owner: object, key: ReadKey, seen: readonly Map<unkno
 export function readName(owner: object, key: ReadKey): string {
   if (typeof key === 'object') return describeSource(key)?.[0] ?? 'a field';
   return String(key);
-}
-
-/** Whether reads should return frozen snapshots instead of live state. */
-export function snapshotMode(): boolean {
-  // A derived or an effect reads live state even if it first runs during a
-  // render: what it keeps is used outside that render too.
-  const observer = currentObserver();
-  return observer ? observer === forcedFor : rendering();
-}
-
-/** Makes the running computed, and only it, read snapshots. */
-export function withSnapshots<T>(fn: () => T): T {
-  const previous = forcedFor;
-  forcedFor = currentObserver();
-  try {
-    return fn();
-  } finally {
-    forcedFor = previous;
-  }
-}
-
-interface Meta {
-  /** Our own copy of the object, with children proxied in place on first read.
-   *  For a class instance, the instance itself. */
-  target: object;
-  /** What state holds: the proxy, or the instance. */
-  self: object;
-  ref: WeakRef<Meta>;
-  props: Map<PropertyKey, Signal<number>>;
-  keys: Signal<number>;
-  /** Changes when this object or anything below it changes. */
-  version: Signal<number>;
-  /** Proxies holding this one, with the number of properties that do. */
-  parents: Map<WeakRef<Meta>, number>;
-  frozen: { version: number; value: object } | null;
-  /** Shared within one `proxy()` tree: each plain source object to its meta, and the tree's root. */
-  seen?: WeakMap<object, WeakRef<Meta>>;
-  root?: WeakRef<Meta>;
-  /** Set for an instance of a class with rune fields: its public ones. */
-  fields?: Map<string, { get(): unknown; peek(): unknown }>;
-  /** Called after each change of this object or anything below it. */
-  onChange?: () => void;
-}
-
-function metaOf(value: unknown): Meta | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  return (value as { [META]?: Meta })[META];
-}
-
-/** The state each frozen snapshot was taken of. */
-const frozenFrom = new WeakMap<object, Meta>();
-
-/** The instance itself, for a view of it: state never holds views. */
-export function unview(value: unknown): unknown {
-  const meta = metaOf(value);
-  return meta?.fields ? meta.target : value;
-}
-
-/**
- * The state itself, for a view or a snapshot of it from render, so that it can
- * be found by identity. Anything else is returned as is.
- */
-export function stateOf(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null) return value;
-  return frozenFrom.get(value)?.self ?? unview(value);
-}
-
-export function isPlain(value: unknown): value is object {
-  if (typeof value !== 'object' || value === null) return false;
-  if (Array.isArray(value)) return true;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function emptyLike(source: object): object {
-  return Array.isArray(source)
-    ? new Array(source.length)
-    : Object.create(Object.getPrototypeOf(source));
 }
 
 // Copying keeps the caller's object (a prop, say, or a frozen snapshot) unchanged.
@@ -622,105 +527,6 @@ export function raw<T>(value: T): Signal<T> {
   const source = signal(value);
   created(source);
   return source;
-}
-
-/** How `snapshot` copies a reactive built-in. `keep` is given the copy at once. */
-export const COPY = Symbol('re-runes.copy');
-type Copy = (visit: (value: unknown) => unknown, keep: (copy: object) => void) => unknown;
-
-const typedArraySlice = (
-  Object.getPrototypeOf(Uint8Array.prototype) as { slice(this: ArrayBufferView): ArrayBufferView }
-).slice;
-
-/** A deep, mutable, plain copy. */
-export function snapshot<T>(value: T): T {
-  const seen = new Map<object, unknown>();
-  const visit = (current: unknown): unknown => {
-    if (typeof current !== 'object' || current === null) return current;
-    if (seen.has(current)) return seen.get(current);
-    const meta = metaOf(current);
-    if (meta?.fields) return visitInstance(meta);
-    const obj: unknown = current;
-    if (isPlain(obj)) {
-      const out = emptyLike(obj);
-      seen.set(obj, out);
-      for (const key of Reflect.ownKeys(obj)) {
-        if (!Object.prototype.propertyIsEnumerable.call(obj, key)) continue;
-        Reflect.defineProperty(out, key, {
-          value: visit(Reflect.get(obj, key)),
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        });
-      }
-      return out;
-    }
-    if (current instanceof Date) {
-      const out = new Date(current.getTime());
-      seen.set(current, out);
-      return out;
-    }
-    if (current instanceof RegExp) {
-      const out = new RegExp(current.source, current.flags);
-      out.lastIndex = current.lastIndex;
-      seen.set(current, out);
-      return out;
-    }
-    if (current instanceof Map) {
-      const out = new Map();
-      seen.set(current, out);
-      current.forEach((v, k) => out.set(visit(k), visit(v)));
-      return out;
-    }
-    if (current instanceof Set) {
-      const out = new Set();
-      seen.set(current, out);
-      current.forEach((v) => out.add(visit(v)));
-      return out;
-    }
-    if (current instanceof DataView) {
-      const out = new DataView(
-        current.buffer.slice(current.byteOffset, current.byteOffset + current.byteLength),
-      );
-      seen.set(current, out);
-      return out;
-    }
-    if (ArrayBuffer.isView(current)) {
-      const out = typedArraySlice.call(current);
-      seen.set(current, out);
-      return out;
-    }
-    return current;
-  };
-  // What `toJSON` gives, or else the public rune fields and the own properties.
-  const visitInstance = (meta: Meta): unknown => {
-    const instance = meta.target as Record<string, unknown>;
-    if (seen.has(instance)) return seen.get(instance);
-    meta.version.get();
-    const copy = (instance as { [COPY]?: Copy })[COPY];
-    if (copy) return copy.call(instance, visit, (out) => seen.set(instance, out));
-    const out: Record<string, unknown> = {};
-    seen.set(instance, out);
-    if (typeof instance.toJSON === 'function') {
-      const raw = instance.toJSON();
-      if (raw !== instance && unview(raw) !== instance) {
-        const resolved = visit(raw);
-        if (isPlain(resolved) && !Array.isArray(resolved)) {
-          if (Object.getPrototypeOf(resolved) === null) Object.setPrototypeOf(out, null);
-          for (const key of Reflect.ownKeys(resolved)) {
-            Reflect.defineProperty(out, key, Reflect.getOwnPropertyDescriptor(resolved, key)!);
-          }
-          return out;
-        }
-        seen.set(instance, resolved);
-        return resolved;
-      }
-    }
-    for (const [name, source] of meta.fields!) out[name] = visit(source.get());
-    for (const name of Object.keys(instance)) out[name] = visit(instance[name]);
-    return out;
-  };
-  return visit(value) as T;
 }
 
 function freeze(meta: Meta, building: Map<Meta, object>): object {

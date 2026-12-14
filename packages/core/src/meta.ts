@@ -1,0 +1,64 @@
+// The bookkeeping that each proxy and each instance with rune fields carries.
+
+import type { Signal } from './graph';
+
+export const META = Symbol('re-runes.meta');
+
+export interface Meta {
+  /** Our own copy of the object, with children proxied in place on first read.
+   *  For a class instance, the instance itself. */
+  target: object;
+  /** What state holds: the proxy, or the instance. */
+  self: object;
+  ref: WeakRef<Meta>;
+  props: Map<PropertyKey, Signal<number>>;
+  keys: Signal<number>;
+  /** Changes when this object or anything below it changes. */
+  version: Signal<number>;
+  /** Proxies holding this one, with the number of properties that do. */
+  parents: Map<WeakRef<Meta>, number>;
+  frozen: { version: number; value: object } | null;
+  /** Shared within one `proxy()` tree: each plain source object to its meta, and the tree's root. */
+  seen?: WeakMap<object, WeakRef<Meta>>;
+  root?: WeakRef<Meta>;
+  /** Set for an instance of a class with rune fields: its public ones. */
+  fields?: Map<string, { get(): unknown; peek(): unknown }>;
+  /** Called after each change of this object or anything below it. */
+  onChange?: () => void;
+}
+
+export function metaOf(value: unknown): Meta | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  return (value as { [META]?: Meta })[META];
+}
+
+/** The state each frozen snapshot was taken of. */
+export const frozenFrom = new WeakMap<object, Meta>();
+
+/** The instance itself, for a view of it: state never holds views. */
+export function unview(value: unknown): unknown {
+  const meta = metaOf(value);
+  return meta?.fields ? meta.target : value;
+}
+
+/**
+ * The state itself, for a view or a snapshot of it from render, so that it can
+ * be found by identity. Anything else is returned as is.
+ */
+export function stateOf(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  return frozenFrom.get(value)?.self ?? unview(value);
+}
+
+export function isPlain(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+export function emptyLike(source: object): object {
+  return Array.isArray(source)
+    ? new Array(source.length)
+    : Object.create(Object.getPrototypeOf(source));
+}

@@ -1,6 +1,6 @@
 {
   "name": "@re-runes/core",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "description": "The framework-independent runtime of re-runes: a signal graph, proxies for $state, effects and reactive built-ins",
   "keywords": [
     "runes",
