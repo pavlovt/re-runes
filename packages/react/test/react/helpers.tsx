@@ -38,3 +38,16 @@ export class ErrorBoundary extends Component<
     return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
+
+/** Like useSlowRender, but only when asked to; the readers of the hostile matrix share one component per kind. */
+export function useMaybeSlow(
+  name: string,
+  value: unknown,
+  slow?: { log: string[]; during?: () => void },
+): void {
+  if (!slow) return;
+  slow.log.push(`${name}:${String(value)}`);
+  slow.during?.();
+  const until = performance.now() + 20;
+  while (performance.now() < until);
+}

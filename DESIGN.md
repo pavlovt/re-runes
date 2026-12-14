@@ -531,6 +531,28 @@ The repository is an npm workspace. Every package is public and shares one versi
 
 **Both `effect`s.** The graph's `effect` runs a function when what it reads changes. The one that belongs to an owner (`effect` in core's index) is disposed with it. Core's index exports the second as `effect` and the first as `graphEffect`.
 
+## Invariants
+
+What the audit of 0.7.0 found (AUDIT.md) clustered in a few places where a passing suite and a clean type check say little: concurrent React, the server, hydration, cleanup, memory and the compiler's syntax cases. These are the rules that would have prevented most of it. Check the ones that apply before a change in that area, and add the test the rule names.
+
+1. **Render mode belongs to one render, not to the module.** A component that suspends, throws, is thrown away or is time-sliced leaves `rendering`, `session` and `hydrating` as it found them. Nothing may rely on a microtask or on `useInsertionEffect` to end a render: the server never runs the second, and a time slice runs the first between two components. Tests: `runes/hostile.test.tsx`, `suspense.test.tsx`, `render-mode.test.tsx`, `hydration.test.tsx`.
+2. **A render commits nothing.** What a render stages (`kept`, `pending`, `calls`, subscriptions) is applied at commit and dropped if the render is thrown away. A transition that React abandons must leave no subscription and no restarted effect. Test: `concurrency.test.tsx`.
+3. **Subscribe at commit, unsubscribe at unmount, and be right under StrictMode and with two roots.** After an unmount nothing renders on a write. Test: the StrictMode and two-roots rows of the hostile matrix.
+4. **No browser global before an `onServer()` check, and no subscription on the server.** `window`, `localStorage` and `document` are reached only behind the guard, in `start` callbacks and in `reload()` as well. Tests: `ssr-guard.test.tsx`, `server.test.ts`, core `persisted.test.ts`.
+5. **Hydration is per root, not per process.** A second root, or a streamed `<Suspense>` boundary, that hydrates against a value that already has subscribers must still leave its server fallback; the first subscriber is not the only moment that matters. Tests: the hydration rows of the hostile matrix, core `subscriber.test.ts`.
+6. **Cleanup finishes, then reports.** A dispose path runs every step, collects the errors and throws the first at the end. Anything that opens something (`console.group`, a depth counter, a render flag, a batch) closes it in `finally`.
+7. **A write inside an effect counts for every effect around it.** `wrote` goes up to the outer effect, or `CYCLE_LIMIT` can be bypassed by a child.
+8. **Nothing retains what it does not need.** A proxy's links to its parents must not keep an abandoned graph alive, and per-key signals are dropped when the key goes or the last watcher leaves. Tests: the `--expose-gc` tests in core `proxy.test.ts`; a new link or cache gets one.
+9. **Module state has a story for two copies.** Every new module-level singleton is covered by the copies warning ("Two copies of a package") or says why it does not need to be.
+10. **Every syntax a user can write around a rune has a fixture.** Type wrappers (`!`, `as`, `satisfies`, `<T>`), `import type`, `export type`, parameter properties, accessor pairs, `BigInt` updates. Each compiles under React Compiler with `panicThreshold: 'all_errors'`, and a bug found in `packages/react/src/transform` is checked in `packages/transform` too.
+11. **A fix starts with a test that fails.** A finding with a test that passes before the change is dropped, and the commit says so. A batch of fixes is checked as hard as the code it fixes: M30 needed a regression fix (`b55a2d5`).
+
+### The hostile matrix
+
+`packages/react/test/react/runes/hostile.test.tsx` crosses every way a component can follow state (`KINDS`: module state, a module `$derived`, a component `$derived`, an `$effect`) with every situation that has broken one: StrictMode, a write inside `startTransition` with a reader that mounts in it, a boundary that suspended on mount, an error boundary showing its fallback, two roots, a write between time slices, and a second root hydrating. Each ends with the same three checks: all readers agree with the state, nothing renders after unmount, and state can be written again. It runs with and without React Compiler. A new kind of reader goes in `KINDS` and `shows`, and a new situation is one more `test` in the `describe.each`; both are cheap, and every other row then covers the new one.
+
+A write made while a boundary is suspended on an update is not in the matrix: in jsdom, under `act`, plain `useSyncExternalStore` readers never reveal the boundary after it resolves either, with or without runes (checked with a probe when the matrix was written). So the suspended row suspends on mount and writes after the boundary resolves. Revisit it with a browser test if that ever matters.
+
 ## Prior art
 
 What to take from other libraries, and when. We take ideas and tests, not dependencies: the signal graph and the proxy are built to work together.
