@@ -20,8 +20,22 @@ import {
   type QueryObserverOptions,
   type QueryObserverResult,
 } from '@tanstack/react-query';
-import { untrack, SERVER, effect, effectRoot, hasOwner, raw, snapshot } from '@re-runes/core';
+import {
+  computed,
+  graphEffect,
+  untrack,
+  SERVER,
+  effect,
+  effectRoot,
+  hasOwner,
+  raw,
+  snapshot,
+} from '@re-runes/core';
+import { isRendering } from './react/render';
 import { serverRenderCheck } from './react/request';
+
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
 
 serverRenderCheck();
 
@@ -54,10 +68,39 @@ function clientOf(options: WithClient): QueryClient {
  * lives. On the server nothing is started, so nothing is fetched or kept: the
  * result is what the client held when the query was created.
  */
-function follow(start: () => void): void {
+function follow(start: () => void, what: string): void {
   if (SERVER) return;
   if (hasOwner()) start();
-  else effectRoot(start);
+  else {
+    // At module level, a query lives as long as the module. In a render it would
+    // be made again on every render, and none of them would ever stop.
+    if (DEV && isRendering()) {
+      console.warn(
+        `re-runes: ${what}() was called while a component was rendering, outside useFactory, so ` +
+          'it is never stopped and a new one is made on every render. Use useFactory(() => ' +
+          `${what}(…)) in the component.`,
+      );
+    }
+    effectRoot(start);
+  }
+}
+
+/**
+ * Passes what `read` gives to `apply` now, and again whenever what it read changes.
+ * It runs as soon as the state is written, not at the next commit as the effects of
+ * a component do, so that `mutate` in the handler that changed the state has the new
+ * options. `first` is what the options already were, which is not applied again.
+ */
+function keepCurrent<T>(next: () => T, first: T, apply: (value: T) => void): void {
+  effect(() => {
+    let applied = first;
+    return graphEffect(() => {
+      const value = next();
+      if (Object.is(value, applied)) return;
+      applied = value;
+      untrack(() => apply(value));
+    });
+  });
 }
 
 /**
@@ -118,23 +161,23 @@ export function createQuery<
   TQueryKey extends QueryKey = QueryKey,
 >(options: () => CreateQueryOptions<TQueryFnData, TError, TData, TQueryKey>): QueryState<TData, TError> {
   // The key is kept by TanStack Query, so it gets a plain copy of any state in it.
-  const read = () => {
-    const { client: _, ...rest } = options();
-    return { ...rest, queryKey: snapshot(rest.queryKey) };
-  };
-  const observer = new QueryObserver(clientOf(untrack(options)), untrack(read));
+  // Computed, so that starting the query does not read the options again unless
+  // state they read has changed since.
+  const read = computed(() => {
+    const { client, ...rest } = options();
+    return { client, options: { ...rest, queryKey: snapshot(rest.queryKey) } };
+  });
+  const first = untrack(() => read.get());
+  const observer = new QueryObserver(clientOf(first), first.options);
   const { fields, set } = held(observer.getCurrentResult(), { observer });
 
   follow(() => {
     effect(() => untrack(() => observer.subscribe(set)));
-    effect(() => {
-      const next = read();
-      untrack(() => {
-        observer.setOptions(next);
-        set(observer.getCurrentResult());
-      });
+    keepCurrent(() => read.get(), first, ({ options }) => {
+      observer.setOptions(options);
+      set(observer.getCurrentResult());
     });
-  });
+  }, 'createQuery');
 
   return fields as unknown as QueryState<TData, TError>;
 }
@@ -191,9 +234,17 @@ export function createMutation<
 >(
   options: () => CreateMutationOptions<TData, TError, TVariables, TOnMutateResult>,
 ): MutationState<TData, TError, TVariables, TOnMutateResult> {
-  const client = clientOf(untrack(options));
-  const read = (): MutationObserverOptions<TData, TError, TVariables, TOnMutateResult> => {
-    const { client: _, invalidates, onSuccess, ...rest } = options();
+  const read = computed(() => {
+    const { client, invalidates, onSuccess, ...rest } = options();
+    return { client, invalidates, onSuccess, rest };
+  });
+  const first = untrack(() => read.get());
+  const client = clientOf(first);
+  const withInvalidates = ({
+    invalidates,
+    onSuccess,
+    rest,
+  }: ReturnType<typeof read.get>): MutationObserverOptions<TData, TError, TVariables, TOnMutateResult> => {
     if (!invalidates) return { ...rest, onSuccess };
     return {
       ...rest,
@@ -201,11 +252,12 @@ export function createMutation<
       onSuccess: async (data: TData, variables: TVariables, ...more: unknown[]) => {
         await (onSuccess as ((...args: unknown[]) => unknown) | undefined)?.(data, variables, ...more);
         const keys = typeof invalidates === 'function' ? invalidates(data, variables) : invalidates;
-        await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+        // The keys are kept by TanStack Query, so they are plain copies of any state in them.
+        await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey: snapshot(queryKey) })));
       },
     };
   };
-  const observer = new MutationObserver(client, untrack(read));
+  const observer = new MutationObserver(client, withInvalidates(first));
   const mutateAsync: MutateAsync<TData, TError, TVariables, TOnMutateResult> = (variables, options) =>
     observer.mutate(snapshot(variables), options);
   const { fields, set } = held(observer.getCurrentResult(), {
@@ -218,11 +270,12 @@ export function createMutation<
 
   follow(() => {
     effect(() => untrack(() => observer.subscribe(set)));
-    effect(() => {
-      const next = read();
-      untrack(() => observer.setOptions(next));
-    });
-  });
+    keepCurrent(
+      () => read.get(),
+      first,
+      (next) => observer.setOptions(withInvalidates(next)),
+    );
+  }, 'createMutation');
 
   return fields as unknown as MutationState<TData, TError, TVariables, TOnMutateResult>;
 }

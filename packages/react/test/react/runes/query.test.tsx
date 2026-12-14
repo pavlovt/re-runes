@@ -4,8 +4,21 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { isProxy } from '@re-runes/core';
-import { Add, Picker, Todos } from '../sources/query';
-import { client, draft, filter, received, reset, server, todos } from '../sources/query-store.rune';
+import { effectRoot } from '@re-runes/core';
+import { Add, Counted, Paged, Picker, seen, Todos } from '../sources/query';
+import {
+  calls,
+  client,
+  createAddKeyed,
+  createCounted,
+  draft,
+  filter,
+  keys,
+  received,
+  reset,
+  server,
+  todos,
+} from '../sources/query-store.rune';
 
 beforeEach(reset);
 
@@ -91,4 +104,50 @@ test('HTML rendered with cached data is hydrated without a mismatch', async () =
   container.remove();
   vi.restoreAllMocks();
   client.removeQueries({ queryKey: ['todo'] });
+});
+
+test('the options follow state at once, in the handler that changed it', () => {
+  render(<Paged />);
+  fireEvent.click(screen.getByRole('button', { name: /go/ }));
+  expect(seen.key).toEqual(['paged', 2]);
+  expect(seen.mutationKey).toEqual(['m', 2]);
+});
+
+test('the options are read once when a query starts, and once for each change', async () => {
+  const stop = effectRoot(() => void createCounted(() => filter.prefix.length));
+  expect(calls.options).toBe(1);
+  act(() => void (filter.prefix = 'abc'));
+  expect(calls.options).toBe(2);
+  stop();
+});
+
+test('the options of a query in a component are read once when it mounts', async () => {
+  const { unmount } = render(<Counted />);
+  expect(calls.options).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: /counted/ }));
+  expect(calls.options).toBe(2);
+  unmount();
+});
+
+test('state that changed between creating a query and starting it is used', () => {
+  let query!: ReturnType<typeof createCounted>;
+  const stop = effectRoot(() => {
+    query = createCounted(() => filter.prefix.length);
+    filter.prefix = 'abcd';
+  });
+  expect(query.observer.options.queryKey).toEqual(['counted', 4]);
+  stop();
+});
+
+test('invalidates gets plain copies of the keys, as the key of a query does', async () => {
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  let mutation!: ReturnType<typeof createAddKeyed>;
+  const stop = effectRoot(() => void (mutation = createAddKeyed()));
+  await mutation.mutateAsync({ title: 'x' });
+  const keysGiven = invalidate.mock.calls.map(([filters]) => filters!.queryKey);
+  expect(keysGiven).toEqual([['todos']]);
+  expect(isProxy(keysGiven[0])).toBe(false);
+  expect(keys.list).toEqual(['todos']);
+  invalidate.mockRestore();
+  stop();
 });

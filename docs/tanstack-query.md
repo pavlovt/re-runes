@@ -275,7 +275,7 @@ export function TodoPicker() {
 }
 ```
 
-The same goes for a factory in a rune file that creates a query along with its own state: call it with `useFactory`, or at module level to share it. The [ESLint plugin](eslint.md) reports `createQuery` called straight in a component body, which would make a new query on every render.
+The same goes for a factory in a rune file that creates a query along with its own state: call it with `useFactory`, or at module level to share it. The [ESLint plugin](eslint.md) reports `createQuery` called straight in a component body, which would make a new query on every render. In development a query or mutation made while a component renders, outside `useFactory`, also logs a warning, because none of them would ever stop.
 
 ### Mutations
 

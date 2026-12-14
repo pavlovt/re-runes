@@ -7,6 +7,10 @@ import reRunes from '../src/eslint';
 const HEAD = `import { $derived, $state, useFactory } from '@re-runes/react';
 import { ReactiveSet } from '@re-runes/react/reactivity';
 import { createQuery } from '@re-runes/react/query';
+import { persisted, searchParam, entryState } from '@re-runes/react/reactivity';
+import * as reactivity from '@re-runes/react/reactivity';
+import * as store from './cart.rune';
+import { createContextStore } from '@re-runes/react';
 import { cart, createCounter, getTotal, Todo, useCart, total } from './cart.rune';
 import { format } from './format';
 `;
@@ -41,6 +45,10 @@ describe('no-snapshot-mutation', () => {
     ['a destructured part', component('const { items } = cart;\nreturn <b onClick={() => items.splice(0)} />;')],
     ['what find gave', component('const todos = $state([{ n: 1 }]);\nconst first = todos.find(Boolean)!;\nreturn <b onClick={() => first.n++} />;')],
     ['an item of a nested map', component('return <ul>{cart.groups.map((group) => group.items.map((item) => <li onClick={() => (item.n = 1)} />))}</ul>;')],
+    ['an alias of a snapshot', list('{ const copy = todo; copy.done = true; }')],
+    ['an alias of a part of a snapshot', list("{ const tags = todo.tags; tags.push('a'); }")],
+    ['an alias of an alias', component('const items = cart.items;\nconst again = items;\nreturn <b onClick={() => again.push(1)} />;')],
+    ['an alias in the body', component('const items = cart.items;\nconst alias = items;\nalias.sort();\nreturn <b />;')],
   ])('reports %s', (_, code) => {
     expect(complaints(code)).toEqual(['no-snapshot-mutation']);
   });
@@ -54,6 +62,8 @@ describe('no-snapshot-mutation', () => {
     ['a copy', component('return <b onClick={() => 1} />;\nconst sorted = [...cart.items];\nsorted.sort();')],
     ['a method of an item', list('(todo as any).toggle()')],
     ['code outside a component', 'export const clear = () => { const items = cart.items; items.splice(0); };'],
+    ['a copy of a snapshot', list('{ const copy = { ...todo }; copy.done = true; }')],
+    ['an alias of state itself, in a handler', component('return <b onClick={() => { const items = cart.items; const alias = items; alias.push(1); }} />;')],
   ])('allows %s', (_, code) => {
     expect(complaints(code)).toEqual([]);
   });
@@ -68,6 +78,14 @@ describe('no-factory-in-render', () => {
     ['in a useMemo', component('const todo = useMemo(() => new Todo(), []);')],
     ['in the initializer of a useState', component('const [c] = useState(() => createCounter());')],
     ['in a $derived', component('const todo = $derived(new Todo());')],
+    ['persisted', component("const saved = persisted('a', 1);")],
+    ['searchParam', component("const page = searchParam('page');")],
+    ['entryState', component("const note = entryState('n', '');")],
+    ['createContextStore', component('const [Provider, useStore] = createContextStore(() => 1);')],
+    ['a call through a namespace', component("const saved = reactivity.persisted('a', 1);")],
+    ['a class through a namespace', component('const ids = new reactivity.ReactiveSet();')],
+    ['a factory of a rune file through a namespace', component('const counter = store.createCounter();')],
+    ['a class of a rune file through a namespace', component('const todo = new store.Todo();')],
   ])('reports %s', (_, code) => {
     expect(complaints(code)).toEqual(['no-factory-in-render']);
   });
@@ -79,8 +97,21 @@ describe('no-factory-in-render', () => {
     ['a handler', component('return <b onClick={() => cart.items.push(new Todo())} />;')],
     ['module level', 'export const todo = new Todo();'],
     ['other classes', component('const date = new Date();')],
+    ['persisted at module level', "export const saved = persisted('a', 1);"],
+    ['persisted in useFactory', component("const saved = useFactory(() => persisted('a', 1));")],
+    ['a context store at module level', 'export const [Provider, useStore] = createContextStore(() => 1);'],
+    ['a namespace of something else', component('const date = Intl.DateTimeFormat();\nconst x = new Intl.Collator();')],
+    ['a route handler', 'export async function GET() {\n  const todo = new Todo();\n  return Response.json(createCounter());\n}'],
+    ['every method of a route handler', "export async function POST() { return Response.json(persisted('a', 1)); }\nexport const DELETE = async () => createCounter();\nexport function PATCH() { return new Todo(); }"],
   ])('allows %s', (_, code) => {
     expect(complaints(code)).toEqual([]);
+  });
+});
+
+describe('what is still reported next to route handlers', () => {
+  test('a component named like a word that starts with a method name', () => {
+    expect(complaints('export function GETTER() { const todo = new Todo(); return todo; }')).toEqual(['no-factory-in-render']);
+    expect(complaints('export function Post() { const todo = new Todo(); return todo; }')).toEqual(['no-factory-in-render']);
   });
 });
 

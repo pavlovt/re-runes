@@ -14,6 +14,14 @@ const COMPONENT_OR_HOOK = /^([A-Z]|use[A-Z0-9])/;
 const FACTORY_NAME = /^(create|make)[A-Z0-9]/;
 /** Entries of this package whose classes and factories create state. */
 const STATE_ENTRIES = ['@re-runes/react/reactivity', '@re-runes/react/query'];
+/** Factories that do not start with `create` or `make`. */
+const STATE_FACTORIES = new Set(['persisted', 'searchParam', 'entryState']);
+/** What the other entries have that creates state. */
+const OTHER_FACTORIES: Record<string, ReadonlySet<string>> = {
+  '@re-runes/react': new Set(['createContextStore']),
+};
+/** The functions that a Next.js route file exports, which are capitalized but not components. */
+const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']);
 const ITERATORS = new Set([
   'every',
   'filter',
@@ -80,7 +88,10 @@ function functionName(fn: Node): string | null {
 
 function isComponentOrHook(fn: Node): boolean {
   for (let p = fn.parent; p; p = p.parent) if (isFunction(p)) return false;
-  return COMPONENT_OR_HOOK.test(functionName(fn) ?? '');
+  const name = functionName(fn) ?? '';
+  if (HTTP_METHODS.has(name) && fn.parent?.type === 'ExportNamedDeclaration') return false;
+  if (HTTP_METHODS.has(name) && fn.parent?.parent?.parent?.type === 'ExportNamedDeclaration') return false;
+  return COMPONENT_OR_HOOK.test(name);
 }
 
 /** A function that is called while the code around it runs. */
@@ -123,6 +134,21 @@ function findVariable(context: Rule.RuleContext, at: Node, name: string): Scope.
 function importedFrom(variable: Scope.Variable | null): string | null {
   const definition: Node = variable?.defs[0];
   return definition?.type === 'ImportBinding' ? String(definition.parent.source.value) : null;
+}
+
+/** The name that an import has in the module it comes from; null for a namespace. */
+function importedName(variable: Scope.Variable | null): string | null {
+  const definition: Node = variable?.defs[0];
+  if (definition?.type !== 'ImportBinding') return null;
+  const specifier = definition.node;
+  if (specifier.type === 'ImportDefaultSpecifier') return 'default';
+  if (specifier.type !== 'ImportSpecifier') return null;
+  return specifier.imported.type === 'Identifier' ? specifier.imported.name : String(specifier.imported.value);
+}
+
+/** Whether `variable` is `import * as …`. */
+function isNamespace(variable: Scope.Variable | null): boolean {
+  return (variable?.defs[0] as Node)?.node?.type === 'ImportNamespaceSpecifier';
 }
 
 /** The variable that `a.b[0].c`, or `a.find(…)`, starts from. */
@@ -177,16 +203,19 @@ function isSnapshot(
     return contains(item, definition.name) && comesFromState(bare(call.callee).object);
   }
 
-  // `const items = cart.items` in the body.
   if (definition.type !== 'Variable' || !definition.node.init) return false;
-  if (!inRender(definition.node)) return false;
   const init = bare(definition.node.init);
   const picked = init.type === 'CallExpression' && PICKS.has(methodName(init) ?? '');
   const destructured = definition.node.id.type !== 'Identifier';
-  if (init.type !== 'MemberExpression' && !picked && !(destructured && init.type === 'Identifier')) {
-    return false;
-  }
-  return comesFromState(init);
+  if (init.type !== 'MemberExpression' && !picked && init.type !== 'Identifier') return false;
+  const root = rootOf(init);
+  const from = root && findVariable(context, root, root.name);
+  if (!from) return false;
+  // An alias of a snapshot, or a part of it, is one wherever it is taken.
+  if (isSnapshot(context, from, seen)) return true;
+  // `const items = cart.items` in the body. `const alias = cart` is state itself.
+  if (init.type === 'Identifier' && !destructured) return false;
+  return inRender(definition.node) && isState(from);
 }
 
 function contains(pattern: Node, name: Node): boolean {
@@ -245,6 +274,9 @@ const noFactoryInRender: Rule.RuleModule = {
       call:
         '`{{name}}()` creates state, so this makes new state on every render. Use ' +
         '`useFactory({{name}})`, or call it at module level.',
+      callWith:
+        '`{{name}}(…)` creates state, so this makes new state on every render. Use ' +
+        '`useFactory(() => {{name}}(…))`, or call it at module level.',
       construct:
         '`new {{name}}()` creates state, so this makes new state on every render. Use ' +
         '`useFactory(() => new {{name}}())`, or create it at module level.',
@@ -252,9 +284,36 @@ const noFactoryInRender: Rule.RuleModule = {
     schema: [],
   },
   create(context) {
-    const isStateSource = (name: Node) => {
-      const from = importedFrom(findVariable(context, name, name.name));
-      return from !== null && (RUNE_SOURCE.test(from) || STATE_ENTRIES.includes(from));
+    /** What a callee or class is, if it comes from a place that creates state: `a`, or `ns.a`. */
+    const stateName = (callee: Node, isClass: boolean): string | null => {
+      let variable: Scope.Variable | null;
+      let name: string | null;
+      let shown: string;
+      if (callee.type === 'Identifier') {
+        variable = findVariable(context, callee, callee.name);
+        name = importedName(variable);
+        shown = callee.name;
+      } else if (
+        callee.type === 'MemberExpression' &&
+        !callee.computed &&
+        callee.object.type === 'Identifier' &&
+        callee.property.type === 'Identifier'
+      ) {
+        variable = findVariable(context, callee.object, callee.object.name);
+        if (!isNamespace(variable)) return null;
+        name = callee.property.name;
+        shown = `${callee.object.name}.${callee.property.name}`;
+      } else {
+        return null;
+      }
+      const from = importedFrom(variable);
+      if (from === null) return null;
+      const known = RUNE_SOURCE.test(from) || STATE_ENTRIES.includes(from);
+      if (isClass) return known ? shown : null;
+      if (name === null) return null;
+      const creates =
+        (known && (FACTORY_NAME.test(name) || STATE_FACTORIES.has(name))) || OTHER_FACTORIES[from]?.has(name);
+      return creates ? shown : null;
     };
     // What a `$state` of a component starts with is made once.
     // What `useState(() => …)` creates is made while rendering too.
@@ -262,15 +321,15 @@ const noFactoryInRender: Rule.RuleModule = {
       inRender(node, true, true) && !inCallOf(node, /^\$state(\.raw)?$/);
     return {
       NewExpression: (node: Node) => {
-        const callee = bare(node.callee);
-        if (callee.type !== 'Identifier' || !isStateSource(callee) || !checked(node)) return;
-        context.report({ node, messageId: 'construct', data: { name: callee.name } });
+        const name = stateName(bare(node.callee), true);
+        if (name === null || !checked(node)) return;
+        context.report({ node, messageId: 'construct', data: { name } });
       },
       CallExpression: (node: Node) => {
-        const callee = bare(node.callee);
-        if (callee.type !== 'Identifier' || !FACTORY_NAME.test(callee.name)) return;
-        if (!isStateSource(callee) || !checked(node)) return;
-        context.report({ node, messageId: 'call', data: { name: callee.name } });
+        const name = stateName(bare(node.callee), false);
+        if (name === null || !checked(node)) return;
+        const messageId = node.arguments.length > 0 ? 'callWith' : 'call';
+        context.report({ node, messageId, data: { name } });
       },
     };
   },

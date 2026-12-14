@@ -52,7 +52,7 @@ export function Counter() {
 }
 ```
 
-It looks at `new` of anything imported from a rune file, `@re-runes/react/reactivity` or `@re-runes/react/query`, and at calls of imported functions named `create…` or `make…`.
+It looks at `new` of anything imported from a rune file, `@re-runes/react/reactivity` or `@re-runes/react/query`, and at calls of imported functions named `create…` or `make…`, of `persisted`, `searchParam` and `entryState`, and of `createContextStore` from `@re-runes/react`. Calls through a namespace import (`import * as store from './shop.rune'`) count too. It sees only the imports of the file it reads, so a factory that a barrel file re-exports is not reported. Route handlers (`GET`, `POST` and the other HTTP methods that a Next.js route file exports) are not components, and are left alone.
 
 ### `re-runes/no-shared-call-in-render` (deprecated)
 
@@ -81,7 +81,7 @@ export function Todos() {
 }
 ```
 
-It can be wrong about instances of classes with runes, which can be written to. It cannot know what a value is.
+A copy made from a snapshot (`const copy = todo`, or the part `const tags = todo.tags`) is a snapshot as well, in the body or in a handler. A real copy (`{ ...todo }`) is not. It can be wrong about instances of classes with runes, which can be written to. It cannot know what a value is.
 
 ## What the rules do not see
 

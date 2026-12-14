@@ -31,6 +31,26 @@ export function createTodo(index: () => number | undefined) {
 }
 
 export const draft = $state({ title: '' });
+
+/** How often the options of the counted queries have been read. */
+export const calls = { options: 0 };
+
+export function createCounted(n: () => number) {
+  return createQuery(() => {
+    calls.options++;
+    return { queryKey: ['counted', n()], queryFn: () => Promise.resolve(n()) };
+  });
+}
+
+/** A key that is state. */
+export const keys = $state({ list: ['todos'] });
+
+export function createAddKeyed() {
+  return createMutation(() => ({
+    mutationFn: (todo: { title: string }) => Promise.resolve(todo),
+    invalidates: () => [keys.list],
+  }));
+}
 export const received: unknown[] = [];
 
 export function createAdd() {
@@ -54,5 +74,6 @@ export async function reset() {
   server.todos = ['a', 'b'];
   server.fetches = [];
   received.length = 0;
+  calls.options = 0;
   await client.invalidateQueries();
 }
