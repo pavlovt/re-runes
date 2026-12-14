@@ -453,6 +453,12 @@ A spike, in `spikes/angular`; `@re-runes/angular` follows it (M25). Verified wit
 - **Each package's README is its own file**, with absolute links, because npm resolves relative ones against the package's folder. The root README is for GitHub and the website's landing page, which takes its samples from it by `file=` name.
 - **Docs samples are checked by the package they are about**: React's test type-checks and compiles its samples; Vue's and Angular's compile theirs with their own transform. A sample is for the package that its import names.
 
+### Decisions from M37 (the two transforms, and splitting big files)
+
+- **`packages/react/src/transform` and `packages/transform` stay separate.** About 45 lines are identical (`defaultFunction`, the type-wrapper helpers, `isTypeExport`); the rest has diverged on purpose: one rewrites a Babel tree and generates code, the other edits text with MagicString and keeps class field types, and their `RuneError`s locate a node versus an offset in a Vue block. Sharing the 45 lines needs a new dependency of React on `@re-runes/transform` (with magic-string), a new public export, or a new package, which M25 decided against. The duplicates are small and tested on both sides.
+- **`transform/index.ts` is split around `class Transform`, not through it.** The names, the collected shapes, the syntax helpers and the preflight checks are their own files (`names.ts`, `types.ts`, `syntax.ts`, `preflight.ts`). The class itself is about 1,900 lines of methods that all read the same fields; splitting it would need public fields or a context passed through about 50 methods, which is not a move of code.
+- **`proxy.ts` gives up what has no cycle with it**: the render mode (`render-mode.ts`), `Meta` and its helpers (`meta.ts`) and `$state.snapshot` (`snapshot.ts`). The instance section and the five `Reflect.ownKeys` loops stay: they need the proxy's internals, which a new file could only reach by making them public, and each loop copies differently.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

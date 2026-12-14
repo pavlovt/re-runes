@@ -1,0 +1,543 @@
+// Helpers about syntax: questions about nodes and bindings that do not depend on
+// what the transform has collected so far.
+
+import type { Binding, NodePath, Scope } from '@babel/traverse';
+import * as t from '@babel/types';
+import { HOOK_NAME, COMPONENT_NAME } from './names.ts';
+import type { Unit } from './types.ts';
+
+/** Gives a new node the position of the one it stands for, for source maps. */
+export function located<T extends t.Node>(node: T, from: t.Node): T {
+  node.loc = from.loc;
+  return node;
+}
+
+export function isTypeWrapper(node: t.Node): boolean {
+  return (
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSTypeAssertion(node)
+  );
+}
+
+export function unwrapTypes(node: t.Node): t.Node {
+  return isTypeWrapper(node) ? unwrapTypes((node as t.TSAsExpression).expression) : node;
+}
+
+export function unwrapTypeParent(path: NodePath): NodePath {
+  let current = path;
+  while (
+    current.parentPath &&
+    isTypeWrapper(current.parentPath.node) &&
+    current.key === 'expression'
+  ) {
+    current = current.parentPath;
+  }
+  return current;
+}
+
+export function unwrapTypeChild(path: NodePath): NodePath {
+  let current = path;
+  while (current.node && isTypeWrapper(current.node)) {
+    current = current.get('expression') as NodePath;
+  }
+  return current;
+}
+
+export function isCall(path: NodePath): boolean {
+  const parent = path.parentPath;
+  return (
+    path.key === 'callee' &&
+    !!parent &&
+    (parent.isCallExpression() || parent.isOptionalCallExpression())
+  );
+}
+
+export function collectNames(root: NodePath): Set<string> {
+  const names = new Set<string>();
+  const addScope = (scope: Scope) => {
+    for (const name of Object.keys(scope.bindings)) names.add(name);
+    for (const name of Object.keys(scope.references)) names.add(name);
+    for (const name of Object.keys(scope.globals)) names.add(name);
+  };
+  addScope(root.scope);
+  root.traverse({
+    Scopable: (p) => addScope(p.scope),
+    Identifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+    JSXIdentifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+  });
+  return names;
+}
+
+export function collectLocalNames(fn: NodePath<t.Function>): Set<string> {
+  const names = new Set<string>();
+  const addBindings = (scope: Scope) => {
+    for (const name of Object.keys(scope.bindings)) names.add(name);
+  };
+  addBindings(fn.scope);
+  fn.traverse({
+    Scopable: (p) => addBindings(p.scope),
+    Identifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+    JSXIdentifier: (p) => {
+      const path = p as NodePath;
+      if (path.isReferencedIdentifier() || path.isBindingIdentifier()) names.add(p.node.name);
+    },
+  });
+  return names;
+}
+
+export function inTypePosition(path: NodePath): boolean {
+  return path.findParent((p) => p.isTSType()) !== null;
+}
+
+export function isExportReference(path: NodePath): boolean {
+  return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false);
+}
+
+function isTypeExport(path: NodePath): boolean {
+  const parent = path.parentPath;
+  if (parent?.isExportSpecifier()) {
+    return (
+      parent.node.exportKind === 'type' ||
+      (parent.parentPath.isExportNamedDeclaration() && parent.parentPath.node.exportKind === 'type')
+    );
+  }
+  if (path.isExportNamedDeclaration()) return path.node.exportKind === 'type';
+  return false;
+}
+
+export function isExported(binding: Binding): boolean {
+  return (
+    binding.path.parentPath?.parentPath?.isExportNamedDeclaration() === true ||
+    binding.referencePaths.some(
+      (path) =>
+        !isTypeExport(path) &&
+        (isExportReference(path) || path.parentPath?.isExportDefaultDeclaration() === true),
+    )
+  );
+}
+
+/** `extends Component` or `PureComponent`, with or without `React.`. */
+export function isReactClass(node: t.Class): boolean {
+  let base = node.superClass;
+  if (t.isMemberExpression(base)) base = base.property as t.Expression;
+  return t.isIdentifier(base) && (base.name === 'Component' || base.name === 'PureComponent');
+}
+
+/** A module binding that cannot be reactive state. */
+export function isPlainlyConstant(binding: Binding): boolean {
+  const { path } = binding;
+  if (path.isFunctionDeclaration() || path.isClassDeclaration() || path.isTSEnumDeclaration()) {
+    return true;
+  }
+  if (!path.isVariableDeclarator() || !path.node.init) return false;
+  const init = unwrapTypes(path.node.init);
+  return t.isFunction(init) || t.isClass(init) || (t.isLiteral(init) && !t.isTemplateLiteral(init));
+}
+
+/**
+ * Whether evaluating `node` calls a function or a constructor. Not if one of the
+ * calls is a hook, which has to run on every render.
+ */
+export function callsSomething(node: t.Node): boolean {
+  let calls = false;
+  let hooks = false;
+  const visit = (current: t.Node): void => {
+    if (t.isFunction(current) || t.isClass(current)) return;
+    const callee =
+      t.isCallExpression(current) || t.isOptionalCallExpression(current) || t.isNewExpression(current)
+        ? current.callee
+        : t.isTaggedTemplateExpression(current)
+          ? current.tag
+          : null;
+    if (callee) {
+      calls = true;
+      const unwrapped = unwrapTypes(callee);
+      const name =
+        t.isMemberExpression(unwrapped) || t.isOptionalMemberExpression(unwrapped)
+          ? unwrapTypes(unwrapped.property)
+          : unwrapped;
+      if (t.isIdentifier(name) && (name.name === 'use' || HOOK_NAME.test(name.name))) hooks = true;
+    }
+    for (const key of t.VISITOR_KEYS[current.type] ?? []) {
+      const child = (current as unknown as Record<string, t.Node | (t.Node | null)[] | null>)[key];
+      for (const each of Array.isArray(child) ? child : [child]) if (each) visit(each);
+    }
+  };
+  visit(node);
+  return calls && !hooks;
+}
+
+export function memberName(node: t.Node): string | null {
+  const { computed } = node as t.ClassProperty;
+  const key = (node as t.ClassProperty).key as t.Node | undefined;
+  if (!key || computed) return null;
+  if (t.isPrivateName(key)) return `#${key.id.name}`;
+  return t.isIdentifier(key) ? key.name : t.isStringLiteral(key) ? key.value : null;
+}
+
+/** Every `something.#name` that means the `#name` of this class. */
+export function privateUses(owner: NodePath<t.Class>, name: string): NodePath[] {
+  const found: NodePath[] = [];
+  const add = (path: NodePath) => {
+    const { property } = path.node as t.MemberExpression;
+    if (t.isPrivateName(property) && (property as t.PrivateName).id.name === name) found.push(path);
+  };
+  owner.traverse({
+    // A class inside may have its own.
+    Class: (inner) => {
+      if (inner.node.body.body.some((m) => memberName(m) === `#${name}`)) inner.skip();
+    },
+    MemberExpression: add,
+    OptionalMemberExpression: add,
+  });
+  return found;
+}
+
+/** The assignments and updates in a class of `this.name`, or of `#name`. */
+export function writesIn(owner: NodePath<t.Class>, name: string, isPrivate: boolean): NodePath[] {
+  const written = (path: NodePath) => {
+    const outer = unwrapTypeParent(path);
+    const parent = outer.parentPath!;
+    return parent.isUpdateExpression()
+      ? parent
+      : outer.key === 'left' && parent.isAssignmentExpression()
+        ? parent
+        : null;
+  };
+  let uses: NodePath[];
+  if (isPrivate) {
+    uses = privateUses(owner, name);
+  } else {
+    uses = [];
+    owner.traverse({
+      MemberExpression: (path) => {
+        const { object, property, computed } = path.node;
+        if (computed || !t.isThisExpression(object)) return;
+        if (t.isIdentifier(property) && property.name === name) uses.push(path);
+      },
+    });
+  }
+  return uses.flatMap((path) => written(path) ?? []);
+}
+
+export function privateNames(node: t.Class): Set<string> {
+  const names = new Set<string>();
+  t.traverseFast(node, (inner) => {
+    const found = inner as t.Node;
+    if (t.isPrivateName(found)) names.add(found.id.name);
+  });
+  return names;
+}
+
+/** `this`, a variable or properties of one: the same object each time. */
+export function isPlainReference(node: t.Node): boolean {
+  const bare = unwrapTypes(node);
+  if (t.isThisExpression(bare) || t.isIdentifier(bare)) return true;
+  return t.isMemberExpression(bare) && !bare.computed && isPlainReference(bare.object);
+}
+
+/** Written by destructuring or by a for loop. */
+export function isPatternTarget(path: NodePath): boolean {
+  const outer = unwrapTypeParent(path);
+  const parent = outer.parentPath!;
+  return (
+    parent.isArrayPattern() ||
+    parent.isRestElement() ||
+    (parent.isAssignmentPattern() && outer.key === 'left') ||
+    (parent.isObjectProperty() && outer.key === 'value' && parent.parentPath.isObjectPattern()) ||
+    ((parent.isForOfStatement() || parent.isForInStatement()) && outer.key === 'left')
+  );
+}
+
+/** The function that a never-reassigned local name stands for, if it does. */
+export function localFunction(binding: Binding): NodePath | null {
+  const { path } = binding;
+  if (binding.constantViolations.length > 0) return null;
+  if (path.isFunctionDeclaration()) return path;
+  if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return null;
+  const init = path.get('init') as NodePath;
+  if (!init.node) return null;
+  const unwrapped = unwrapTypeChild(init);
+  return unwrapped.isArrowFunctionExpression() || unwrapped.isFunctionExpression() ? unwrapped : null;
+}
+
+/**
+ * Whether the value of a name can be a new object on every render: it is built
+ * there, by a literal, a call, a rest element or a default. What a hook returns
+ * or a prop holds is compared as React compares it.
+ */
+export function madeInRender(binding: Binding): boolean {
+  const { path } = binding;
+  const declarator = path.isVariableDeclarator() ? path.node : undefined;
+  const init = declarator?.init;
+  if (declarator && binding.constantViolations.length > 0) return true;
+  if (declarator && t.isIdentifier(declarator.id)) return !!init && makesNew(init);
+  // A pattern, of a declaration or a parameter.
+  let found = !!init && makesNew(init);
+  t.traverseFast(declarator ? declarator.id : path.node, (node) => {
+    if (t.isRestElement(node) && node.argument === binding.identifier) found = true;
+    if (t.isAssignmentPattern(node) && node.left === binding.identifier && makesNew(node.right)) found = true;
+  });
+  return found;
+}
+
+/** Not a name, a property of one, or an expression that gives a primitive. */
+function makesNew(node: t.Expression): boolean {
+  const bare = unwrapTypes(node) as t.Expression;
+  if (t.isMemberExpression(bare) || t.isOptionalMemberExpression(bare)) return makesNew(bare.object as t.Expression);
+  if (t.isIdentifier(bare) || t.isThisExpression(bare)) return false;
+  if (t.isCallExpression(bare) || t.isOptionalCallExpression(bare)) {
+    const callee = unwrapTypes(bare.callee);
+    const name =
+      t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)
+        ? unwrapTypes(callee.property)
+        : callee;
+    return !(t.isIdentifier(name) && (name.name === 'use' || HOOK_NAME.test(name.name)));
+  }
+  // `a ?? b` and `c ? a : b` give one of the two.
+  if (t.isLogicalExpression(bare)) return makesNew(bare.left) || makesNew(bare.right);
+  if (t.isConditionalExpression(bare)) return makesNew(bare.consequent) || makesNew(bare.alternate);
+  if (t.isUnaryExpression(bare) || t.isBinaryExpression(bare) || t.isTemplateLiteral(bare)) return false;
+  return !t.isLiteral(bare) || t.isRegExpLiteral(bare);
+}
+
+/**
+ * The names in `a.b.c` as far as it makes a dependency, starting at the
+ * reference to `a`. It stops before `.current`, which is not for deps.
+ */
+export function pathRead(binding: Binding, reference: NodePath): string[] {
+  const names = [binding.identifier.name];
+  let path = unwrapTypeParent(reference);
+  for (;;) {
+    const parent = path.parentPath!;
+    if (!parent.isMemberExpression() && !parent.isOptionalMemberExpression()) break;
+    const { property, computed } = parent.node;
+    if (path.key !== 'object' || computed || !t.isIdentifier(property)) break;
+    if (property.name === 'current') break;
+    names.push(property.name);
+    path = unwrapTypeParent(parent);
+  }
+  // A method can be the same for every value, as `items.map` is, and what is
+  // written to need not be read: both depend on the object.
+  const parent = path.parentPath!;
+  const called =
+    path.key === 'callee' &&
+    (parent.isCallExpression() || parent.isOptionalCallExpression() || parent.isNewExpression());
+  const written =
+    (path.key === 'left' && parent.isAssignmentExpression()) ||
+    parent.isUpdateExpression() ||
+    parent.isUnaryExpression({ operator: 'delete' });
+  const tag = path.key === 'tag' && parent.isTaggedTemplateExpression();
+  if (names.length > 1 && (called || written || tag)) names.pop();
+  return names;
+}
+
+export function containsJsx(path: NodePath): boolean {
+  let found = false;
+  path.traverse({
+    JSX(inner) {
+      found = true;
+      inner.stop();
+    },
+  });
+  return found;
+}
+
+export function inParameters(path: NodePath, fn: NodePath<t.Function>): boolean {
+  return path.findParent((p) => p.parentPath === fn && p.listKey === 'params') !== null ||
+    (path.parentPath === fn && path.listKey === 'params');
+}
+
+export function returns(node: t.Node): boolean {
+  if (t.isReturnStatement(node)) return true;
+  if (t.isFunction(node) || t.isClass(node)) return false;
+  return (t.VISITOR_KEYS[node.type] ?? []).some((key) => {
+    const child = (node as unknown as Record<string, t.Node | t.Node[] | null>)[key];
+    return Array.isArray(child) ? child.some((c) => c && returns(c)) : !!child && returns(child);
+  });
+}
+
+/**
+ * Notes which keys of a module binding this reference reads. A read inside an
+ * event handler (`onClick={() => …}`) does not count: it is not part of rendering.
+ */
+export function addKeys(unit: Unit, binding: Binding, path: NodePath): void {
+  if (inEventHandler(path, unit.fn)) return;
+  const read = keysRead(path);
+  const known = unit.keys.get(binding);
+  if (known === null) return;
+  if (read === null) {
+    unit.keys.set(binding, null);
+    return;
+  }
+  const keys = known ?? new Set<string>();
+  for (const key of read) keys.add(key);
+  unit.keys.set(binding, keys);
+}
+
+/** The keys a reference reads, or null when it may read any. */
+function keysRead(path: NodePath): string[] | null {
+  const outer = unwrapTypeParent(path);
+  const parent = outer.parentPath!;
+  if (parent.isJSXMemberExpression() && outer.key === 'object') {
+    return [parent.node.property.name];
+  }
+  if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && outer.key === 'object') {
+    const { property, computed } = parent.node;
+    if (!computed && t.isIdentifier(property)) return [property.name];
+    if (t.isStringLiteral(property)) return [property.value];
+    if (t.isNumericLiteral(property)) return [String(property.value)];
+    return null;
+  }
+  if (parent.isVariableDeclarator() && outer.key === 'init' && t.isObjectPattern(parent.node.id)) {
+    const keys: string[] = [];
+    for (const property of parent.node.id.properties) {
+      if (!t.isObjectProperty(property) || property.computed) return null;
+      if (t.isIdentifier(property.key)) keys.push(property.key.name);
+      else if (t.isStringLiteral(property.key)) keys.push(property.key.value);
+      else return null;
+    }
+    return keys;
+  }
+  return null;
+}
+
+/** Whether `path` is in a function given as an `on…` prop, inside `unit`. */
+function inEventHandler(path: NodePath, unit: NodePath): boolean {
+  for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
+    const outer = unwrapTypeParent(p);
+    const container = outer.parentPath;
+    const attribute = container?.parentPath;
+    if (
+      container?.isJSXExpressionContainer() &&
+      attribute?.isJSXAttribute() &&
+      t.isJSXIdentifier(attribute.node.name) &&
+      /^on[A-Z]/.test(attribute.node.name.name) &&
+      !containsJsx(p)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** `useModuleRune`'s third argument: the keys the component reads, when known. */
+export function keysArgument(unit: Unit, binding: Binding): t.Expression[] {
+  if (unit.called.has(binding)) return [];
+  const keys = unit.keys.get(binding);
+  if (keys === null) return [];
+  return [t.arrayExpression([...(keys ?? [])].sort().map((key) => t.stringLiteral(key)))];
+}
+
+/** Whether `path` is in a function given to a hook, inside `unit`. */
+export function inHookCallback(path: NodePath, unit: NodePath): boolean {
+  for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
+    const outer = unwrapTypeParent(p);
+    const call = outer.parentPath;
+    if (!call?.isCallExpression() || outer.listKey !== 'arguments') continue;
+    const callee = unwrapTypes(call.node.callee);
+    const prop =
+      t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)
+        ? unwrapTypes(callee.property)
+        : callee;
+    const name = t.isIdentifier(prop) ? prop.name : '';
+    if (HOOK_NAME.test(name)) return true;
+  }
+  return false;
+}
+
+/** The capitalized name a function is known by, if it has one. */
+export function componentName(fn: NodePath<t.Function>): string | null {
+  const own = t.isObjectMethod(fn.node)
+    ? !fn.node.computed && t.isIdentifier(fn.node.key) && fn.node.key.name
+    : (fn.node as t.FunctionDeclaration).id?.name;
+  if (own) return COMPONENT_NAME.test(own) ? own : null;
+  let at: NodePath = fn;
+  // Through memo(…), forwardRef(…) and type assertions.
+  while (
+    at.parentPath &&
+    (at.parentPath.isCallExpression() ||
+      (isTypeWrapper(at.parentPath.node) && at.key === 'expression'))
+  ) {
+    if (at.parentPath.isCallExpression() && at.key !== 0) return null;
+    at = at.parentPath;
+  }
+  const holder = at.parentPath?.node;
+  const key =
+    t.isVariableDeclarator(holder) && at.key === 'init'
+      ? holder.id
+      : (t.isObjectProperty(holder) || t.isClassProperty(holder)) && at.key === 'value' && !holder.computed
+        ? holder.key
+        : t.isAssignmentExpression(holder) && at.key === 'right'
+          ? t.isMemberExpression(holder.left) && !holder.left.computed
+            ? holder.left.property
+            : holder.left
+          : null;
+  return t.isIdentifier(key) && COMPONENT_NAME.test(key.name) ? key.name : null;
+}
+
+export function functionName(fn: NodePath<t.Function>): string | null {
+  const node = fn.node;
+  if ((t.isFunctionDeclaration(node) || t.isFunctionExpression(node)) && node.id) {
+    return node.id.name;
+  }
+  if (t.isObjectMethod(node) || t.isClassMethod(node)) {
+    return t.isIdentifier(node.key) ? node.key.name : null;
+  }
+  const outer = unwrapTypeParent(fn);
+  const parent = outer.parentPath?.node;
+  if (!parent) return null;
+  if (t.isVariableDeclarator(parent) && outer.key === 'init' && t.isIdentifier(parent.id)) return parent.id.name;
+  if (t.isObjectProperty(parent) && outer.key === 'value' && t.isIdentifier(parent.key)) return parent.key.name;
+  return null;
+}
+
+/** `my-cart.tsx` is `MyCart`; `use-cart.ts` is `useCart`. */
+export function nameFromFile(filename: string): string {
+  const base = filename.split(/[\\/]/).pop()!.split('.')[0]!;
+  const words = base.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const name = words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join('');
+  if (/^Use[A-Z0-9]/.test(name)) return `u${name.slice(1)}`;
+  return COMPONENT_NAME.test(name) ? name : 'Component';
+}
+
+export function isAccessor(node: t.Node): node is t.ObjectMethod {
+  return t.isObjectMethod(node) && (node.kind === 'get' || node.kind === 'set');
+}
+
+type AccessorKey = { kind: 'static' | 'pure'; id: string } | null;
+
+function staticMemberKey(node: t.Node): string | null {
+  if (t.isIdentifier(node)) return node.name;
+  if (t.isMemberExpression(node) && !node.computed && t.isIdentifier(node.property)) {
+    const base = staticMemberKey(node.object);
+    return base ? `${base}.${node.property.name}` : null;
+  }
+  return null;
+}
+
+export function normalizeAccessorKey(property: t.ObjectMethod): AccessorKey {
+  const { key, computed } = property;
+  if (!computed) {
+    if (t.isIdentifier(key)) return { kind: 'static', id: `s:${key.name}` };
+    if (t.isStringLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+    if (t.isNumericLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+    return null;
+  }
+  if (t.isStringLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+  if (t.isNumericLiteral(key)) return { kind: 'static', id: `s:${key.value}` };
+  if (t.isIdentifier(key)) return { kind: 'pure', id: `id:${key.name}` };
+  const member = staticMemberKey(key);
+  return member ? { kind: 'pure', id: `m:${member}` } : null;
+}
