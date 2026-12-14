@@ -54,6 +54,8 @@ export interface TransformOptions {
   shared?: ReadonlySet<string>;
   /** Keep statements on their original lines, for tools that lose source maps. */
   retainLines?: boolean;
+  /** The source map of `code`, if an earlier tool changed it; the map that comes back goes through it. */
+  inputMap?: object | null;
 }
 
 type Rune = '$state' | '$state.raw' | '$derived' | '$derived.by';
@@ -128,7 +130,7 @@ interface Write {
 export function transform(
   code: string,
   filename: string,
-  { marked = false, shared = new Set(), retainLines = false }: TransformOptions = {},
+  { marked = false, shared = new Set(), retainLines = false, inputMap = null }: TransformOptions = {},
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
@@ -148,7 +150,13 @@ export function transform(
   if (!run.apply()) return null;
   const out = generate(
     ast,
-    { sourceMaps: true, sourceFileName: filename, jsescOption: { minimal: true }, retainLines },
+    {
+      sourceMaps: true,
+      sourceFileName: filename,
+      jsescOption: { minimal: true },
+      retainLines,
+      ...(inputMap ? { inputSourceMap: inputMap as any } : {}),
+    },
     code,
   );
   return { code: out.code, map: out.map! };

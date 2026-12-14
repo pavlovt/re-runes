@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
 export default withReRunes(nextConfig);
 ```
 
-`withReRunes` takes a config object. If your config is a function, wrap the object it returns.
+`withReRunes` takes a config object, or a config function, sync or async, whose result it wraps. It sets Turbopack's rules where your Next.js version reads them: `turbopack` from 15.3, `experimental.turbo` for 15.0 to 15.2.
 
 ## 4. Write a component with state
 

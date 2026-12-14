@@ -1,6 +1,8 @@
 // The Next.js setup: `export default withReRunes({ reactCompiler: true })`.
 // It makes webpack and Turbopack run the loader on the app's source files.
 
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // A file path, not a package name: Turbopack resolves loaders from the app.
@@ -13,42 +15,82 @@ const TURBOPACK_FILES = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts'];
 interface NextConfig {
   webpack?: ((config: any, context: any) => any) | null;
   turbopack?: { rules?: Record<string, any> };
+  experimental?: { turbo?: { rules?: Record<string, any> } };
 }
 
-/** Adds re-runes to a Next.js config object. */
-export function withReRunes<C extends object>(config: C): C {
-  if (typeof config !== 'object' || config === null) {
-    throw new Error(
-      're-runes: withReRunes expects a config object. With a config function, call it on the object that the function returns.',
-    );
+/**
+ * Whether the app's Next.js reads Turbopack's settings from `experimental.turbo`,
+ * as 15.0 to 15.2 do; 15.3 has `turbopack`. A version that cannot be found, or
+ * read, counts as a recent one.
+ */
+function readsExperimentalTurbo(): boolean {
+  for (const from of [join(process.cwd(), 'package.json'), fileURLToPath(import.meta.url)]) {
+    try {
+      const { version } = createRequire(from)('next/package.json') as { version: string };
+      const [major = 0, minor = 0] = version.split('.').map(Number);
+      return major === 15 && minor < 3;
+    } catch {
+      // Not found from here; try the next place.
+    }
   }
-  const { webpack, turbopack } = config as NextConfig;
+  return false;
+}
 
-  const rules = { ...turbopack?.rules };
+const isThenable = (value: any): value is PromiseLike<any> => typeof value?.then === 'function';
+
+/** Adds re-runes to a Next.js config object, or to what a config function gives. */
+export function withReRunes<C extends object>(config: C): C {
+  if (typeof config === 'function') {
+    return ((...args: unknown[]) => {
+      const result = (config as (...args: unknown[]) => unknown)(...args);
+      return isThenable(result) ? result.then(setUp) : setUp(result as object);
+    }) as unknown as C;
+  }
+  if (typeof config !== 'object' || config === null) {
+    throw new Error('re-runes: withReRunes expects a config object or function.');
+  }
+  return setUp(config);
+}
+
+function setUp<C extends object>(config: C): C {
+  const { webpack, turbopack, experimental } = config as NextConfig;
+  const legacy = readsExperimentalTurbo();
+
+  const rules = { ...(legacy ? experimental?.turbo?.rules : turbopack?.rules) };
   for (const files of TURBOPACK_FILES) {
-    rules[files] = addRule(files, rules[files]);
+    rules[files] = addRule(files, rules[files], legacy);
   }
 
   return {
     ...config,
-    turbopack: { ...turbopack, rules },
+    ...(legacy
+      ? { experimental: { ...experimental, turbo: { ...experimental?.turbo, rules } } }
+      : { turbopack: { ...turbopack, rules } }),
     webpack(webpackConfig: any, context: any) {
-      webpackConfig.module.rules.push({
-        test: /\.[cm]?[jt]sx?$/,
-        exclude: /[\\/]node_modules[\\/]/,
-        // Before any other loader: the transform reads source as it was written.
-        enforce: 'pre',
-        use: [{ loader: LOADER, options: {} }],
-      });
-      return webpack ? webpack(webpackConfig, context) : webpackConfig;
+      // After the config's own function, so that this runs before the loaders that
+      // function adds: loaders of one kind run from the last rule to the first.
+      const add = (result: any) => {
+        const target = result ?? webpackConfig;
+        target.module.rules.push({
+          test: /\.[cm]?[jt]sx?$/,
+          exclude: /[\\/]node_modules[\\/]/,
+          // Before any other loader: the transform reads source as it was written.
+          enforce: 'pre',
+          use: [{ loader: LOADER, options: {} }],
+        });
+        return target;
+      };
+      const result = webpack ? webpack(webpackConfig, context) : webpackConfig;
+      return isThenable(result) ? result.then(add) : add(result);
     },
   };
 }
 
 /** The Turbopack rule for `files`, ahead of any the config already has. */
-function addRule(files: string, theirs: any): unknown {
+function addRule(files: string, theirs: any, legacy: boolean): unknown {
   const ours = {
-    condition: { not: 'foreign' },
+    // Next.js before 15.3 has no conditions: the loader skips what is in a package.
+    ...(legacy ? {} : { condition: { not: 'foreign' } }),
     loaders: [{ loader: LOADER, options: {} }],
   };
   if (!theirs) return ours;
@@ -56,7 +98,7 @@ function addRule(files: string, theirs: any): unknown {
   const list: any[] = Array.isArray(theirs) ? theirs : [theirs];
   if (list.some((item) => typeof item === 'string' || 'loader' in item)) {
     throw new Error(
-      `re-runes: turbopack.rules["${files}"] is a list of loaders, which cannot be combined with another rule. Write it as { loaders: [...] }.`,
+      `re-runes: ${legacy ? 'experimental.turbo' : 'turbopack'}.rules["${files}"] is a list of loaders, which cannot be combined with another rule. Write it as { loaders: [...] }.`,
     );
   }
   return [ours, ...list];

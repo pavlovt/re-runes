@@ -39,9 +39,8 @@ function resolve(context: string, request: string): string {
   return found;
 }
 
-function run(source: string, resourcePath = '/app/pages/Page.tsx') {
+function run(source: string, resourcePath = '/app/pages/Page.tsx', inputMap: unknown = { version: 3 }) {
   const dependencies: string[] = [];
-  const inputMap = { version: 3 };
   return new Promise<{ code: string; map: unknown; dependencies: string[]; inputMap: unknown }>(
     (done, fail) => {
       const context: LoaderContext = {
@@ -110,6 +109,41 @@ describe('asks to be rebuilt when a followed file changes', () => {
   test('also when there is no state yet', async () => {
     expect((await run(page('../stores/plain'))).dependencies).toEqual(['/app/stores/plain.ts']);
   });
+});
+
+describe('a source map from an earlier loader', () => {
+  // Each line of the file comes from the same line of Original.tsx.
+  const earlier = {
+    version: 3,
+    file: 'Page.tsx',
+    sources: ['Original.tsx'],
+    sourcesContent: ['original'],
+    names: [],
+    mappings: 'AAAA;AACA;AACA;AACA',
+  };
+
+  test('is built on, when the file is rewritten', async () => {
+    const { map } = await run(page('../stores'), '/app/pages/Page.tsx', earlier);
+    expect((map as { sources: string[] }).sources).toEqual(['Original.tsx']);
+  });
+
+  test('is passed on as it is when the file is not', async () => {
+    const { map } = await run(page('../stores/plain'), '/app/pages/Page.tsx', earlier);
+    expect(map).toBe(earlier);
+  });
+
+  test('that cannot be read does not stop the build', async () => {
+    const { code, map } = await run(page('../stores'), '/app/pages/Page.tsx', { version: 3, mappings: 7 });
+    expect(code).toContain(ROUTED);
+    expect((map as { sources: string[] }).sources).toEqual(['/app/pages/Page.tsx']);
+  });
+});
+
+test('leaves a file of a package alone, as Turbopack before 15.3 may give it', async () => {
+  const source = page('../stores');
+  const { code, dependencies } = await run(source, '/app/node_modules/lib/Page.tsx');
+  expect(code).toBe(source);
+  expect(dependencies).toEqual([]);
 });
 
 test('keeps lines where they were', async () => {

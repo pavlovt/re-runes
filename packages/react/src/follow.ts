@@ -2,6 +2,8 @@
 // files such as a barrel. The transform sees one file at a time, so each bundler
 // hookup finds this out first.
 
+import { realpath } from 'node:fs/promises';
+import { posix, win32 } from 'node:path';
 import { RUNE_FILE, RUNE_IMPORT } from './transform/index.ts';
 
 /** What is needed from the bundler. */
@@ -13,26 +15,98 @@ export interface Files {
   watch(file: string): void;
 }
 
-export const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts'];
+export const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.cjs', '.cts'];
 
 /**
  * The specifier of each static import and re-export, type-only ones aside. A
- * pattern rather than a parser, because it runs on many files; a match inside a
- * comment only means a component gets a scope it did not need.
+ * pattern rather than a parser, because it runs on many files, so comments are
+ * taken out first: a quote in one would end a match early, and an import in one
+ * would count.
  */
 const SPECIFIER =
   /(?:^|;)[ \t]*(?:import|export)\b(?!\s+type\s+[\w{*])[^'"`;()=]*?['"]([^'"\n]+)['"]/gm;
+
+/** What a file with shared state is imported as, from outside the app. */
+const WINDOW = '@re-runes/react/reactivity/window';
 
 /** Only plain files in the app are looked into. */
 const PLAIN_FILE = /\.[cm]?[jt]s$/;
 const PACKAGE_FILE = /[\\/]node_modules[\\/]/;
 
+/**
+ * `code` with its comments blanked out. Strings and template literals are kept
+ * whole, a backslash escapes what follows (so `/\/*\/` is not a comment), and a
+ * quote left open ends with its line, which keeps a regular expression that
+ * holds a quote from hiding more than that line.
+ */
+export function withoutComments(code: string): string {
+  let out = '';
+  let i = 0;
+  while (i < code.length) {
+    const char = code[i]!;
+    const next = code[i + 1];
+    if (char === '/' && next === '/') {
+      const end = code.indexOf('\n', i);
+      i = end < 0 ? code.length : end;
+    } else if (char === '/' && next === '*') {
+      const end = code.indexOf('*/', i + 2);
+      out += ' ';
+      i = end < 0 ? code.length : end + 2;
+    } else if (char === '"' || char === "'" || char === '`') {
+      let j = i + 1;
+      while (j < code.length && code[j] !== char && (char === '`' || code[j] !== '\n')) {
+        j += code[j] === '\\' ? 2 : 1;
+      }
+      out += code.slice(i, j + 1);
+      i = j + 1;
+    } else if (char === '\\') {
+      out += code.slice(i, i + 2);
+      i += 2;
+    } else {
+      out += char;
+      i++;
+    }
+  }
+  return out;
+}
+
+/**
+ * The specifiers of `code`. What was scanned is kept by its content, so that a
+ * barrel that many files import is scanned once, and one that changed is not
+ * taken for what it was.
+ */
+const scanned = new Map<string, string[]>();
+function specifiersOf(code: string): string[] {
+  let found = scanned.get(code);
+  if (!found) {
+    if (scanned.size >= 500) scanned.clear();
+    found = [...withoutComments(code).matchAll(SPECIFIER)].map((match) => match[1]!);
+    scanned.set(code, found);
+  }
+  return found;
+}
+
+/** The folder of `file`, which for the root of a drive is the root. */
+function folderOf(file: string): string {
+  return /^[A-Za-z]:|\\/.test(file) ? win32.dirname(file) : posix.dirname(file);
+}
+
+/** Whether `file` is in an installed package, and not a symlink to a workspace. */
+async function inPackage(file: string): Promise<boolean> {
+  if (!PACKAGE_FILE.test(file)) return false;
+  try {
+    return PACKAGE_FILE.test(await realpath(file));
+  } catch {
+    return true;
+  }
+}
+
 /** The import paths in `code`, found in `file`, that lead to a rune file. */
 export async function sharedImports(files: Files, file: string, code: string): Promise<Set<string>> {
   const shared = new Set<string>();
-  for (const [, specifier] of code.matchAll(SPECIFIER)) {
+  for (const specifier of specifiersOf(code)) {
     // Its own `seen`: what another path passed through may be on this one too.
-    if (await leadsToRune(files, file, specifier!, new Set([file]))) shared.add(specifier!);
+    if (await leadsToRune(files, file, specifier, new Set([file]), false)) shared.add(specifier);
   }
   return shared;
 }
@@ -48,19 +122,21 @@ async function leadsToRune(
   file: string,
   specifier: string,
   seen: Set<string>,
+  throughFile = true,
 ): Promise<boolean> {
   if (RUNE_IMPORT.test(specifier)) return true;
-  const folder = file.replace(/[\\/][^\\/]*$/, '');
-  const target = await files.resolve(specifier, folder, file);
-  if (!target || seen.has(target) || PACKAGE_FILE.test(target)) return false;
+  // The transform knows an import of it. Only what a file passes on is news.
+  if (throughFile && specifier === WINDOW) return true;
+  const target = await files.resolve(specifier, folderOf(file), file);
+  if (!target || seen.has(target) || (await inPackage(target))) return false;
   seen.add(target);
   if (RUNE_FILE.test(target)) return true;
   if (!PLAIN_FILE.test(target)) return false;
 
   files.watch(target);
   const content = await files.read(target);
-  for (const [, next] of content.matchAll(SPECIFIER)) {
-    if (await leadsToRune(files, target, next!, seen)) return true;
+  for (const next of specifiersOf(content)) {
+    if (await leadsToRune(files, target, next, seen)) return true;
   }
   return false;
 }

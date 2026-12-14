@@ -236,7 +236,7 @@ export function Filters() {
 }
 ```
 
-It takes the same options. Read the value as `page.current` and change it with `page.set(value)`, which calls `router.replace` (or `router.push`) without scrolling. It is `set(...)` and not an assignment because React Compiler does not allow changing what a hook returns.
+It takes the same options. Read the value as `page.current` and change it with `page.set(value)`, which calls `router.replace` (or `router.push`) without scrolling. Several `set` calls made together, in one handler or from different components, are one navigation with all of the changes, and one that would not change the URL does nothing. It is `set(...)` and not an assignment because React Compiler does not allow changing what a hook returns.
 
 Server rendering shows the real value. The Server Component of the page can read `searchParams` as usual, and gets the new value after a change. The page must be rendered per request (reading `searchParams` does that) or the component placed inside `<Suspense>`, as Next.js requires for `useSearchParams`.
 

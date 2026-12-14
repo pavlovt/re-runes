@@ -7,9 +7,38 @@ import { sharedImports, type Files } from './follow.ts';
 import { loaderFiles } from './next-loader.ts';
 import { transform } from './transform/index.ts';
 
+/** The same file written as Vite and the scanner write it: slashes, and a lowercase drive. */
+const key = (file: string) => file.replaceAll('\\', '/').replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
+
 export const unplugin = createUnplugin(() => {
   // For Vite: which files were transformed by what they found in a watched one.
-  const watchedBy = new Map<string, Set<string>>();
+  // The importers keep the way Vite wrote them, which is how its module graph finds them.
+  const watchedBy = new Map<string, Map<string, string>>();
+  const watching = new Map<string, Set<string>>();
+
+  /** `id` follows nothing yet: what it watched is rebuilt as it is transformed again. */
+  const forget = (id: string) => {
+    for (const file of watching.get(key(id)) ?? []) {
+      const importers = watchedBy.get(file);
+      importers?.delete(key(id));
+      if (importers?.size === 0) watchedBy.delete(file);
+    }
+    watching.delete(key(id));
+  };
+
+  /** Drops the modules that import `file` and were rewritten for what it passes on. */
+  const invalidateImporters = (graph: any, file: string) => {
+    const importers = watchedBy.get(key(file));
+    for (const importer of importers?.values() ?? []) {
+      const modules = graph.getModulesByFile(importer);
+      if (!modules?.size) {
+        // Gone from the graph: nothing left to invalidate, or to remember.
+        forget(importer);
+        continue;
+      }
+      for (const module of modules) graph.invalidateModule(module);
+    }
+  };
 
   return {
     name: 're-runes',
@@ -22,12 +51,14 @@ export const unplugin = createUnplugin(() => {
       },
       async handler(code, id) {
         const found = files(this);
+        forget(id);
         const shared = await sharedImports(
           {
             ...found,
             watch(file) {
               found.watch(file);
-              watchedBy.set(file, (watchedBy.get(file) ?? new Set()).add(id));
+              watchedBy.set(key(file), (watchedBy.get(key(file)) ?? new Map()).set(key(id), id));
+              watching.set(key(id), (watching.get(key(id)) ?? new Set()).add(key(file)));
             },
           },
           id,
@@ -42,11 +73,13 @@ export const unplugin = createUnplugin(() => {
       config: () => ({ optimizeDeps: { include: ['@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity'] } }),
       // When a barrel changes, Vite keeps what it has for the files that import it,
       // which would keep a component from being rewritten for the state it now gets.
+      // Vite 6 and later call `hotUpdate`, once for each environment.
       hotUpdate(this: any, { file }: { file: string }) {
-        const graph = this.environment.moduleGraph;
-        for (const importer of watchedBy.get(file) ?? []) {
-          for (const module of graph.getModulesByFile(importer) ?? []) graph.invalidateModule(module);
-        }
+        invalidateImporters(this.environment.moduleGraph, file);
+      },
+      // Vite 5 calls `handleHotUpdate`, which later versions still do for plugins without `hotUpdate`.
+      handleHotUpdate({ file, server }: { file: string; server: any }) {
+        invalidateImporters(server.moduleGraph, file);
       },
     },
   };

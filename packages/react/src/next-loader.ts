@@ -39,12 +39,22 @@ export function loaderFiles(context: LoaderContext): Files {
 export default function reRunesLoader(this: LoaderContext, source: string, inputMap?: unknown): void {
   const done = this.async();
   const file = this.resourcePath;
+  // Turbopack before 15.3 has no way to leave packages out of a rule.
+  if (/[\\/]node_modules[\\/]/.test(file)) return done(null, source, inputMap);
   const files = loaderFiles(this);
 
   const run = async () => {
     const shared = await sharedImports(files, file, source);
     // Turbopack drops loader source maps in places, so lines are kept too.
-    const out = transform(source, file, { marked: shared.size > 0, shared, retainLines: true });
+    const options = { marked: shared.size > 0, shared, retainLines: true };
+    let out;
+    try {
+      out = transform(source, file, { ...options, inputMap: inputMap as object | null | undefined });
+    } catch (error) {
+      // A map that cannot be read is not worth a failed build; a real error comes again.
+      if (!inputMap) throw error;
+      out = transform(source, file, options);
+    }
     if (out) done(null, out.code, out.map);
     else done(null, source, inputMap);
   };

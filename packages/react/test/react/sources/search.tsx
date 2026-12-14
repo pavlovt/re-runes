@@ -27,3 +27,31 @@ export function Filter() {
     </div>
   );
 }
+
+// Two parameters changed in one handler, and one changed from two components.
+export function Both() {
+  const a = useSearchParam('a');
+  const b = useSearchParam('b', { history: 'push' });
+  return (
+    <div>
+      <p data-testid="both">
+        {a.current}|{b.current}
+      </p>
+      <button
+        onClick={() => {
+          a.set('1');
+          b.set('2');
+        }}
+      >
+        both
+      </button>
+      <button onClick={() => a.set(a.current)}>same</button>
+      <button onClick={() => a.set('x')}>x</button>
+    </div>
+  );
+}
+
+export function Other() {
+  const c = useSearchParam('c');
+  return <button onClick={() => c.set('3')}>c</button>;
+}

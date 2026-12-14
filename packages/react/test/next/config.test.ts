@@ -86,6 +86,56 @@ describe('webpack', () => {
   });
 });
 
-test('refuses a config function', () => {
-  expect(() => withReRunes((() => ({})) as object)).toThrow('expects a config object');
+describe('webpack, with a webpack function of its own', () => {
+  const base = () => ({ module: { rules: [] as any[] } });
+  const ours = (rule: any) => !!rule.use?.[0]?.loader?.endsWith('next-loader.cjs');
+
+  test('adds its rule after what that function adds, so that it runs first', () => {
+    const result = wrap({
+      webpack(config) {
+        config.module.rules.push({ enforce: 'pre', theirs: true });
+        return config;
+      },
+    }).webpack!(base(), {});
+    expect(result.module.rules.map(ours)).toEqual([false, true]);
+  });
+
+  test('adds its rule to the config that function returns', () => {
+    const result = wrap({
+      webpack: () => ({ module: { rules: [{ theirs: true }] } }),
+    }).webpack!(base(), {});
+    expect(result.module.rules).toHaveLength(2);
+    expect(ours(result.module.rules[1])).toBe(true);
+  });
+
+  test('a function that returns a promise is waited for', async () => {
+    const result = await wrap({
+      webpack: async (config) => config,
+    }).webpack!(base(), {});
+    expect(result.module.rules.map(ours)).toEqual([true]);
+  });
+});
+
+describe('a config function', () => {
+  test('is wrapped, and the config it gives gets the setup', () => {
+    const wrapped = withReRunes(((phase: string, context: { defaultConfig: object }) => ({
+      reactCompiler: phase === 'phase-development-server',
+      seen: context.defaultConfig,
+    })) as object) as unknown as (phase: string, context: object) => Config & { reactCompiler: boolean };
+    const config = wrapped('phase-development-server', { defaultConfig: { a: 1 } });
+    expect(config.reactCompiler).toBe(true);
+    expect((config as any).seen).toEqual({ a: 1 });
+    expect(Object.keys(config.turbopack!.rules!)).toContain('*.tsx');
+    expect(typeof config.webpack).toBe('function');
+  });
+
+  test('an async one is waited for', async () => {
+    const wrapped = withReRunes((async () => ({ reactCompiler: true })) as object) as unknown as () => Promise<Config>;
+    const config = await wrapped();
+    expect(Object.keys(config.turbopack!.rules!)).toContain('*.tsx');
+  });
+});
+
+test.each([null, 'config', 3])('refuses %s, which is not a config', (value) => {
+  expect(() => withReRunes(value as unknown as object)).toThrow('expects a config object or function');
 });
