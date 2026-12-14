@@ -172,7 +172,7 @@ Verified with React 19.3 and `babel-plugin-react-compiler` 1.0.
 - A component re-renders for state it declares but reads only in handlers.
 - State held inside a built-in `Map`, an instance of a class without runes or a `$state.raw` array is not frozen or tracked.
 - `@re-runes/react/reactivity` (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`) subclasses the built-ins. Each carries the same record as an instance of a class with rune fields, so render gets a new view of it after a change and shared ones are covered by the server guard. Values held are not proxied, as in Svelte; during render they are given as snapshots. Made outside a component or hook, one has to be in a `*.rune` file.
-- Subscription is per top-level key of a state root, when the transform can list the keys (see "Decisions from M12"); otherwise per state root. `memo` children still skip unchanged parts.
+- Subscription is per top-level key of a state root, when the transform can list the keys and the runtime can tell the keys apart (see "Decisions from M12"); otherwise per state root. Arrays, accessors, methods, inherited keys, `$derived` fields and reactive built-ins follow the whole root. `memo` children still skip unchanged parts.
 - `===` with a snapshot from render is false. `indexOf`, `includes` and `lastIndexOf` of state arrays, and the keys of reactive `Map`s and `Set`s, map a snapshot back to its state.
 - A `$derived` in a component is kept between renders by the values it uses that are not state, as an assigned one is ("Decisions from M5"); one that uses a value declared below it, which those values cannot include, is recomputed on every render.
 - In development, a write during render to state created outside any component throws. A component's own state may be written, as `setState` during render may.
@@ -207,7 +207,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 
 **Server Components.** `@re-runes/react/internal` has a hook-free `react-server` build, brought forward from M7.
 
-**Setup.** `withReRunes` takes a config object, not a config function, and adds to the `turbopack.rules` and `webpack` that the config already has.
+**Setup.** `withReRunes` takes a config object or a config function (sync or async, M35), and adds to the `turbopack.rules` and `webpack` that the config already has. For Next.js 15.0 to 15.2, which read Turbopack's rules from `experimental.turbo` and have no conditions, it writes there (chosen by the installed version) and the loader leaves files in `node_modules` alone. Its webpack rule is added after the config's own `webpack` function, so that it runs first of the `pre` loaders.
 
 **Known limits:**
 
@@ -304,7 +304,7 @@ Result of go/no-go #2: **go**. Verified with Next.js 16.5.1 and React Compiler o
 **Known limits:**
 
 - Vite's React plugin adds no Fast Refresh code to `.ts` files, so adding a hook to a custom hook in one breaks the page until a reload, with or without runes.
-- Vite 6 or later is needed for barrels to update while the dev server runs. Only Vite 8 is tested.
+- Barrels update while the dev server runs on Vite 5 (`handleHotUpdate`) and on Vite 6 or later (`hotUpdate`). Only Vite 8 is tested.
 - Rollup, esbuild, webpack and Rspack are tested by building a tiny app, not in a browser or in watch mode.
 - The plugins need Node.js 20.19 or later, which `unplugin` requires.
 
@@ -508,6 +508,10 @@ declare function $derived<T>(value: T): T;
 - `@re-runes/react/next/navigation`: `useSearchParam`, for Client Components
 - `@re-runes/react/vite` (and other bundlers): unplugin entries
 - Peer dependency: `react ^19`
+
+### Two copies of a package (M36)
+
+The runtime keeps its state in module variables, so an ESM build and a CommonJS build of the same package in one process are two runtimes, and a signal made through one is not seen through the other. ESM-only exports and a `Symbol.for` registry of the singletons were left out: the first would break users of `require`, and the second would slow every read. Instead each build puts its version and format in at build time (`tsup.config.ts`) and registers on `globalThis` under `Symbol.for('re-runes.copies')`; in development, a copy that differs in version or format from one already there warns, once per pair (`packages/core/src/copies.ts`). Copies with the same version and format are not reported, because Next.js loads a package once for Server Components and once for the rest, on purpose; a duplicate install of one version goes unreported for the same reason. The shape of the registry is shared by all versions, so a later one must use a new key for another shape.
 
 ### Repo layout (M21, 2026-12-12)
 
