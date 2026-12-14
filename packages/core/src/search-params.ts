@@ -59,11 +59,19 @@ export class SearchParam<T> extends ReactiveValue<T> {
     super(
       () => readParam(window.location.search, name, options),
       (update) => {
-        window.addEventListener('popstate', update);
-        window.addEventListener(CHANGED, update);
+        // Every parameter hears of a change to the URL, but only one that changed its own wakes anyone.
+        let last = readParam(window.location.search, name, options);
+        const sync = () => {
+          const next = readParam(window.location.search, name, options);
+          if (Object.is(next, last)) return;
+          last = next;
+          update();
+        };
+        window.addEventListener('popstate', sync);
+        window.addEventListener(CHANGED, sync);
         return () => {
-          window.removeEventListener('popstate', update);
-          window.removeEventListener(CHANGED, update);
+          window.removeEventListener('popstate', sync);
+          window.removeEventListener(CHANGED, sync);
         };
       },
       readParam('', name, options),

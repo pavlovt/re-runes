@@ -114,3 +114,25 @@ test('default: null is kept when missing, removes the parameter on write, and sk
   expect(url()).toBe('/list');
   expect(q.current).toBeNull();
 });
+
+test('a change to one parameter does not wake the others', () => {
+  const page = searchParam('page', { default: 1, parse: Number });
+  const sort = searchParam('sort');
+  const pageRuns = vi.fn();
+  const sortRuns = vi.fn();
+  const stopPage = effect(() => void pageRuns(page.current));
+  const stopSort = effect(() => void sortRuns(sort.current));
+  sort.current = 'name';
+  expect(sortRuns).toHaveBeenCalledTimes(2);
+  expect(pageRuns).toHaveBeenCalledTimes(1);
+  page.current = 2;
+  expect(pageRuns).toHaveBeenCalledTimes(2);
+  expect(sortRuns).toHaveBeenCalledTimes(2);
+  // Back and Forward still wake whichever changed.
+  window.history.replaceState(null, '', '/list?sort=date&page=2');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  expect(sortRuns).toHaveBeenCalledTimes(3);
+  expect(pageRuns).toHaveBeenCalledTimes(2);
+  stopPage();
+  stopSort();
+});

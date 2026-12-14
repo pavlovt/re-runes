@@ -56,6 +56,7 @@ export const views = { Row() { return <b>{cart.n}</b>; } };`, 'Row reads cart', 
   ['$effect as a field value', inModule('class A { x = $effect(() => {}); }'), 'statement of its own', '$effect(()', 'a.rune.ts'],
   ['a $derived field reading module state', inModule('let total = $state(1);\nclass A { d = $derived(total + 1); }'), 'cannot read total', 'total + 1', 'a.rune.ts'],
   ['a $derived field reading shared state', inModule("import { cart } from './cart.rune';\nclass A { d = $derived.by(() => cart.items.length); }"), 'cannot read cart', 'cart.items', 'a.rune.ts'],
+  ['a $derived field reading a window value', inModule("import { innerWidth } from '@re-runes/react/reactivity/window';\nclass A { d = $derived(innerWidth.current * 2); }"), 'cannot read innerWidth', 'innerWidth.current', 'a.rune.ts'],
 
   // What it may initialize
   ['as an argument', inComponent('on($state(0));'), 'variable of its own', '$state(0)'],
@@ -154,6 +155,12 @@ test.each(cases)('%s', (_, code, message, at, filename = 'a.tsx') => {
   expect(error.loc).toEqual(position(code, at));
   expect(error.message).toContain(`${filename}:${error.loc.line}:${error.loc.column + 1}`);
   expect(error.frame).toContain('^');
+});
+
+test('a $derived field reading state that a barrel leads to', () => {
+  const code = inModule("import { cart } from './store';\nclass A { d = $derived(cart.n); }");
+  expect(() => transform(code, 'a.rune.ts')).not.toThrow();
+  expect(() => transform(code, 'a.rune.ts', { shared: new Set(['./store']) })).toThrow('cannot read cart');
 });
 
 describe('what is allowed', () => {

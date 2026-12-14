@@ -977,7 +977,7 @@ class Transform {
     for (const binding of Object.values(this.program.scope.bindings)) {
       const name = binding.identifier.name;
       // A capitalized import is a class, in the way these things are named.
-      const shared = this.runes.has(binding) || (isRuneImport(binding) && !COMPONENT_NAME.test(name));
+      const shared = this.runes.has(binding) || (this.isSharedImport(binding) && !COMPONENT_NAME.test(name));
       if (!shared) continue;
       for (const path of binding.referencePaths) {
         if (path.node !== argument.node && !path.isDescendant(argument)) continue;
@@ -2339,14 +2339,6 @@ function isReactClass(node: t.Class): boolean {
   let base = node.superClass;
   if (t.isMemberExpression(base)) base = base.property as t.Expression;
   return t.isIdentifier(base) && (base.name === 'Component' || base.name === 'PureComponent');
-}
-
-/** An import of a `*.rune` path. */
-function isRuneImport(binding: Binding): boolean {
-  return (
-    binding.kind === 'module' &&
-    RUNE_IMPORT.test((binding.path.parent as t.ImportDeclaration).source.value)
-  );
 }
 
 /** A module binding that cannot be reactive state. */

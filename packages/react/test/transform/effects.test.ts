@@ -52,6 +52,7 @@ describe('inputs of an effect', () => {
     ['not a primitive', 'const n = props.a + 1;\n$effect(() => log(n));', 'n'],
     ['not what a hook returns', 'const m = useMemo(() => ({}), []);\n$effect(() => log(m));', 'm'],
     ['an object literal holding a hook result', 'const opts = { value: useThing() };\n$effect(() => log(opts));', '$$fresh(opts)'],
+    ['a default in a pattern of a hook result', 'const { list = [] } = useItems();\n$effect(() => log(list));', '$$fresh(list)'],
     ['a hook result with a fallback literal', 'const list = useItems() ?? [];\n$effect(() => log(list));', '$$fresh(list)'],
     ['a conditional between a hook and a literal', 'const alt = props.on ? useA() : { a: 1 };\n$effect(() => log(alt));', '$$fresh(alt)'],
     ['a local function behind a type assertion', 'const f = (() => log(props.x)) as () => void;\n$effect(() => f());', 'props?.x'],
