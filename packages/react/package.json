@@ -1,7 +1,7 @@
 {
   "name": "@re-runes/react",
   "version": "0.7.10",
-  "description": "Svelte 5 runes for React and Next.js: $state, $derived and $effect",
+  "description": "Svelte 5 runes for React, Vue and Angular: $state, $derived and $effect",
   "keywords": [
     "react",
     "nextjs",

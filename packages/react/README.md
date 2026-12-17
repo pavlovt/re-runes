@@ -2,7 +2,7 @@
 
 <img src="https://raw.githubusercontent.com/pavlovt/re-runes/main/.github/banner-text-left.png" alt="re-runes: State is a variable. $state, $derived and $effect in React" width="100%">
 
-Svelte 5 runes (`$state`, `$derived`, `$effect`) for React and Next.js. For Vue see [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue), and for Angular [`@re-runes/angular`](https://www.npmjs.com/package/@re-runes/angular).
+Svelte 5 runes (`$state`, `$derived`, `$effect`) for React, Vue and Angular. For Vue see [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue), and for Angular [`@re-runes/angular`](https://www.npmjs.com/package/@re-runes/angular).
 
 ```tsx file=counter.tsx
 import { $derived, $state } from '@re-runes/react';
