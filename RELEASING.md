@@ -41,4 +41,6 @@ Commit the result and push it to `main`. Then start the **Publish** workflow fro
 npm run website -- D:\work\pavlovt.github.io
 ```
 
+The changelog page is generated from the `CHANGELOG.md` of the packages, so run this step after `changeset version`.
+
 Look at what changed there, then commit and push it. It is live a minute or two after the push.

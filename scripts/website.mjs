@@ -89,6 +89,7 @@ const ORIGIN = 'https://pavlovt.github.io/';
 /** The first paragraph of a page, as plain text of about 160 characters, for its description. */
 function summary(markdown, title, name) {
   if (name === 'README') return 're-runes documentation: Svelte 5 runes for React, Vue and Angular, with guides for $state, $derived, $effect, server rendering and the build tools.';
+  if (name === 'changelog') return 're-runes changelog: what changed in each release of @re-runes/react, vue, angular, core and transform, newest first.';
   if (name === 'faq') return 're-runes FAQ: supported versions of React, Vue and Angular, TypeScript setup, and answers to common questions about Svelte 5 runes.';
   const paragraph = markdown
     .replace(/```[\s\S]*?```/g, '')
@@ -146,7 +147,44 @@ for (const line of read('docs/README.md').split('\n')) {
   if (section) sections.push({ title: section, pages: [] });
   else if (entry) sections.at(-1).pages.push({ title: entry[1], name: entry[2] });
 }
+// The changelog is generated from the CHANGELOG.md of the packages, not written in docs/.
+const changelog = { title: 'Changelog', name: 'changelog' };
+sections.find((section) => section.title === 'Reference').pages.push(changelog);
 const pages = sections.flatMap((section) => section.pages);
+
+/** The entries of every package, newest version first; what has no text of its own is left out. */
+function changelogMarkdown() {
+  const versions = new Map();
+  for (const folder of ['react', 'vue', 'angular', 'core', 'transform']) {
+    const text = read(`packages/${folder}/CHANGELOG.md`);
+    const label = `@re-runes/${folder}`;
+    for (const block of text.split(/^## /m).slice(1)) {
+      const version = block.split('\n')[0].trim();
+      const entries = block
+        .split(/^- /m)
+        .slice(1)
+        .map((entry) => entry.replace(/^[0-9a-f]{7}: /, '').replaceAll('](docs/', '](').trim())
+        .filter((entry) => !/^(Updated dependencies|@re-runes\/[\w-]+@[\d.]+)/.test(entry));
+      for (const entry of entries) {
+        const found = versions.get(version) ?? new Map();
+        found.set(entry, [...(found.get(entry) ?? []), label]);
+        versions.set(version, found);
+      }
+    }
+  }
+  const order = (version) => version.split('.').map(Number);
+  const newest = [...versions.keys()].sort((a, b) => {
+    const [x, y] = [order(a), order(b)];
+    return (y[0] - x[0]) || (y[1] - x[1]) || (y[2] - x[2]);
+  });
+  const sections_ = newest.map(
+    (version) =>
+      `## ${version}\n\n${[...versions.get(version)]
+        .map(([entry, labels]) => `- **${labels.map((label) => `\`${label}\``).join(', ')}**: ${entry.replace(/\n\s+/g, ' ')}`)
+        .join('\n')}\n`,
+  );
+  return `# Changelog\n\nWhat changed in each release. The packages share one version, so a release lists what changed in each of them. Generated from the \`CHANGELOG.md\` of every package.\n\n${sections_.join('\n')}`;
+}
 
 function sidebar(current) {
   const up = current === 'README' ? '' : '../';
@@ -164,7 +202,7 @@ function sidebar(current) {
 }
 
 function docsPage(name) {
-  const markdown = read(`docs/${name}.md`);
+  const markdown = name === 'changelog' ? changelogMarkdown() : read(`docs/${name}.md`);
   const title = plain(/^# (.+)$/m.exec(markdown)?.[1] ?? name);
   const index = pages.findIndex((page) => page.name === name);
   const turn = (page, label) =>
