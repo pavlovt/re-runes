@@ -9,7 +9,7 @@ import { filters, reaction, stop } from '../sources/recipes-reaction.rune';
 test('the docs show the code that is tested', () => {
   const page = readFileSync('../../docs/recipes.md', 'utf8').replaceAll('\r\n', '\n');
   for (const file of ['recipes-history.rune.ts', 'recipes-reaction.rune.ts', 'recipes-editor.tsx']) {
-    const source = readFileSync(`test/react/sources/${file}`, 'utf8').trim();
+    const source = readFileSync(`test/react/sources/${file}`, 'utf8').replaceAll('\r\n', '\n').trim();
     // The docs name the files by what they do.
     expect(page, file).toContain(source.replace("'./recipes-history.rune'", "'./history.rune'"));
   }
