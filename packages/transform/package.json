@@ -1,6 +1,6 @@
 {
   "name": "@re-runes/transform",
-  "version": "0.11.4",
+  "version": "0.12.0",
   "description": "The compiler of re-runes for frameworks with handles: rewrites $state, $derived and $effect into a framework's own reactivity",
   "keywords": [
     "runes",

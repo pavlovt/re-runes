@@ -1,5 +1,11 @@
 # @re-runes/core
 
+## 0.12.0
+
+### Minor Changes
+
+- 0bbd6f2: New: `resource()`, server data as state: a fetch that follows state, with a cache (`staleTime`, `max`, `keepPrevious`, `invalidate`, `refetchOnFocus`), `load()`, `dehydrate()` and a `hydrate` option so a page rendered on the server hydrates without a second request. Vue and Angular: a source that reads a ref or a signal is followed. ESLint: `resource` is a state factory. See docs/resource.md.
+
 ## 0.11.4
 
 No changes in this release.

@@ -1,6 +1,6 @@
 {
   "name": "@re-runes/vue",
-  "version": "0.11.4",
+  "version": "0.12.0",
   "description": "Svelte 5 runes for Vue: $state, $derived and $effect",
   "keywords": [
     "vue",
@@ -130,8 +130,8 @@
     }
   },
   "dependencies": {
-    "@re-runes/core": "^0.11.4",
-    "@re-runes/transform": "^0.11.4"
+    "@re-runes/core": "^0.12.0",
+    "@re-runes/transform": "^0.12.0"
   },
   "devDependencies": {
     "@vue/test-utils": "^2.6.0",
