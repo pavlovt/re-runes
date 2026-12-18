@@ -313,7 +313,84 @@ export function Saving({ save }: { save: (name: string) => Promise<void> }) {
 ## With other form code
 
 - **Uncontrolled forms.** Inputs with `defaultValue` and a read of `new FormData(event.currentTarget)` in the submit handler need no state at all. Runes help only for what the page shows while the user types.
-- **Form libraries.** React Hook Form, Formik and the like keep their own state and do not use `$state`. re-runes only changes what it compiles, so they are used as before; this page's samples do not cover them.
+- **Form libraries.** Formik and the like keep their own state and do not use `$state`. re-runes only changes what it compiles, so they are used as before. React Hook Form has its own section below.
+
+## React Hook Form
+
+React Hook Form keeps the values of the fields itself, in refs, so `$state` has no part in them. The two work side by side in one component: `useForm` is called as always, and runes hold what surrounds the form, such as the status of a save and a count. The form reads like this:
+
+```tsx file=hook-form-signup.tsx
+import { $derived, $effect, $state } from '@re-runes/react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
+
+interface Values {
+  name: string;
+  email: string;
+  seats: number;
+}
+
+export function HookFormSignup({ save }: { save: (values: Values) => Promise<void> }) {
+  const { register, control, handleSubmit, reset, subscribe, formState } = useForm<Values>({
+    defaultValues: { name: '', email: '', seats: 1 },
+  });
+  // The state around the form is runes.
+  let status = $state<'editing' | 'saving' | 'saved' | 'failed'>('editing');
+  let edits = $state(0);
+
+  // useWatch re-renders on each change of the field, and $derived follows it.
+  // (watch() would do the same, but React Compiler refuses to compile a component that calls it.)
+  const name = useWatch({ control, name: 'name' });
+  const greeting = $derived(name ? `Hello, ${name}` : 'Hello, stranger');
+
+  // subscribe() reports a change without a render. It returns its cleanup, which an effect passes on.
+  $effect(() => subscribe({ formState: { values: true }, callback: () => (edits += 1) }));
+
+  const submit = handleSubmit(async (values) => {
+    status = 'saving';
+    try {
+      await save(values);
+      status = 'saved';
+      reset();
+    } catch {
+      status = 'failed';
+    }
+  });
+
+  return (
+    <form onSubmit={submit}>
+      <input aria-label="name" {...register('name', { required: 'Name is required' })} />
+      {formState.errors.name && <p role="alert">{formState.errors.name.message}</p>}
+
+      <input aria-label="email" {...register('email', { pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter an email address' } })} />
+      {formState.errors.email && <p role="alert">{formState.errors.email.message}</p>}
+
+      <Controller
+        control={control}
+        name="seats"
+        render={({ field }) => (
+          <input aria-label="seats" type="number" min={1} value={field.value} onChange={(event) => field.onChange(event.target.valueAsNumber || 1)} onBlur={field.onBlur} />
+        )}
+      />
+
+      <button type="submit" disabled={formState.isSubmitting}>
+        Sign up
+      </button>
+      <output>{greeting}</output>
+      <output aria-label="status">{status}</output>
+      <output aria-label="edits">{edits}</output>
+    </form>
+  );
+}
+```
+
+What to notice:
+
+- **`register` and `Controller` are used as before.** The first is for native inputs, the second for a controlled one. `handleSubmit` may be an `async` function that writes `$state` after the `await`.
+- **`$derived` follows `useWatch`.** `useWatch` re-renders the component when the field changes, and the `$derived` is computed again with the new value. The same goes for the `watch('name')` call that returns a value.
+- **A change without a render is a `subscribe`.** `subscribe({ ... callback })` returns the function that stops it, which is what an `$effect` returns as its cleanup. The callback writes the `$state`, and `edits` is shown.
+- **React Compiler and `watch()`.** React Compiler refuses to compile a component that calls `watch()` from `useForm` (it says that the function cannot be memoized safely), and with `panicThreshold: 'all_errors'` the build stops. By default the compiler skips the component, which then is not memoized. `useWatch` and `subscribe` have no such trouble, which is why the sample uses them.
+
+The sample is run by the test suite with `react-hook-form` installed, with and without React Compiler.
 
 ## Next
 
