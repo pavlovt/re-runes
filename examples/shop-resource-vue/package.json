@@ -1,0 +1,25 @@
+{
+  "name": "re-runes-example-shop-resource-vue",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of ['node_modules/@re-runes', 'node_modules/.vite']) fs.rmSync(d, { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "test": "npm run refresh && vue-tsc --noEmit && playwright test"
+  },
+  "dependencies": {
+    "@re-runes/core": "file:../../packages/core",
+    "@re-runes/vue": "file:../../packages/vue",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.65.2",
+    "@types/node": "^22",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "~5.9",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.2.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "re-runes-example-shop-resource",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of ['node_modules/@re-runes', 'node_modules/.vite']) fs.rmSync(d, { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "test": "npm run refresh && tsc && playwright test"
+  },
+  "dependencies": {
+    "@re-runes/core": "file:../../packages/core",
+    "@re-runes/react": "file:../../packages/react",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.17",
+    "@playwright/test": "^1.65.2",
+    "@rolldown/plugin-babel": "^0.3.2",
+    "@types/node": "^22",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "typescript": "~5.9",
+    "vite": "^8.4.1"
+  }
+}

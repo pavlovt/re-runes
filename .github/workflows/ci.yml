@@ -175,3 +175,97 @@ jobs:
         working-directory: examples/angular
       - run: npx playwright test
         working-directory: examples/angular
+
+  # The online shop with resource() in the browser: dev server and production build.
+  shop-resource:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/shop-resource/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built packages.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/shop-resource
+      - run: npx tsc
+        working-directory: examples/shop-resource
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/shop-resource
+      - run: npx playwright test
+        working-directory: examples/shop-resource
+
+  # The same shop with TanStack Query: dev server and production build.
+  shop-tanstack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/shop-tanstack/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built packages.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/shop-tanstack
+      - run: npx tsc
+        working-directory: examples/shop-tanstack
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/shop-tanstack
+      - run: npx playwright test
+        working-directory: examples/shop-tanstack
+
+  # The same shop with resource() in Vue: dev server and production build.
+  shop-resource-vue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/shop-resource-vue/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built packages.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/shop-resource-vue
+      - run: npx vue-tsc --noEmit
+        working-directory: examples/shop-resource-vue
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/shop-resource-vue
+      - run: npx playwright test
+        working-directory: examples/shop-resource-vue
+
+  # The same shop with resource() in Angular: dev server and a production build.
+  shop-resource-angular:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/shop-resource-angular/package-lock.json
+      - run: npm ci
+      # Before installing the example, which copies the built packages.
+      - run: npm run build
+      - run: npm ci
+        working-directory: examples/shop-resource-angular
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/shop-resource-angular
+      - run: npx playwright test
+        working-directory: examples/shop-resource-angular

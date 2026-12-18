@@ -2,6 +2,7 @@ import { Component, ChangeDetectionStrategy, Injectable, inject, input } from '@
 import { $state, $derived, $effect, untrack } from '@re-runes/angular';
 import { RouterOutlet } from '@angular/router';
 import { Browser } from './browser';
+import { ResourceDemo } from './resource-demo';
 import { Todo, todos, cart, add, stats } from './todos.rune';
 
 class Counter {
@@ -32,11 +33,12 @@ export class Child {
 
 @Component({
   selector: 'app-root',
-  imports: [Child, Browser, RouterOutlet],
+  imports: [Child, Browser, ResourceDemo, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-child name="abc" />
     <app-browser />
+    <app-resource />
     <router-outlet />
     <button id="login" (click)="session.user = 'bob'">{{ session.upper }}</button>
     <button id="counter" (click)="count = count + 1">{{ count }} / {{ double }} {{ label }}</button>

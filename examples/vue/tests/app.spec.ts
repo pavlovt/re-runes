@@ -99,3 +99,28 @@ test('listeners go with the component', async ({ page }) => {
   await expect(page.locator('#wide')).toBeVisible();
   expect(await count()).toBe(1);
 });
+
+test('resource: follows shared state, and keeps an answer per filter', async ({ page }) => {
+  const problems = watchConsole(page);
+  const fetches = () => page.evaluate(() => (window as any).resourceFetches ?? 0);
+  await page.goto('/');
+  await expect(page.locator('#res-status')).toHaveText('ready');
+  await expect(page.locator('#res-list li')).toHaveText(['Write', 'Test']);
+  expect(await fetches()).toBe(1);
+
+  await page.click('#res-filter');
+  await expect(page.locator('#res-list li')).toHaveText(['Write']);
+  await expect(page.locator('#res-status')).toHaveText('ready');
+  expect(await fetches()).toBe(2);
+
+  // Back to the first filter: its list shows from the cache, with no request.
+  await page.click('#res-filter');
+  await expect(page.locator('#res-list li')).toHaveText(['Write', 'Test']);
+  await expect(page.locator('#res-status')).toHaveText('ready');
+  expect(await fetches()).toBe(2);
+
+  await page.click('#res-reload');
+  await expect.poll(fetches).toBe(3);
+  await expect(page.locator('#res-status')).toHaveText('ready');
+  expect(problems).toEqual([]);
+});

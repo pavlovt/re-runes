@@ -18,7 +18,8 @@ declare global {
   }
 }
 
-export function fetchTodos(status: 'all' | 'open'): Promise<Todo[]> {
+// `signal` is what a real `fetch(url, { signal })` takes; the stand-in has nothing to abort.
+export function fetchTodos(status: 'all' | 'open', _signal?: AbortSignal): Promise<Todo[]> {
   window.fetches = (window.fetches ?? 0) + 1;
   return later(status === 'open' ? todos.filter((todo) => !todo.done) : todos);
 }
