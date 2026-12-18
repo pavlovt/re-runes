@@ -91,7 +91,9 @@ export class Todo {
 For an app rendered on the server and hydrated, add the plugin, so that values from the browser first give what the server gave:
 
 ```ts
+import { createSSRApp } from 'vue';
 import { hydration } from '@re-runes/vue';
+import App from './App.vue';
 
 createSSRApp(App).use(hydration).mount('#app');
 ```
@@ -114,6 +116,8 @@ createSSRApp(App).use(hydration).mount('#app');
 - [React, Vue and Angular](https://github.com/pavlovt/re-runes/blob/main/docs/frameworks.md)
 - [Getting started with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-getting-started.md)
 - [Coming from `ref` and `reactive`](https://github.com/pavlovt/re-runes/blob/main/docs/vue-coming-from-ref-reactive.md)
+- [`$derived` and `$effect`](https://github.com/pavlovt/re-runes/blob/main/docs/vue-derived-and-effect.md)
+- [Recipes](https://github.com/pavlovt/re-runes/blob/main/docs/vue-recipes.md)
 - [Server rendering with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-server-rendering.md)
 - [Vue limits](https://github.com/pavlovt/re-runes/blob/main/docs/vue-limits.md): read these before relying on it.
 

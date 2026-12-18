@@ -42,4 +42,5 @@ Props, emits, slots, `v-model`, `provide` and `inject`, the router and the `watc
 ## Next
 
 - [Getting started with Vue](vue-getting-started.md)
+- [`$derived` and `$effect`](vue-derived-and-effect.md)
 - [Vue limits](vue-limits.md)

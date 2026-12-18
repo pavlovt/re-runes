@@ -38,4 +38,5 @@ re-runes for Angular writes `signal`, `computed`, `linkedSignal` and `afterRende
 ## Next
 
 - [Getting started with Angular](angular-getting-started.md)
+- [`$derived` and `$effect`](angular-derived-and-effect.md)
 - [Angular limits](angular-limits.md)
