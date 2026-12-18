@@ -2,12 +2,12 @@
 // `ReactiveSet` are Vue's own. The others are built on `@re-runes/core` and reach Vue through
 // the bridge (see bridge.ts): they last as long as the component that made them, or for ever
 // when made at module level.
-import { reactive } from 'vue';
+import { effectScope, reactive, watch } from 'vue';
 import * as core from '@re-runes/core/reactivity';
 import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 
-export type { PersistedOptions, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
 /** A `Map` that Vue follows. */
 export class ReactiveMap<K, V> extends Map<K, V> {
@@ -85,6 +85,74 @@ export function searchParam(name: string, options?: core.SearchParamOptions<stri
 export function searchParam<T>(name: string, options: core.SearchParamOptions<T> & { default: T; parse: (text: string) => T }): SearchParam<T>;
 export function searchParam<T>(name: string, options?: core.SearchParamOptions<T>): SearchParam<T> {
   return new SearchParam<T>(name, options);
+}
+
+/**
+ * A source that reads Vue's state is not followed by core's graph, so Vue's own `watch` tells it
+ * when the source may have a new value. It runs while the resource is followed.
+ */
+function followed(source: () => unknown): () => unknown {
+  const read = core.createSubscriber((update) => {
+    // Not in the scope of the component that read it first: that one may go while others still read.
+    const scope = effectScope(true);
+    scope.run(() =>
+      watch(
+        () => {
+          try {
+            return source();
+          } catch (error) {
+            // The resource reports it as `error`.
+            return error;
+          }
+        },
+        update,
+        { flush: 'sync', deep: true },
+      ),
+    );
+    return () => scope.stop();
+  });
+  return () => {
+    read();
+    return source();
+  };
+}
+
+/** The arguments of a resource, with a source that Vue's state can change followed. */
+function followedArgs(args: unknown[]): [never, never, never] {
+  if (typeof args[1] !== 'function') return [args[0], args[1], args[2]] as [never, never, never];
+  const source = args[0] as () => unknown;
+  const options = { ...(args[2] as core.ResourceOptions<unknown> | undefined) };
+  options.name ??= source.name || undefined;
+  return [followed(source), args[1], options] as [never, never, never];
+}
+
+/** Server data followed by Vue: `current`, `loading` and `error` are reads, the methods are not. */
+export class Resource<T> extends core.Resource<T> {
+  constructor(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>);
+  constructor(
+    source: () => unknown,
+    fetcher: (source: any, context: core.ResourceContext) => Promise<T>,
+    options?: core.ResourceOptions<T>,
+  );
+  constructor(...args: unknown[]) {
+    super(...followedArgs(args));
+    return bridged(
+      bridgeOwner(this),
+      () => this.loading,
+      (key) => key !== 'current' && key !== 'loading' && key !== 'error',
+    );
+  }
+}
+
+/** A fetch that follows state; see `resource` of `@re-runes/core/reactivity`. */
+export function resource<T>(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>): core.Resource<T>;
+export function resource<S, T>(
+  source: () => S,
+  fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,
+  options?: core.ResourceOptions<T>,
+): core.Resource<T>;
+export function resource(...args: unknown[]): core.Resource<unknown> {
+  return new (Resource as new (...args: unknown[]) => Resource<unknown>)(...args);
 }
 
 /** Whether a media query matches, followed while its component lives. */

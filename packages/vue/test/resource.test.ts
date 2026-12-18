@@ -1,0 +1,148 @@
+import { mount } from '@vue/test-utils';
+import { defineComponent, h, nextTick, ref } from 'vue';
+import { expect, it } from 'vitest';
+import { resource } from '@re-runes/vue/reactivity';
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it('follows a resource: loading, then data, then a refetch', async () => {
+  const answers: ((value: string) => void)[] = [];
+  const signals: AbortSignal[] = [];
+  const data = resource(
+    () => 'a',
+    (arg, { signal }) => {
+      signals.push(signal);
+      return new Promise<string>((resolve) => answers.push((value) => resolve(arg + value)));
+    },
+  );
+  const shown = ref(true);
+  const View = defineComponent(() => () =>
+    shown.value ? h('p', { id: 'r' }, `${data.loading ? 'loading' : 'done'}:${data.current ?? '-'}`) : null,
+  );
+  const w = mount(View);
+  expect(w.get('#r').text()).toBe('loading:-');
+  answers[0]!('1');
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('done:a1');
+
+  void data.refetch();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('loading:a1');
+  answers[1]!('2');
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('done:a2');
+  // Methods are not reads.
+  expect(data.dehydrate()).toEqual({ key: '"a"', data: 'a2' });
+  expect(typeof data.load).toBe('function');
+
+  void data.refetch();
+  w.unmount();
+  expect(signals).toHaveLength(3);
+});
+
+it('follows a source that reads Vue state', async () => {
+  const id = ref('a');
+  const arg: string[] = [];
+  const data = resource(
+    () => id.value,
+    (value) => {
+      arg.push(value);
+      return Promise.resolve(value.toUpperCase());
+    },
+  );
+  const View = defineComponent(() => () => h('p', { id: 'r' }, `${data.loading ? 'loading' : 'done'}:${data.current ?? '-'}`));
+  const w = mount(View);
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('done:A');
+  id.value = 'b';
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('done:B');
+  expect(arg).toEqual(['a', 'b']);
+  id.value = 'a';
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('done:A');
+  expect(arg).toEqual(['a', 'b', 'a']);
+  w.unmount();
+});
+
+it('a resource made at module level keeps following its source when the component that read it first goes', async () => {
+  const id = ref('a');
+  const asked: string[] = [];
+  const data = resource(
+    () => id.value,
+    (value) => {
+      asked.push(value);
+      return Promise.resolve(value.toUpperCase());
+    },
+  );
+  // A reads it in `setup`, as the first reader.
+  const A = defineComponent(() => {
+    const seen = data.loading;
+    return () => h('i', { id: 'a' }, String(seen));
+  });
+  const B = defineComponent(() => () => h('p', { id: 'b' }, `${data.current ?? '-'}`));
+  const showA = ref(true);
+  const Host = defineComponent(() => () => [showA.value ? h(A) : null, h(B)]);
+  const w = mount(Host);
+  await settle();
+  await nextTick();
+  expect(w.get('#b').text()).toBe('A');
+
+  showA.value = false;
+  await nextTick();
+  id.value = 'b';
+  await settle();
+  await nextTick();
+  expect(asked).toEqual(['a', 'b']);
+  expect(w.get('#b').text()).toBe('B');
+  w.unmount();
+});
+
+it('stops following the source when the component that made the resource goes', async () => {
+  const id = ref('a');
+  const asked: string[] = [];
+  let data!: ReturnType<typeof resource<string, string>>;
+  const View = defineComponent(() => {
+    data = resource(
+      () => id.value,
+      (value) => {
+        asked.push(value);
+        return Promise.resolve(value);
+      },
+    );
+    return () => h('p', {}, data.current ?? '-');
+  });
+  const w = mount(View);
+  await settle();
+  w.unmount();
+  await settle();
+  id.value = 'b';
+  await settle();
+  expect(asked).toEqual(['a']);
+});
+
+it('a source that throws is an error, not an exception in the write that caused it', async () => {
+  const bad = ref(false);
+  const data = resource(
+    () => {
+      if (bad.value) throw new Error('bad source');
+      return 'a';
+    },
+    (value) => Promise.resolve(value),
+  );
+  const View = defineComponent(() => () => h('p', { id: 'r' }, `${data.current ?? '-'}:${String((data.error as Error | undefined)?.message)}`));
+  const w = mount(View);
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('a:undefined');
+  expect(() => (bad.value = true)).not.toThrow();
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('-:bad source');
+  w.unmount();
+});

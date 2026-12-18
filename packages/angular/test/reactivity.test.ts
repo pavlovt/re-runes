@@ -1,4 +1,4 @@
-import { ApplicationRef, computed, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext } from '@angular/core';
+import { ApplicationRef, computed, signal as signalOf, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,6 +11,7 @@ import {
   createSubscriber,
   entryState,
   persisted,
+  resource,
   searchParam,
 } from '../src/reactivity.ts';
 import { innerWidth } from '../src/window.ts';
@@ -129,6 +130,82 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     await settle();
     expect(view()).toBe(8);
     expect(JSON.parse(localStorage.getItem('re-runes-test')!)).toEqual({ n: 8 });
+  });
+
+  it('follows a resource: loading, then data', async () => {
+    let answer!: (value: string) => void;
+    const data = resource(
+      () => 'a',
+      (arg) => new Promise<string>((resolve) => (answer = (value) => resolve(arg + value))),
+    );
+    const view = inContext(() => computed(() => `${data.loading ? 'loading' : 'done'}:${data.current ?? '-'}`));
+    expect(view()).toBe('loading:-');
+    answer('1');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('done:a1');
+    expect(data.dehydrate()).toEqual({ key: '"a"', data: 'a1' });
+  });
+
+  it('follows a source that reads signals', async () => {
+    const id = signalOf('a');
+    const asked: string[] = [];
+    const data = resource(
+      () => id(),
+      (value) => {
+        asked.push(value);
+        return Promise.resolve(value.toUpperCase());
+      },
+    );
+    const view = inContext(() => computed(() => `${data.loading ? 'loading' : 'done'}:${data.current ?? '-'}`));
+    expect(view()).toBe('loading:-');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('done:A');
+    id.set('b');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('done:B');
+    expect(asked).toEqual(['a', 'b']);
+  });
+
+  it('stops following the source when the injection context is destroyed', async () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const id = signalOf('a');
+    const asked: string[] = [];
+    const data = runInInjectionContext(injector, () =>
+      resource(
+        () => id(),
+        (value) => {
+          asked.push(value);
+          return Promise.resolve(value);
+        },
+      ),
+    );
+    const view = runInInjectionContext(injector, () => computed(() => data.current ?? '-'));
+    view();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual(['a']);
+    injector.destroy();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    id.set('b');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual(['a']);
+  });
+
+  it('a source that throws is an error, with no exception from the watch', async () => {
+    const bad = signalOf(false);
+    const data = resource(
+      () => {
+        if (bad()) throw new Error('bad source');
+        return 'a';
+      },
+      (value) => Promise.resolve(value),
+    );
+    const view = inContext(() => computed(() => `${data.current ?? '-'}:${String((data.error as Error | undefined)?.message)}`));
+    expect(view()).toBe('-:undefined');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('a:undefined');
+    bad.set(true);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('-:bad source');
   });
 
   it('follows searchParam', async () => {

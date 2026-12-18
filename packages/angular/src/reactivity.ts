@@ -1,11 +1,12 @@
 // Reactive built-ins and values from outside, as in `svelte/reactivity`. They are built on
 // `@re-runes/core` and reach Angular through the bridge (see bridge.ts): they last as long as
 // the injection context that made them (a component, a service), or for ever when made at module level.
+import { createWatch } from '@angular/core/primitives/signals';
 import * as core from '@re-runes/core/reactivity';
 import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 
-export type { PersistedOptions, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);
@@ -86,6 +87,77 @@ export function searchParam(name: string, options?: core.SearchParamOptions<stri
 export function searchParam<T>(name: string, options: core.SearchParamOptions<T> & { default: T; parse: (text: string) => T }): SearchParam<T>;
 export function searchParam<T>(name: string, options?: core.SearchParamOptions<T>): SearchParam<T> {
   return new SearchParam<T>(name, options);
+}
+
+/**
+ * A source that reads Angular's signals is not followed by core's graph, so a watch of Angular's
+ * tells it when the source may have a new value. It runs while the resource is followed, and
+ * needs no injection context. It runs again in a microtask, as Angular does not allow a write
+ * in the middle of a notification.
+ */
+function followed(source: () => unknown): () => unknown {
+  const read = core.createSubscriber((update) => {
+    let alive = true;
+    const watch = createWatch(
+      () => {
+        try {
+          source();
+        } catch {
+          // The resource reports it as `error`.
+        }
+      },
+      (w) =>
+        queueMicrotask(() => {
+          if (!alive) return;
+          w.run();
+          update();
+        }),
+      true,
+    );
+    watch.run();
+    return () => {
+      alive = false;
+      watch.destroy();
+    };
+  });
+  return () => {
+    read();
+    return source();
+  };
+}
+
+/** The arguments of a resource, with a source that Angular's signals can change followed. */
+function followedArgs(args: unknown[]): [never, never, never] {
+  if (typeof args[1] !== 'function') return [args[0], args[1], args[2]] as [never, never, never];
+  const source = args[0] as () => unknown;
+  const options = { ...(args[2] as core.ResourceOptions<unknown> | undefined) };
+  options.name ??= source.name || undefined;
+  return [followed(source), args[1], options] as [never, never, never];
+}
+
+/** Server data followed by Angular: `current`, `loading` and `error` are reads, the methods are not. */
+export class Resource<T> extends core.Resource<T> {
+  constructor(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>);
+  constructor(
+    source: () => unknown,
+    fetcher: (source: any, context: core.ResourceContext) => Promise<T>,
+    options?: core.ResourceOptions<T>,
+  );
+  constructor(...args: unknown[]) {
+    super(...followedArgs(args));
+    return follow(this, () => this.loading, (key) => key !== 'current' && key !== 'loading' && key !== 'error');
+  }
+}
+
+/** A fetch that follows state; see `resource` of `@re-runes/core/reactivity`. */
+export function resource<T>(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>): core.Resource<T>;
+export function resource<S, T>(
+  source: () => S,
+  fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,
+  options?: core.ResourceOptions<T>,
+): core.Resource<T>;
+export function resource(...args: unknown[]): core.Resource<unknown> {
+  return new (Resource as new (...args: unknown[]) => Resource<unknown>)(...args);
 }
 
 /** Whether a media query matches, followed while its component lives. */

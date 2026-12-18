@@ -1,0 +1,233 @@
+// What a class instance holds in its rune fields and runs while it is followed (a `resource`, a
+// `MediaQuery`, a class that holds one) runs while the holder is followed.
+import { expect, test, vi } from 'vitest';
+import { effect } from '../src/graph';
+import { derivedField, field, proxyVersion, rawField, reactiveInstance } from '../src/proxy';
+
+/** An instance that runs while followed, as `resource()` and the reactive built-ins do. */
+class Ext {
+  starts = 0;
+  stops = 0;
+  #s = reactiveInstance(this, () => {
+    this.starts++;
+    return () => {
+      this.stops++;
+    };
+  });
+}
+
+/** An instance with a rune field that holds another instance. */
+class Holder {
+  #held = rawField<unknown>(this, 'held', new Ext());
+  get held() {
+    return this.#held.get() as any;
+  }
+  set held(value) {
+    this.#held.set(value);
+  }
+  #n = field(this, 'n', 0);
+  get n() {
+    return this.#n.get();
+  }
+  set n(value) {
+    this.#n.set(value);
+  }
+}
+
+/** Follows `holder` as a component does, through its version. */
+const follow = (holder: object) => effect(() => void proxyVersion(holder)!.get());
+
+test('what is held starts with the first follower and stops with the last', () => {
+  const holder = new Holder();
+  const ext: Ext = holder.held;
+  expect([ext.starts, ext.stops]).toEqual([0, 0]);
+  const a = follow(holder);
+  const b = follow(holder);
+  expect([ext.starts, ext.stops]).toEqual([1, 0]);
+  a();
+  expect([ext.starts, ext.stops]).toEqual([1, 0]);
+  b();
+  expect([ext.starts, ext.stops]).toEqual([1, 1]);
+});
+
+test('an instance that is put in place of the held one: the old one stops, the new one starts', () => {
+  const holder = new Holder();
+  const old: Ext = holder.held;
+  const stop = follow(holder);
+  const next = new Ext();
+  holder.held = next;
+  expect([old.starts, old.stops, next.starts, next.stops]).toEqual([1, 1, 1, 0]);
+  stop();
+  expect([next.starts, next.stops]).toEqual([1, 1]);
+});
+
+test('an instance that is set while nothing follows the holder is started when it is followed', () => {
+  const holder = new Holder();
+  const next = new Ext();
+  holder.held = next;
+  expect(next.starts).toBe(0);
+  const stop = follow(holder);
+  expect(next.starts).toBe(1);
+  stop();
+});
+
+test('a write to another field does not stop and start what is held', () => {
+  const holder = new Holder();
+  const ext: Ext = holder.held;
+  const stop = follow(holder);
+  holder.n = 1;
+  holder.n = 2;
+  expect([ext.starts, ext.stops]).toEqual([1, 0]);
+  stop();
+  expect([ext.starts, ext.stops]).toEqual([1, 1]);
+});
+
+test('a holder in a holder: what the inner one holds runs while the outer one is followed', () => {
+  class Outer {
+    #inner = rawField<unknown>(this, 'inner', new Holder());
+    get inner(): Holder {
+      return this.#inner.get() as Holder;
+    }
+    set inner(value: Holder) {
+      this.#inner.set(value);
+    }
+  }
+  const outer = new Outer();
+  const ext: Ext = outer.inner.held;
+  const stop = follow(outer);
+  expect([ext.starts, ext.stops]).toEqual([1, 0]);
+
+  // The inner holder gets another instance: the outer one is followed, and follows it.
+  const next = new Ext();
+  outer.inner.held = next;
+  expect([ext.stops, next.starts]).toEqual([1, 1]);
+
+  // The inner holder itself is replaced.
+  const other = new Holder();
+  const otherExt: Ext = other.held;
+  outer.inner = other;
+  expect([next.stops, otherExt.starts]).toEqual([1, 1]);
+  stop();
+  expect(otherExt.stops).toBe(1);
+});
+
+test('a $state field that holds an instance is followed too', () => {
+  class Deep {
+    #held = field(this, 'held', new Ext());
+    get held() {
+      return this.#held.get();
+    }
+  }
+  const deep = new Deep();
+  const stop = follow(deep);
+  expect(deep.held.starts).toBe(1);
+  stop();
+  expect(deep.held.stops).toBe(1);
+});
+
+test('a derived field is not computed by following the holder, and a failing one does not throw', () => {
+  const spy = vi.fn(() => 1);
+  class Store {
+    #items = field(this, 'items', [] as { name: string }[]);
+    get items() {
+      return this.#items.get();
+    }
+    set items(value) {
+      this.#items.set(value);
+    }
+    #first = derivedField(this, 'first', () => this.items[0]!.name);
+    get first() {
+      return this.#first.get();
+    }
+    #n = field(this, 'n', 0);
+    set n(value: number) {
+      this.#n.set(value);
+    }
+    #report = derivedField(this, 'report', () => spy());
+    get report() {
+      return this.#report.get();
+    }
+  }
+  const store = new Store();
+  let runs = 0;
+  const stop = effect(() => {
+    proxyVersion(store)!.get();
+    runs++;
+  });
+  store.items = [{ name: 'a' }];
+  store.items = [];
+  store.n = 1;
+  store.n = 2;
+  expect(runs).toBe(5);
+  expect(spy).not.toHaveBeenCalled();
+  stop();
+});
+
+test('instances that hold each other, or themselves, still stop when the last follower goes', () => {
+  class Node {
+    #other = rawField<unknown>(this, 'other', null);
+    get other() {
+      return this.#other.get() as Node | null;
+    }
+    set other(value: Node | null) {
+      this.#other.set(value);
+    }
+    #ext = rawField(this, 'ext', new Ext());
+    get ext() {
+      return this.#ext.get();
+    }
+  }
+  const a = new Node();
+  const b = new Node();
+  a.other = b;
+  b.other = a;
+  const self = new Node();
+  self.other = self;
+
+  const stopA = follow(a);
+  expect([a.ext.starts, b.ext.starts]).toEqual([1, 1]);
+  stopA();
+  expect([a.ext.stops, b.ext.stops]).toEqual([1, 1]);
+
+  const stopSelf = follow(self);
+  expect(self.ext.starts).toBe(1);
+  stopSelf();
+  expect(self.ext.stops).toBe(1);
+});
+
+test('an instance that is held by two followed holders stops with the last of them', () => {
+  const shared = new Ext();
+  const one = new Holder();
+  const two = new Holder();
+  one.held = shared;
+  two.held = shared;
+  const stopOne = follow(one);
+  const stopTwo = follow(two);
+  expect([shared.starts, shared.stops]).toEqual([1, 0]);
+  stopOne();
+  expect(shared.stops).toBe(0);
+  stopTwo();
+  expect(shared.stops).toBe(1);
+});
+
+test('a #private field, and instances inside an array, are not followed through the holder', () => {
+  class Hidden {
+    #held = rawField(this, '#held', new Ext());
+    get ext() {
+      return this.#held.peek();
+    }
+  }
+  class Listed {
+    #list = rawField(this, 'list', [new Ext()]);
+    get ext() {
+      return this.#list.peek()[0]!;
+    }
+  }
+  const hidden = new Hidden();
+  const listed = new Listed();
+  const stopHidden = follow(hidden);
+  const stopListed = follow(listed);
+  expect([hidden.ext.starts, listed.ext.starts]).toEqual([0, 0]);
+  stopHidden();
+  stopListed();
+});

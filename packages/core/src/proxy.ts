@@ -5,6 +5,7 @@
 import {
   type Cleanup,
   Signal,
+  Source,
   WatchedSignal,
   batch,
   computed,
@@ -456,6 +457,79 @@ function handlers(meta: Meta): ProxyHandler<object> {
   };
 }
 
+/**
+ * The version of a class instance. What the instance holds in its rune fields and runs while it is
+ * followed (`resource()`, `MediaQuery`, or a class that holds one) runs while this is followed too:
+ * a component that reads the instance follows what it holds, though it reads the held one only
+ * through it. It is the same for what those hold, however deep. Only rune fields count: a derived
+ * field is not computed here, and a `#private` field, or an instance inside an array, is not seen.
+ */
+class HoldingSignal extends Signal<number> {
+  private readonly relay = { notify() {} };
+  private held = new Set<WatchedSignal>();
+
+  constructor(private readonly meta: () => Meta) {
+    super(0);
+  }
+
+  /** Follows what is held now: new ones first, so that one that stays is not stopped and started. */
+  follow(): void {
+    if (this.subs.size === 0) return;
+    const now = new Set<WatchedSignal>();
+    collectHeld(this.meta(), new Set(), now);
+    for (const version of now) {
+      if (this.held.has(version)) continue;
+      version.subscribe(this.relay);
+      this.held.add(version);
+    }
+    for (const version of this.held) {
+      if (now.has(version)) continue;
+      this.held.delete(version);
+      version.unsubscribe(this.relay);
+    }
+  }
+
+  private release(): void {
+    const held = this.held;
+    this.held = new Set();
+    for (const version of held) version.unsubscribe(this.relay);
+  }
+
+  protected override watched(): void {
+    try {
+      this.follow();
+    } catch (error) {
+      this.release();
+      throw error;
+    }
+  }
+
+  protected override unwatched(): void {
+    this.release();
+  }
+}
+
+/** The versions that run while followed, of the instances held in the rune fields of `meta`, however deep. */
+function collectHeld(meta: Meta, seen: Set<Meta>, out: Set<WatchedSignal>): void {
+  if (seen.has(meta)) return;
+  seen.add(meta);
+  for (const source of meta.fields?.values() ?? []) {
+    if (!(source instanceof FieldSignal)) continue;
+    const held = metaOf(source.peek());
+    if (!held?.fields) continue;
+    if (held.version instanceof WatchedSignal) out.add(held.version);
+    collectHeld(held, seen, out);
+  }
+}
+
+/** After a rune field was set to or from an instance: the holders of it, and theirs, follow what they hold now. */
+function refollow(meta: Meta): void {
+  visitAncestors(meta, (holder) => {
+    if (holder.version instanceof HoldingSignal) holder.version.follow();
+    return false;
+  });
+}
+
 function createMeta(
   target: object,
   seen?: WeakMap<object, WeakRef<Meta>>,
@@ -467,7 +541,7 @@ function createMeta(
     ref: undefined as unknown as WeakRef<Meta>,
     props: new Map(),
     keys: signal(0),
-    version: signal(0),
+    version: fields ? new HoldingSignal(() => meta) : signal(0),
     parents: new Map(),
     frozen: null,
     seen,
@@ -705,9 +779,9 @@ function instanceView(meta: Meta): object {
   });
 }
 
-function instanceMeta(instance: object): Meta {
+function instanceMeta(instance: object, mayRender = false): Meta {
   if (Object.prototype.hasOwnProperty.call(instance, META)) return metaOf(instance)!;
-  if (DEV && rendering()) {
+  if (DEV && !mayRender && rendering()) {
     const name = instance.constructor.name;
     throw new Error(
       `re-runes: new ${name}() creates state and was called while a component was rendering, ` +
@@ -730,8 +804,10 @@ export function reactiveInstance(
   start?: (update: () => void) => Cleanup | void,
   onChange?: () => void,
   onAttach?: (update: () => void) => void,
+  /** The instance may be made while a component renders (once per request, on the server). */
+  mayRender = false,
 ) {
-  const meta = instanceMeta(instance);
+  const meta = instanceMeta(instance, mayRender);
   meta.onChange = onChange;
   // A value from outside, followed only while something listens to the instance.
   if (start) {
@@ -769,7 +845,9 @@ class FieldSignal<T> extends Signal<T> {
       readHook?.(this.meta, this);
       checkHeld(this.meta.target);
     }
-    return this.deep && snapshotMode() ? frozenSnapshot(value) : value;
+    // An instance in a `$state.raw` field is seen by its version too, so that what a compiled
+    // component computes from it is computed again when it changes.
+    return (this.deep || metaOf(value)?.fields !== undefined) && snapshotMode() ? frozenSnapshot(value) : value;
   }
 
   override set(next: T): T {
@@ -782,6 +860,7 @@ class FieldSignal<T> extends Signal<T> {
       link(value, this.meta);
       super.set(value);
       invalidate(this.meta);
+      if (metaOf(previous) || metaOf(value)) refollow(this.meta);
     });
     return next;
   }

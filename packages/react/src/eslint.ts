@@ -15,7 +15,7 @@ const FACTORY_NAME = /^(create|make)[A-Z0-9]/;
 /** Entries of this package whose classes and factories create state. */
 const STATE_ENTRIES = ['@re-runes/react/reactivity', '@re-runes/react/query'];
 /** Factories that do not start with `create` or `make`. */
-const STATE_FACTORIES = new Set(['persisted', 'searchParam', 'entryState']);
+const STATE_FACTORIES = new Set(['persisted', 'searchParam', 'entryState', 'resource']);
 /** What the other entries have that creates state. */
 const OTHER_FACTORIES: Record<string, ReadonlySet<string>> = {
   '@re-runes/react': new Set(['createContextStore']),
@@ -112,6 +112,12 @@ function inRender(node: Node, derivedToo = true, initialToo = false): boolean {
     if (isComponentOrHook(p)) return true;
     if (!runsAtOnce(p, derivedToo, initialToo)) return false;
   }
+  return false;
+}
+
+/** An `async` component is a Server Component: it renders once for its request, so state made in it is not made again. */
+function inAsyncComponent(node: Node): boolean {
+  for (let p = node.parent; p; p = p.parent) if (isFunction(p) && isComponentOrHook(p)) return !!p.async;
   return false;
 }
 
@@ -318,7 +324,7 @@ const noFactoryInRender: Rule.RuleModule = {
     // What a `$state` of a component starts with is made once.
     // What `useState(() => …)` creates is made while rendering too.
     const checked = (node: Node) =>
-      inRender(node, true, true) && !inCallOf(node, /^\$state(\.raw)?$/);
+      inRender(node, true, true) && !inCallOf(node, /^\$state(\.raw)?$/) && !inAsyncComponent(node);
     return {
       NewExpression: (node: Node) => {
         const name = stateName(bare(node.callee), true);

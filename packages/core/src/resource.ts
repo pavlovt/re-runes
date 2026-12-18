@@ -1,0 +1,560 @@
+// `resource`: server data as state. A fetch that follows state, with `loading`
+// and `error` beside the data, and a cache of what each source value gave. It
+// runs while something reads it and aborts the request that is running when the
+// source changes or the last reader goes.
+
+import { type Cleanup, batch, effect, untrack } from './graph';
+import { isHydrating } from './hydration';
+import { reactiveInstance, snapshot } from './proxy';
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
+
+/** What the fetcher is given besides the source. */
+export interface ResourceContext {
+  /** Aborts when the source changes or the last reader goes. Pass it to `fetch`. */
+  signal: AbortSignal;
+}
+
+export interface ResourceOptions<T> {
+  /**
+   * `current` before the first answer, for a source value that has no cached
+   * answer, and on the server and while hydrating. It also counts as the answer
+   * for the first source value, as fresh as a new one, so that data that the server
+   * gave is not fetched again within `staleTime`.
+   */
+  initial?: T;
+  /**
+   * For how long, in milliseconds, an answer is shown without fetching again when
+   * its source value is read again (a new reader, going back to an earlier source).
+   * Default `0`: it is shown, and fetched again behind it. `Infinity` never fetches
+   * again unless `refetch` or `invalidate` says so.
+   */
+  staleTime?: number;
+  /** How many source values are kept; the least recently used go first. Default `50`. */
+  max?: number;
+  /**
+   * While a new source value has no cached answer, keep showing the data of the
+   * previous one instead of `initial`. Default `false`: never show data that
+   * belongs to another source value.
+   */
+  keepPrevious?: boolean;
+  /**
+   * Fetch again, if the answer is stale, when the tab is shown again or the network
+   * returns. Listened to only while something reads the resource. Default `false`.
+   */
+  refetchOnFocus?: boolean;
+  /** Names the resource in error messages. Default: the name of the source function. */
+  name?: string;
+  /**
+   * What `dehydrate()` gave on the server. It becomes the answer for its source
+   * value, if that is the first source value here, and is fresh for the first start
+   * whatever `staleTime` is: a resource that hydrates makes no request until its
+   * source changes, or `refetch` or `invalidate` is called. It is shown while
+   * hydrating, so that the markup matches the server's. A `key` that is not the first
+   * source value's is ignored (and warned about, in development).
+   */
+  hydrate?: ResourceDehydrated<T>;
+}
+
+/** The answer of a resource for its current source value, as plain data to send to the client. */
+export interface ResourceDehydrated<T> {
+  key: string;
+  data: T;
+}
+
+/** What a source gives to mean "do not fetch yet". */
+export type ResourceIdle = undefined | null | false;
+
+// Not `window`, which some servers define. Read each time, for tests.
+const onServer = () => typeof document === 'undefined';
+
+const isIdle = (value: unknown): value is ResourceIdle => value === undefined || value === null || value === false;
+
+/** The cache key of a source value: its plain copy as JSON, with the keys in order. */
+const sortKeys = (_: string, value: unknown): unknown => {
+  // JSON would drop what these hold, and different values would share a key.
+  if (DEV && (value instanceof Map || value instanceof Set || typeof value === 'function')) {
+    throw new TypeError(`a ${typeof value === 'function' ? 'function' : value.constructor.name} has no JSON form`);
+  }
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : value;
+};
+
+interface Entry<T> {
+  value: T;
+  /** When the answer came. */
+  at: number;
+  /** `invalidate` was called after it. */
+  stale: boolean;
+  /** Fresh for one start, whatever `staleTime` is: the client's first start after hydration. */
+  once?: boolean;
+  /** Given by `load` or `hydrate`: what the server and hydration show. */
+  seeded?: boolean;
+}
+
+interface Request {
+  key: string | null | undefined;
+  controller: AbortController;
+  /** Ends when the answer has been handled, or has been dropped. */
+  promise: Promise<void>;
+}
+
+/** Why the source was looked at. */
+type Kind = 'start' | 'rerun' | 'refetch' | 'focus' | 'load' | 'set';
+
+/** A source value: `undefined` is idle, `null` is a source that threw (the request reports it). */
+type Key = string | null | undefined;
+
+/**
+ * Data from a request, followed as state. Read `current`, `loading` and `error`
+ * where they are shown. It fetches when it is first read, and again when what the
+ * source (or the fetcher, in the short form) reads changes.
+ *
+ * The answer of each source value is kept (see `staleTime`, `max`), so that going
+ * back to an earlier source shows its data at once. A reader that goes away does
+ * not clear `loading`: if the last reader leaves while a request runs, the
+ * request is aborted and `loading` stays `true` until a reader starts it again.
+ */
+export class Resource<T> {
+  readonly #source: (() => unknown) | undefined;
+  readonly #fetcher: (...args: any[]) => Promise<T>;
+  readonly #name: string;
+  readonly #initial: T | undefined;
+  readonly #staleTime: number;
+  readonly #max: number;
+  readonly #keepPrevious: boolean;
+  readonly #refetchOnFocus: boolean;
+  /** What the server and hydration show for `loading` of the first source value, with no answer yet. */
+  readonly #initialLoading: boolean;
+  readonly #firstKey: Key;
+  /** Answers by source value, the least recently used first. */
+  readonly #entries = new Map<string, Entry<T>>();
+  /** The source value that `current`, `loading` and `error` are for. */
+  #key: Key;
+  #current: T | undefined;
+  #loading: boolean;
+  #error: unknown = undefined;
+  /** Counts requests; only the answer of the newest one is kept. */
+  #token = 0;
+  #request: Request | undefined;
+  /** Ends the effect that follows the source, while something reads the resource. */
+  #stopEffect: Cleanup | undefined;
+  /** The last reader went: the effect stops after the current task, unless one comes. */
+  #stopping = false;
+  /** The fallback was shown in place of the real value. */
+  #stood = false;
+  readonly #state;
+
+  constructor(fetcher: (context: ResourceContext) => Promise<T>, options?: ResourceOptions<T>);
+  // The type of what the source gives is checked by `resource`.
+  constructor(
+    source: () => unknown,
+    fetcher: (source: any, context: ResourceContext) => Promise<T>,
+    options?: ResourceOptions<T>,
+  );
+  constructor(first: (...args: any[]) => unknown, second?: unknown, third?: ResourceOptions<T>) {
+    let options: ResourceOptions<T> | undefined;
+    if (typeof second === 'function') {
+      this.#source = first;
+      this.#fetcher = second as (...args: any[]) => Promise<T>;
+      options = third;
+    } else {
+      this.#fetcher = first as (...args: any[]) => Promise<T>;
+      options = second as ResourceOptions<T> | undefined;
+    }
+    this.#name = options?.name ?? (this.#source?.name || 'resource');
+    this.#staleTime = options?.staleTime ?? 0;
+    this.#max = Math.max(1, options?.max ?? 50);
+    this.#keepPrevious = options?.keepPrevious ?? false;
+    this.#refetchOnFocus = options?.refetchOnFocus ?? false;
+    this.#initial = this.#current = options?.initial;
+    // Known now, so that the first start changes nothing while it is being read.
+    this.#key = this.#firstKey = untrack(() => this.#evaluate().key);
+    if (options?.initial !== undefined && typeof this.#key === 'string') {
+      this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false });
+    }
+    const hydrate = options?.hydrate;
+    if (hydrate) {
+      if (typeof this.#key === 'string' && hydrate.key === this.#key) {
+        this.#entries.set(hydrate.key, { value: hydrate.data, at: Date.now(), stale: false, once: true, seeded: true });
+        this.#current = hydrate.data;
+      } else if (DEV) {
+        console.warn(
+          `re-runes: the hydrate option of ${this.#name} is for another source value than the one it starts ` +
+            'with, so it was ignored. Create the resource with the same source on the server and the client.',
+        );
+      }
+    }
+    this.#loading = this.#initialLoading = this.#projected();
+    this.#state = reactiveInstance(
+      this,
+      () => {
+        if (onServer()) return;
+        // Another reader came before the stop: what runs keeps running.
+        if (this.#stopping) this.#stopping = false;
+        else this.#begin();
+        return this.#halt;
+      },
+      undefined,
+      (update) => {
+        if (onServer() || isHydrating() || !this.#stood) return;
+        this.#stood = false;
+        update();
+      },
+      // A Server Component makes one for its request, and renders once.
+      onServer(),
+    );
+  }
+
+  /** The data of the current source value, or `initial` (`undefined` without it) if it has none. */
+  get current(): T | undefined {
+    this.#state.watch();
+    if (!this.#fallback()) {
+      const other = this.#unfollowed();
+      return other ? other.current : this.#current;
+    }
+    const seeded = this.#seeded();
+    return seeded ? seeded.value : this.#initial;
+  }
+
+  /** A request is running, or one will start for a source value that has no fresh answer. */
+  get loading(): boolean {
+    this.#state.watch();
+    if (this.#fallback()) return this.#fallbackLoading();
+    const other = this.#unfollowed();
+    if (other) return other.loading;
+    // Not followed: what a first reader's start will make of it, so that it need not change.
+    return this.#stopEffect ? this.#loading : this.#projected();
+  }
+
+  /** What the last request threw, until a later one succeeds or the source changes. */
+  get error(): unknown {
+    this.#state.watch();
+    return this.#fallback() || this.#unfollowed() ? undefined : this.#error;
+  }
+
+  /**
+   * Fetches again for the source as it is now. The promise ends when the answer
+   * has been handled, or the request was replaced; it never rejects: see `error`.
+   */
+  refetch(): Promise<void> {
+    if (onServer()) return Promise.resolve();
+    return untrack(() => this.#sync('refetch'));
+  }
+
+  /**
+   * Fetches for the source as it is now, on the server too, where reading never
+   * fetches, and keeps the answer so that it shows in what is rendered next and
+   * `dehydrate()` gives it. Await it in a loader or a Server Component before
+   * rendering. It gives the data, or `undefined` if the source is idle or the
+   * request failed (see `error`); it never rejects.
+   *
+   * On the server make the resource for the request (a Server Component, a loader):
+   * one made at module level is shared by every request. A Server Component that
+   * loads one is refused; a loader or a route handler that does is not caught, and
+   * must never do it.
+   */
+  async load(): Promise<T | undefined> {
+    // Throws for a resource of a module, on the server, while a request renders.
+    this.#state.check();
+    await untrack(() => this.#sync('load'));
+    if (typeof this.#key !== 'string' || this.#error !== undefined) return undefined;
+    return this.#entries.get(this.#key)?.value;
+  }
+
+  /**
+   * The answer for the current source value as plain data, to send to the client
+   * and give to `resource` as the `hydrate` option. It is `undefined` for an idle
+   * source, with no answer yet, or after an error. Put it in the page in the way
+   * that the framework passes data: a prop in Next.js, the payload in Nuxt,
+   * `TransferState` in Angular, or JSON in a script tag (escape `<` as `\u003c` there).
+   */
+  dehydrate(): ResourceDehydrated<T> | undefined {
+    if (typeof this.#key !== 'string' || this.#error !== undefined) return undefined;
+    const entry = this.#entries.get(this.#key);
+    return entry ? { key: this.#key, data: entry.value } : undefined;
+  }
+
+  /**
+   * Marks every cached answer stale, so that it is fetched again when its source
+   * value is read next. If something reads the resource now, the current one is
+   * fetched again at once.
+   */
+  invalidate(): Promise<void> {
+    for (const entry of this.#entries.values()) entry.stale = true;
+    if (onServer() || !this.#stopEffect || this.#stopping) return Promise.resolve();
+    return this.refetch();
+  }
+
+  /**
+   * Writes the data of the current source value, for an optimistic update or the
+   * answer to a write. A request that is running is dropped: its answer would
+   * overwrite this one.
+   */
+  set(value: T): void {
+    this.#state.check();
+    // With no reader the source may have moved since: write under the key that it gives now.
+    if (!this.#stopEffect) untrack(() => this.#sync('set'));
+    this.#cancel();
+    this.#write(() => {
+      this.#current = value;
+      this.#error = undefined;
+      this.#loading = false;
+      if (typeof this.#key === 'string') this.#store(this.#key, value);
+    });
+  }
+
+  /** On the server and while hydrating the HTML must match, so the constructed values show. */
+  #fallback(): boolean {
+    if (!onServer() && !isHydrating()) return false;
+    this.#stood = true;
+    return true;
+  }
+
+  /**
+   * With no reader, the source may have moved since the last one: what shows then is
+   * for the source value that it gives now, without writing anything.
+   */
+  #unfollowed(): { current: T | undefined; loading: boolean } | undefined {
+    if (this.#stopEffect || onServer() || isHydrating() || !this.#source) return undefined;
+    const key = untrack(() => this.#evaluate().key);
+    if (key === this.#key) return undefined;
+    const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
+    return {
+      current: entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
+      loading: key !== undefined && this.#isMissing(key),
+    };
+  }
+
+  /** The answer that `load` or `hydrate` gave for the current source value. */
+  #seeded(): Entry<T> | undefined {
+    const entry = typeof this.#key === 'string' ? this.#entries.get(this.#key) : undefined;
+    return entry?.seeded ? entry : undefined;
+  }
+
+  /** `loading` on the server and while hydrating: only what was given to it is an answer. */
+  #fallbackLoading(): boolean {
+    if (this.#key === undefined || this.#seeded()) return false;
+    return this.#key !== this.#firstKey || this.#initialLoading;
+  }
+
+  #projected(): boolean {
+    return this.#key !== undefined && (this.#request !== undefined || this.#isMissing(this.#key));
+  }
+
+  /** Follows the source: starts with the first reader. */
+  #begin(): void {
+    this.#loading = this.#projected();
+    let first = true;
+    const stopEffect = effect(() => {
+      const kind: Kind = first ? 'start' : 'rerun';
+      first = false;
+      const { key, launch } = this.#evaluate();
+      this.#move(key, launch, kind);
+    });
+    const unlisten = this.#listen();
+    this.#stopEffect = () => {
+      stopEffect();
+      unlisten?.();
+    };
+  }
+
+  /** The last reader went. Another one may come in the same commit, so wait a task. */
+  readonly #halt = (): void => {
+    this.#stopping = true;
+    queueMicrotask(() => {
+      if (!this.#stopping) return;
+      this.#stopping = false;
+      this.#stopEffect?.();
+      this.#stopEffect = undefined;
+      this.#cancel();
+    });
+  };
+
+  #listen(): Cleanup | undefined {
+    if (!this.#refetchOnFocus || typeof window === 'undefined') return;
+    const back = () => void untrack(() => this.#sync('focus'));
+    const shown = () => {
+      if (document.visibilityState !== 'hidden') back();
+    };
+    document.addEventListener('visibilitychange', shown);
+    window.addEventListener('online', back);
+    return () => {
+      document.removeEventListener('visibilitychange', shown);
+      window.removeEventListener('online', back);
+    };
+  }
+
+  /**
+   * The source value as a key, and how to fetch for it. Where an effect runs it,
+   * the source is followed, and so is every deep read that the copy makes; in the
+   * short form so is whatever the fetcher reads before its first `await`.
+   */
+  #evaluate(): { key: Key; launch: (signal: AbortSignal) => Promise<T> } {
+    if (!this.#source) return { key: '', launch: (signal) => this.#fetcher({ signal }) };
+    let value: unknown;
+    try {
+      value = this.#source();
+    } catch (error) {
+      return { key: null, launch: () => Promise.reject(error) };
+    }
+    if (isIdle(value)) return { key: undefined, launch: () => Promise.reject(new Error('idle')) };
+    return { key: this.#keyOf(value), launch: (signal) => untrack(() => this.#fetcher(value, { signal })) };
+  }
+
+  #keyOf(value: unknown): string {
+    let text: string | undefined;
+    let failure: unknown;
+    try {
+      text = JSON.stringify(snapshot(value), sortKeys);
+    } catch (error) {
+      failure = error;
+    }
+    if (text !== undefined) return text;
+    if (!DEV) return String(value);
+    throw new Error(
+      `re-runes: the source of ${this.#name} gave a value that cannot be turned into JSON, which is the ` +
+        `cache key of its answer${failure ? ` (${String(failure)})` : ''}. Give a value of plain data, ` +
+        'such as ids and strings, and have the fetcher look the rest up.',
+    );
+  }
+
+  #isMissing(key: Key): boolean {
+    const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
+    return !entry || entry.stale || (!entry.once && Date.now() - entry.at >= this.#staleTime);
+  }
+
+  /** Keeps an answer as the most recently used, and drops the least recently used beyond `max`. */
+  #store(key: string, value: T, seeded = false): void {
+    this.#entries.delete(key);
+    this.#entries.set(key, { value, at: Date.now(), stale: false, seeded });
+    while (this.#entries.size > this.#max) this.#entries.delete(this.#entries.keys().next().value!);
+  }
+
+  #touch(key: string): Entry<T> | undefined {
+    const entry = this.#entries.get(key);
+    if (entry) {
+      this.#entries.delete(key);
+      this.#entries.set(key, entry);
+    }
+    return entry;
+  }
+
+  #cancel(): void {
+    this.#token++;
+    const request = this.#request;
+    this.#request = undefined;
+    if (request) untrack(() => request.controller.abort());
+  }
+
+  /** Changes what readers see, and tells them if something differs. */
+  #write(change: () => void): void {
+    const before = [this.#current, this.#loading, this.#error];
+    change();
+    if (before[0] === this.#current && before[1] === this.#loading && before[2] === this.#error) return;
+    batch(() => this.#state.changed());
+  }
+
+  #sync(kind: Kind): Promise<void> {
+    const { key, launch } = this.#evaluate();
+    this.#move(key, launch, kind);
+    return this.#request?.promise ?? Promise.resolve();
+  }
+
+  /**
+   * Shows what is known of `key`, and fetches if that is needed. A change of source
+   * shows the cached answer for the new value (or `initial`) in the same step, and
+   * leaves out the error of the old one. The same value again changes nothing, but
+   * for a start or a focus when its answer is stale; one request runs for a value
+   * at a time, and a start that finds it running joins it.
+   */
+  #move(key: Key, launch: (signal: AbortSignal) => Promise<T>, kind: Kind): void {
+    const moved = key !== this.#key;
+    let need: boolean;
+    if (moved) {
+      this.#cancel();
+      // What hydration gave was for the first start only.
+      this.#spend(this.#key);
+      need = key !== undefined && this.#isMissing(key);
+    } else if (kind === 'refetch' || kind === 'load') {
+      need = key !== undefined;
+    } else if (kind === 'rerun') {
+      // In the short form what the fetcher read has changed.
+      need = !this.#source && key !== undefined;
+    } else {
+      need = key !== undefined && !this.#request && this.#isMissing(key);
+    }
+    if (kind === 'set') need = false;
+    if (kind === 'start') this.#spend(key);
+    this.#write(() => {
+      if (moved) {
+        const entry = typeof key === 'string' ? this.#touch(key) : undefined;
+        this.#current = entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial;
+        this.#error = undefined;
+        this.#key = key;
+      }
+      if (need) this.#fetch(key, launch, kind === 'load');
+      this.#loading = key !== undefined && this.#request !== undefined;
+    });
+  }
+
+  #spend(key: Key): void {
+    const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
+    if (entry) entry.once = false;
+  }
+
+  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded = false): void {
+    this.#cancel();
+    const token = this.#token;
+    const controller = new AbortController();
+    let launched: Promise<T>;
+    try {
+      launched = launch(controller.signal);
+    } catch (error) {
+      launched = Promise.reject(error);
+    }
+    const promise = Promise.resolve(launched).then(
+      (value) => {
+        if (token !== this.#token) return;
+        this.#request = undefined;
+        this.#write(() => {
+          if (typeof key === 'string') this.#store(key, value, seeded);
+          this.#current = value;
+          this.#error = undefined;
+          this.#loading = false;
+        });
+      },
+      (error: unknown) => {
+        if (token !== this.#token) return;
+        this.#request = undefined;
+        this.#write(() => {
+          // The entry keeps its data.
+          this.#error = error;
+          this.#loading = false;
+        });
+      },
+    );
+    this.#request = { key, controller, promise };
+  }
+}
+
+/**
+ * A fetch that follows state. With a `source`, only the source is followed and its
+ * value is given to the fetcher; `undefined`, `null` or `false` means "do not fetch
+ * yet". With a fetcher alone, state that it reads before its first `await` is followed.
+ */
+export function resource<T>(
+  fetcher: (context: ResourceContext) => Promise<T>,
+  options?: ResourceOptions<T>,
+): Resource<T>;
+export function resource<S, T>(
+  source: () => S,
+  fetcher: (source: Exclude<S, ResourceIdle>, context: ResourceContext) => Promise<T>,
+  options?: ResourceOptions<T>,
+): Resource<T>;
+export function resource(first: any, second?: any, third?: any): Resource<unknown> {
+  return new Resource(first, second, third);
+}
