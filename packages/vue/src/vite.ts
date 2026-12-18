@@ -38,6 +38,17 @@ export default function reRunes(): ReRunesPlugin {
           const { descriptor } = parse(code, { filename: file });
           const block = descriptor.scriptSetup ?? descriptor.script;
           if (!block) return null;
+          // With both blocks only `<script setup>` is compiled: a rune in the other would run as it is.
+          const plain = descriptor.scriptSetup && descriptor.script;
+          if (plain && plain.content.includes(PACKAGE) && /\$(state|derived|effect|inspect)\b/.test(plain.content)) {
+            throw new RuneError(
+              'runes in the plain <script> of a component that also has <script setup> are not compiled: ' +
+                'move them into <script setup>, or into a *.rune.ts file',
+              plain.loc.start.offset + plain.content.indexOf(PACKAGE),
+              code,
+              file,
+            );
+          }
           return transform(code, file, {
             component: descriptor.scriptSetup !== null,
             script: { start: block.loc.start.offset, end: block.loc.end.offset, lang: block.lang ?? 'js' },

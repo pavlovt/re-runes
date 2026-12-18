@@ -4,13 +4,32 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Once a week too, for the job that installs the newest Vue.
+  schedule:
+    - cron: '0 5 * * 1'
+
+# No job writes to the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request stops the run of the older one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        node: [20, 22]
+        # 20 is the oldest that `engines` allows. Windows once: the bundler plugins and the Angular
+        # hook work with its paths.
+        os: [ubuntu-latest]
+        node: [20, 22, 24, 26]
+        include:
+          - os: windows-latest
+            node: 22
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +40,26 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+
+  # @re-runes/vue reads two things that Vue does not document (`dep.activeLink` for
+  # `$effect.tracking()`, and `pauseTracking` of @vue/reactivity), and its peer range takes every
+  # later 3.x. The lock file holds one version, so this installs the newest: a release of Vue that
+  # changes either shows here, not in an app.
+  vue-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save vue@latest @vue/reactivity@latest
+      - run: npm test
+        working-directory: packages/vue
+      - run: npm run typecheck
+        working-directory: packages/vue
 
   # @re-runes/react/query against the oldest TanStack Query it is checked with
   # and the newest, so that a release which changes what it is built on shows

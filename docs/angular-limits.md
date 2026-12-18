@@ -24,6 +24,9 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 - **A change to a deep object re-runs every binding that read the object**, not only the ones that read what changed.
 - **`$effect` runs in the browser only**, and in a constructor or a field initializer. A write to state that it reads makes it run again, and Angular reports an infinite change detection.
 - **A rune cannot be destructured**, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. A `const` object from `$state` can be exported.
+- **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
+- **Import the runes by name**: `import { $state } from …`, or renamed with `as`. Runes reached through `import * as` are not compiled, and say so when they run.
+- **A decorator on a rune field** (`@Input() value = $state(0)`) moves to the getter that the field becomes. `$state` in a constructor must be a plain `this.name = $state(…)`.
 
 ## Checked
 

@@ -18,6 +18,9 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 - **`vue-tsc` and literals.** A `let` declared with a literal, `let on = $state(true)`, is a constant `true` in a template, as for a plain `let`. Write `$state<boolean>(true)`.
 - **A rune cannot be destructured**, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable.
+- **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
+- **Import the runes by name**: `import { $state } from …`, or renamed with `as`. Runes reached through `import * as` are not compiled, and say so when they run.
+- **A component with both `<script>` and `<script setup>`** has only `<script setup>` compiled. Runes in the plain `<script>` are a compile error: move them into `<script setup>` or a `*.rune.ts` file.
 - **Effects** run in the browser only, after the DOM changes. `$effect.pre` runs before.
 - **Where it differs from Svelte** (from the port of Svelte's rune samples): two `$state` of one object are one state, because that is Vue's `reactive`; `$effect.pre` is batched; a class cannot have a public rune field `n` and a private `#n` together.
 - **Vue devtools.** Accessors on a class prototype may show as nothing in the devtools.

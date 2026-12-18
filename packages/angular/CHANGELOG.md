@@ -1,5 +1,22 @@
 # @re-runes/angular
 
+## 0.11.2
+
+### Patch Changes
+
+- Vue and Angular: the compiler no longer loses or miscompiles these.
+  
+  - A decorator on a rune field (`@Input() value = $state(0)`) was dropped. It now goes on the getter that the field becomes.
+  - `$state` or `$derived` in a constructor that is not a plain `this.name = …` (`this['x'] = $state(0)`, `this.x ??= $state(0)`) was left as it was, with its import removed. It is now a compile error.
+  - A private rune field read through an optional chain (`other?.#x`) gave the handle, not the value.
+  - A class inside a class, with a private field of the same name as a rune field of the outer one, had its own field rewritten.
+  - A rune imported under another name (`import { $state as s }`) was an "unknown rune". It now compiles.
+  - `$inspect.trace()` without a label in a file whose name has a quote made code that did not parse.
+  - Vue: a component with both `<script>` and `<script setup>` has only `<script setup>` compiled. Runes in the plain `<script>` are now a compile error, not a failure when they run.
+- Updated dependencies
+  - @re-runes/transform@0.11.2
+  - @re-runes/core@0.11.2
+
 ## 0.11.1
 
 ### Patch Changes

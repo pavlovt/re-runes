@@ -181,3 +181,44 @@ export type { total, R, S };`,
     expect(ok).toContain('public readonly label: string');
   });
 });
+
+describe('edge cases of classes and imports', () => {
+  it('keeps a decorator of a rune field, on the getter', () => {
+    const out = run(`export class C { @Input() count = $state(0); @HostBinding('class.on') public on = $state(false); }`);
+    expect(out).toContain('#count = $$ref(0); @Input() get count() { return this.#count.value; } set count(v)');
+    expect(out).toContain(`@HostBinding('class.on') get on()`);
+    expect(out).not.toContain('public');
+  });
+
+  it('refuses a rune in a constructor that is not a plain `this.name = …`', () => {
+    expect(() => run(`export class C { constructor() { this['x'] = $state(0); } }`)).toThrow(RuneError);
+    expect(() => run(`export class C { x: any; constructor() { this.x ??= $state(0); } }`)).toThrow(RuneError);
+  });
+
+  it('leaves the private field of a nested class alone when it has the same name', () => {
+    const out = run(`export class A { #x = $state(0); read() { return this.#x; } make() { return class B { #x = 1; get() { return this.#x; } }; } }`);
+    expect(out).toContain('read() { return this.#x.value; }');
+    expect(out).toContain('get() { return this.#x; }');
+  });
+
+  it('rewrites a private field that is read through an optional chain', () => {
+    const out = run(`export class C { #x = $state(0); same(o?: C) { return o?.#x === this.#x; } }`);
+    expect(out).toContain('o?.#x.value === this.#x.value');
+  });
+
+  it('takes a rune that is imported under another name', () => {
+    const code = `import { $state as s, $derived as d, $effect as e } from '@re-runes/one';\nlet n = s(0);\nn++;\nconst twice = d(n * 2);\nconst by = d.by(() => n);\ne.pre(() => {});`;
+    const out = transform(code, 'x.ts', { target: one })!.code;
+    expect(out).toContain('const n = $$ref(0)');
+    expect(out).toContain('n.value++');
+    expect(out).toContain('$$computed(() => (n.value * 2))');
+    expect(out).toContain('$$computed(() => n.value)');
+    expect(out).toContain('$$effectPre(');
+  });
+
+  it('labels a trace in a file whose name has a quote', () => {
+    const code = `import { $effect, $inspect } from '@re-runes/one';\n$effect(() => { $inspect.trace(); });`;
+    const out = transform(code, "it's.ts", { target: { ...one, trace: true } })!.code;
+    expect(out).toContain(`$$trace('it\\'s.ts:2')`);
+  });
+});

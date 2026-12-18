@@ -33,24 +33,25 @@ const isObjectLiteral = (node: t.Node | undefined | null) => {
 };
 
 /** `$state`, `$state.raw` and so on of a call to an imported rune, or null. */
-function runeName(path: NodePath<t.CallExpression>, imported: ReadonlySet<string>): string | null {
+function runeName(path: NodePath<t.CallExpression>, imported: ReadonlyMap<string, string>): string | null {
   const callee = unwrapTypes(path.node.callee);
-  let base: t.Node;
-  let name: string;
+  let base: t.Identifier;
+  let member = '';
   if (t.isIdentifier(callee)) {
     base = callee;
-    name = callee.name;
   } else if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property)) {
     const obj = unwrapTypes(callee.object);
     if (!t.isIdentifier(obj)) return null;
     base = obj;
-    name = `${obj.name}.${callee.property.name}`;
+    member = `.${callee.property.name}`;
   } else return null;
-  if (!imported.has(base.name)) return null;
+  // The rune by the name it is exported under: `import { $state as s }` makes `s` a `$state`.
+  const rune = imported.get(base.name);
+  if (!rune) return null;
   // A parameter or a variable with the same name is not the rune.
   const binding = path.scope.getBinding(base.name);
   if (!binding || binding.kind !== 'module') return null;
-  return name;
+  return rune + member;
 }
 
 /** What differs between the frameworks. */
@@ -104,8 +105,8 @@ export function transform(code: string, filename: string, options: TransformOpti
 
 class Transform {
   readonly s: MagicString;
-  /** Names the file imports from the package, by local name. */
-  readonly imported = new Set<string>();
+  /** The runes the file imports from the package: the local name, and the name of the rune. */
+  readonly imported = new Map<string, string>();
   readonly needs = new Set<string>();
   readonly handles = new Map<Binding, Handle>();
   /** Positions of identifiers that are already rewritten. */
@@ -189,7 +190,7 @@ class Transform {
       );
       for (const s of statement.specifiers) {
         if (t.isImportSpecifier(s) && s.importKind !== 'type' && RUNE_IMPORTS.has(importedName(s) ?? '')) {
-          this.imported.add(s.local.name);
+          this.imported.set(s.local.name, importedName(s)!);
         }
       }
       if (keep.length === statement.specifiers.length) continue;
@@ -286,6 +287,11 @@ class Transform {
         } else if ((parent.isClassProperty() || parent.isClassPrivateProperty()) && parent.node.value === outer.node) {
           return; // by its class
         } else if (parent.isAssignmentExpression() && isConstructorField(parent) && parent.node.right === outer.node) {
+          // The class takes `this.name = …` only. Anything else would stay as it is, calling a rune that is not there.
+          const left = parent.node.left as t.MemberExpression;
+          if (parent.node.operator !== '=' || left.computed || !(t.isIdentifier(left.property) || t.isPrivateName(left.property))) {
+            this.fail(`${rune} in a constructor must be assigned as \`this.name = ${rune}(…)\`, with a plain name and \`=\``, path.node);
+          }
           return; // by its class
         } else {
           this.fail(`${rune} must be the initial value of a variable or of a class field`, path.node);
@@ -355,7 +361,7 @@ class Transform {
       const line = this.code.slice(0, this.base + path.node.start!).split('\n').length;
       const file = this.filename.split(/[\\/]/).pop();
       const call = this.at(path.node);
-      this.s.appendLeft(call.end - 1, `'${file}:${line}'`);
+      this.s.appendLeft(call.end - 1, `'${`${file}:${line}`.replace(/[\\']/g, '\\$&')}'`);
     }
   }
 
@@ -646,13 +652,15 @@ class Transform {
         } else this.privateUses(path, name);
         continue;
       }
+      // A decorator of the field goes on the getter: the field itself becomes private, where it could not stay.
+      const decorators = (field.member?.decorators ?? []).map((d) => this.source(d) + ' ').join('');
       const accessors =
-        ` get ${name}()${typeText ? ': ' + typeText : ''} { return this.#${name}.value; }` +
+        ` ${decorators}get ${name}()${typeText ? ': ' + typeText : ''} { return this.#${name}.value; }` +
         (writable ? ` set ${name}(v${typeText ? ': ' + typeText : ''}) { this.#${name}.value = v; }` : '');
       if (field.member) {
         const member = this.at(field.member);
         const key = this.at(field.member.key);
-        // Modifiers such as `public` or `readonly` cannot go with a private name.
+        // Modifiers such as `public` or `readonly` cannot go with a private name, and the decorators have moved.
         if (key.start > member.start) this.s.remove(member.start, key.start);
         this.replace(key.start, key.end, `#${name}`);
         this.s.appendLeft(member.end, accessors);
@@ -720,12 +728,22 @@ class Transform {
   }
 
   private privateUses(path: NodePath<t.Class>, name: string, except?: t.Node): void {
+    const use = (p: NodePath<t.MemberExpression | t.OptionalMemberExpression>) => {
+      const property = p.node.property;
+      if (p.node !== except && t.isPrivateName(property) && property.id.name === name && !p.node.computed) {
+        this.s.appendLeft(this.at(p.node).end, '.value');
+      }
+    };
     path.traverse({
-      MemberExpression: (p) => {
-        const property = p.node.property;
-        if (p.node !== except && t.isPrivateName(property) && property.id.name === name && !p.node.computed) {
-          this.s.appendLeft(this.at(p.node).end, '.value');
-        }
+      MemberExpression: use,
+      // `other?.#x`
+      OptionalMemberExpression: use,
+      // A class inside this one with a `#name` of its own: there the name is that one.
+      Class: (p) => {
+        const own = p.node.body.body.some(
+          (m) => (t.isClassPrivateProperty(m) || t.isClassPrivateMethod(m)) && m.key.id.name === name,
+        );
+        if (own) p.skip();
       },
     });
   }

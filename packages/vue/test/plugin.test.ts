@@ -41,6 +41,16 @@ describe('the Vite plugin', () => {
     expect(out.code).toContain('<template>{{ a }}</template>');
   });
 
+  it('refuses runes in the plain <script> of a component that also has <script setup>', () => {
+    const sfc = `<script lang="ts">\nimport { $state } from '@re-runes/vue';\nexport const shared = $state({ n: 1 });\n</script>\n<script setup lang="ts">\nconst a = 1;\n</script>\n<template>{{ a }}</template>\n`;
+    const { thrown, error } = run(sfc, '/src/A.vue');
+    expect(thrown).toBeDefined();
+    expect(error.mock.calls[0]![0]).toMatchObject({ message: expect.stringMatching(/<script setup>/), loc: { file: '/src/A.vue', line: 2 } });
+    // A plain <script> without runes is fine.
+    const ok = `<script lang="ts">\nexport const plain = 1;\n</script>\n<script setup lang="ts">\nimport { $state } from '@re-runes/vue';\nlet a = $state(1);\n</script>\n<template>{{ a }}</template>\n`;
+    expect((run(ok, '/src/B.vue').result as { code: string }).code).toContain('$ref(1)');
+  });
+
   it('reports a mistake with its place', () => {
     const { thrown, error } = run(`import { $state } from '@re-runes/vue';\n\nlet { a } = $state({});`, '/src/a.ts');
     expect(error).toHaveBeenCalledOnce();

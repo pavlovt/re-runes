@@ -1,6 +1,6 @@
 {
   "name": "@re-runes/angular",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "description": "Svelte 5 runes for Angular: $state, $derived and $effect on signals",
   "keywords": [
     "angular",
@@ -120,8 +120,8 @@
     "typescript": ">=5.9"
   },
   "dependencies": {
-    "@re-runes/core": "^0.11.1",
-    "@re-runes/transform": "^0.11.1"
+    "@re-runes/core": "^0.11.2",
+    "@re-runes/transform": "^0.11.2"
   },
   "devDependencies": {
     "@angular-devkit/architect": "^0.2203.1",

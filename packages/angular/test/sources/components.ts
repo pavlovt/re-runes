@@ -26,3 +26,15 @@ export class Host {
   double = $derived(this.count * 2);
   label = $derived(this.count % 2 ? 'odd' : 'even');
 }
+
+// A decorator of a rune field stays, on the accessor that the field becomes.
+@Component({ selector: 'app-badge', template: `<i id="badge">{{ value }} doubled is {{ double }}</i>` })
+export class Badge {
+  @Input() value = $state(0);
+  double = $derived(this.value * 2);
+}
+
+@Component({ selector: 'app-badge-host', imports: [Badge], template: `<app-badge [value]="n" />` })
+export class BadgeHost {
+  n = $state(3);
+}

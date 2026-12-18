@@ -1,6 +1,8 @@
 # Technical Audit & Improvement Report: `@re-runes/core` & `@re-runes/react`
 
 > Audited on 2026-12-12 against `@re-runes/core@0.7.0` and `@re-runes/react@0.7.0`.
+>
+> **Closed.** Each finding was checked against the code and fixed or dropped in 0.7.1 to 0.7.10 (milestones M27 to M37, see [AUDIT-PLAN.md](AUDIT-PLAN.md) and the roadmap). This file is kept as a record: it does not describe the current code. The later audit is [AUDIT-2026-12-18.md](AUDIT-2026-12-18.md).
 
 ## 1. Executive Summary
 
