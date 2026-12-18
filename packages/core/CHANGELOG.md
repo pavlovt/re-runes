@@ -1,5 +1,11 @@
 # @re-runes/core
 
+## 0.11.0
+
+### Minor Changes
+
+- c21a3f3: Vue and Angular: `entryState` (in `/reactivity`) and Redux DevTools (`@re-runes/vue/devtools`, `@re-runes/angular/devtools`) work. DevTools shows an object or an array made by `$state`, not a class instance. Core: `@re-runes/core/devtools` also exports `connectDevtools` and `applyState`, which the Vue version is built on; `devtools` behaves as before.
+
 ## 0.10.0
 
 No changes in this release.

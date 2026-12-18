@@ -1,5 +1,19 @@
 # @re-runes/vue
 
+## 0.11.0
+
+### Minor Changes
+
+- c21a3f3: Vue and Angular: `entryState` (in `/reactivity`) and Redux DevTools (`@re-runes/vue/devtools`, `@re-runes/angular/devtools`) work. DevTools shows an object or an array made by `$state`, not a class instance. Core: `@re-runes/core/devtools` also exports `connectDevtools` and `applyState`, which the Vue version is built on; `devtools` behaves as before.
+- 66f5bf1: Vue: `$inspect.trace()` works as the first statement of an `$effect` or `$effect.pre`. It logs why the effect ran again, from what Vue reports to a watcher (development builds). In `$derived.by` it is still a compile error, and in Angular too. The compiler takes a `trace` option in a target.
+
+### Patch Changes
+
+- Updated dependencies [c21a3f3]
+- Updated dependencies [66f5bf1]
+  - @re-runes/core@0.11.0
+  - @re-runes/transform@0.11.0
+
 ## 0.10.0
 
 ### Minor Changes
