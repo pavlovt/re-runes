@@ -107,7 +107,7 @@ A `$derived` can read `input()` signals and other signals, and `inject()` works 
 
 ## Reactive built-ins
 
-`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/angular/reactivity` and `@re-runes/angular/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Angular one. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
+`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `resource`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/angular/reactivity` and `@re-runes/angular/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Angular one. `resource` is described in [its own page](resource.md), and Angular has a `resource()` of its own in `@angular/core`: take the one from `@re-runes/angular/reactivity`. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
 
 ## Redux DevTools and `entryState`
 

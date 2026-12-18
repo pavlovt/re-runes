@@ -217,6 +217,37 @@ export class ProfileEditor {
 
 `$state.snapshot` gives a plain copy for code that should not see state proxies, such as `JSON.stringify` or a Server Action.
 
+#### Server data in a class
+
+A method like `save` is a write. Data that a class only reads from a server, with its `loading`, `error` and a request that is replaced when what it depends on changes, is what [`resource`](resource.md) is for, so it does not need a hand-written `loading` flag, an `async load()` and a guard against answers that arrive late. A class holds a resource in a `$state.raw` field, as it holds any other instance, and makes it in the constructor, after the fields that its source reads:
+
+```ts file=notes.rune.ts
+import { $state } from '@re-runes/react';
+import { resource, type Resource } from '@re-runes/react/reactivity';
+
+type Note = { id: number; text: string };
+
+export class Notes {
+  folder = $state('inbox');
+  notes: Resource<Note[]>;
+
+  constructor() {
+    this.notes = $state.raw(
+      resource(
+        () => this.folder,
+        (folder, { signal }) => fetch(`/api/notes?folder=${folder}`, { signal }).then((r) => r.json() as Promise<Note[]>),
+      ),
+    );
+  }
+
+  open(folder: string) {
+    this.folder = folder;
+  }
+}
+```
+
+A component reads `notes.notes.current`, `.loading` and `.error`. The resource is lazy, so it fetches when the first component reads it, and it stops with the last one. The online shop below uses it for its products, a product's details and the order history.
+
 ## Using an instance in a component
 
 | Where the instance lives | How | Lives as long as |
@@ -284,10 +315,10 @@ export class DocumentTitle {
 
 A subclass inherits rune fields and can add its own. This is a way to share behaviour between stores, such as the loading state every store that talks to a server needs:
 
-```ts file=resource.rune.ts
+```ts file=loadable.rune.ts
 import { $state } from '@re-runes/react';
 
-export class Resource<T> {
+export class Loadable<T> {
   data: T;
   status = $state<'idle' | 'loading' | 'error'>('idle');
   error = $state<string | null>(null);
@@ -311,7 +342,7 @@ export class Resource<T> {
 
 type Order = { id: string; total: number };
 
-export class Orders extends Resource<Order[]> {
+export class OrderList extends Loadable<Order[]> {
   filter = $state<'all' | 'open'>('all');
 
   load() {
@@ -320,7 +351,7 @@ export class Orders extends Resource<Order[]> {
 }
 ```
 
-A subclass must not declare a plain field with the name of a parent's rune field: it would hide it. Prefer a small base class like this one over deep hierarchies. When two stores share behaviour without being the same kind of thing, give one an instance of the other instead.
+For data that comes from a server, [`resource`](resource.md) does this job, with a cache and without the late-answer problem: prefer it to a base class of your own. A subclass must not declare a plain field with the name of a parent's rune field: it would hide it. Prefer a small base class like this one over deep hierarchies. When two stores share behaviour without being the same kind of thing, give one an instance of the other instead.
 
 ## Snapshots and JSON
 
@@ -364,16 +395,17 @@ The rest of this page builds the state of an online shop: a catalog of products,
 - **One class per area** of the domain: `Catalog`, `Cart`, `Session`, `Checkout`. Each owns its data and the rules for changing it. Components change state only through methods.
 - **A root class**, `Shop`, makes one of each and hands each the others it needs. It is the only place that knows how they are wired together.
 - **No class imports another store.** A store gets the other stores it uses through its constructor, so it can be tested alone and there is a single instance of each.
-- **Server calls in plain functions**, in a file without state. Stores call them; components do not.
+- **Server calls in plain functions**, in a file without state. Stores call them, usually through a [`resource`](resource.md) for what they read and a method for what they write; components do not. The functions take an `AbortSignal`, so that a request that is no longer needed can be aborted.
 - **Components stay thin**: they read fields and call methods.
 
 ```text
 src/
   shop/
     api.ts               fetch calls and types, no state
-    catalog.rune.ts      Catalog: products, search, loading
+    catalog.rune.ts      Catalog: products and a product's details (resources), search
     cart.rune.ts         Cart: lines, totals, kept in localStorage
     session.rune.ts      Session: the signed-in customer
+    orders.rune.ts       Orders: the customer's order history (a resource)
     checkout.rune.ts     Checkout: address, placing the order
     shop.rune.ts         Shop: makes the stores and wires them together
     instance.rune.ts     the app's one Shop (or a context store, in Next.js)
@@ -381,6 +413,7 @@ src/
     ProductList.tsx
     CartSummary.tsx
     CheckoutForm.tsx
+    OrderHistory.tsx
 ```
 
 The samples below are in one folder so that they can import each other.
@@ -392,6 +425,7 @@ export type Product = { id: string; name: string; price: number };
 export type User = { id: string; name: string };
 export type Line = { productId: string; quantity: number };
 export type Address = { street: string; city: string };
+export type Order = { id: string; total: number; open: boolean };
 
 async function json<T>(response: Response): Promise<T> {
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
@@ -399,12 +433,15 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export const api = {
-  products: () => fetch('/api/products').then((r) => json<Product[]>(r)),
-  me: () => fetch('/api/me').then((r) => json<User | null>(r)),
+  products: (signal?: AbortSignal) => fetch('/api/products', { signal }).then((r) => json<Product[]>(r)),
+  product: (id: string, signal?: AbortSignal) => fetch(`/api/products/${id}`, { signal }).then((r) => json<Product>(r)),
+  me: (signal?: AbortSignal) => fetch('/api/me', { signal }).then((r) => json<User | null>(r)),
+  signIn: () => fetch('/api/session', { method: 'POST' }).then((r) => json<User>(r)),
+  signOut: () => fetch('/api/session', { method: 'DELETE' }).then((r) => json<null>(r)),
+  orders: (status: 'all' | 'open', signal?: AbortSignal) =>
+    fetch(`/api/orders?status=${status}`, { signal }).then((r) => json<Order[]>(r)),
   placeOrder: (order: { lines: readonly Line[]; address: Address }) =>
-    fetch('/api/orders', { method: 'POST', body: JSON.stringify(order) }).then((r) =>
-      json<{ id: string }>(r),
-    ),
+    fetch('/api/orders', { method: 'POST', body: JSON.stringify(order) }).then((r) => json<{ id: string }>(r)),
 };
 ```
 
@@ -412,22 +449,38 @@ export const api = {
 
 ```ts file=catalog.rune.ts
 import { $derived, $state } from '@re-runes/react';
+import { resource, type Resource } from '@re-runes/react/reactivity';
 import { api, type Product } from './api';
 
 export class Catalog {
-  // The list comes from the server and is replaced as a whole.
-  products: Product[];
-  status = $state<'idle' | 'loading' | 'error'>('idle');
+  // The list comes from the server. It is a resource: it has `current`, `loading` and `error`,
+  // fetches when a component first reads it, and stops when the last one goes.
+  products: Resource<Product[]>;
+  // The product that the customer looks at, and its details. Each product is fetched once:
+  // going back to one that was seen shows it at once.
+  selected = $state<string | undefined>();
+  details: Resource<Product>;
   query = $state('');
 
-  #byId = $derived.by(() => new Map(this.products.map((product) => [product.id, product])));
+  #byId = $derived.by(() => new Map((this.products.current ?? []).map((product) => [product.id, product])));
   visible = $derived.by(() => {
     const query = this.query.trim().toLowerCase();
-    return query ? this.products.filter((p) => p.name.toLowerCase().includes(query)) : this.products;
+    const products = this.products.current ?? [];
+    return query ? products.filter((p) => p.name.toLowerCase().includes(query)) : products;
   });
 
-  constructor(products: Product[] = []) {
-    this.products = $state.raw(products);
+  // `products` is what the server already gave, if the page has it: it counts as fresh for a minute.
+  constructor(products?: Product[]) {
+    this.products = $state.raw(
+      resource((context) => api.products(context.signal), { initial: products, staleTime: 60_000, name: 'products' }),
+    );
+    this.details = $state.raw(
+      resource(
+        () => this.selected,
+        (id, { signal }) => api.product(id, signal),
+        { staleTime: 60_000, name: 'product details' },
+      ),
+    );
   }
 
   find(id: string) {
@@ -438,17 +491,13 @@ export class Catalog {
     this.query = query;
   }
 
-  async load() {
-    this.status = 'loading';
-    try {
-      this.products = await api.products();
-      this.status = 'idle';
-    } catch {
-      this.status = 'error';
-    }
+  select(id: string | undefined) {
+    this.selected = id;
   }
 }
 ```
+
+The search stays in the browser, because the whole list is there already, and the cart needs every product's price, whatever the search shows. When the server has to apply a filter, as it does for the order history below, the filter goes into the source of a resource.
 
 ### The cart
 
@@ -518,25 +567,66 @@ export class Session {
     this.user = await api.me();
   }
 
-  signOut() {
+  async signIn() {
+    this.user = await api.signIn();
+  }
+
+  async signOut() {
+    await api.signOut();
     this.user = null;
+  }
+}
+```
+
+The session could hold its user in a resource too, as `resource((context) => api.me(context.signal))`, with `set(null)` to sign out. It is a field here, because who is signed in is something the customer does, and in Next.js the Server Component gives it with the request. The cart is not a resource either, whatever it holds: it is state of the browser, kept with `persisted`, and the server never sends it.
+
+### The order history
+
+The order history is server data that depends on state: the customer, and a filter that the server applies. Both go into the source. A source that gives `undefined` means "do not fetch yet", so nothing is asked before the customer has signed in, and each filter keeps its own list.
+
+```ts file=orders.rune.ts
+import { $state } from '@re-runes/react';
+import { resource, type Resource } from '@re-runes/react/reactivity';
+import { api, type Order } from './api';
+import type { Session } from './session.rune';
+
+export class Orders {
+  session: Session;
+  filter = $state<'all' | 'open'>('all');
+  history: Resource<Order[]>;
+
+  constructor(session: Session) {
+    this.session = $state.raw(session);
+    this.history = $state.raw(
+      resource(
+        () => (this.session.signedIn ? this.filter : undefined),
+        (filter, { signal }) => api.orders(filter, signal),
+        { staleTime: 30_000, name: 'orders' },
+      ),
+    );
+  }
+
+  show(filter: 'all' | 'open') {
+    this.filter = filter;
   }
 }
 ```
 
 ### The checkout
 
-The checkout uses both the cart and the session.
+The checkout uses the cart, the session and the order history. Placing an order is a write: a plain async method that sends it, and then tells the history to fetch again.
 
 ```ts file=checkout.rune.ts
 import { $derived, $state } from '@re-runes/react';
 import { api, type Address } from './api';
 import type { Cart } from './cart.rune';
+import type { Orders } from './orders.rune';
 import type { Session } from './session.rune';
 
 export class Checkout {
   cart: Cart;
   session: Session;
+  orders: Orders;
   address = $state<Address>({ street: '', city: '' });
   placing = $state(false);
   error = $state<string | null>(null);
@@ -551,9 +641,10 @@ export class Checkout {
       !this.placing,
   );
 
-  constructor(cart: Cart, session: Session) {
+  constructor(cart: Cart, session: Session, orders: Orders) {
     this.cart = $state.raw(cart);
     this.session = $state.raw(session);
+    this.orders = $state.raw(orders);
   }
 
   setAddress(address: Partial<Address>) {
@@ -571,6 +662,8 @@ export class Checkout {
       });
       this.orderId = order.id;
       this.cart.clear();
+      // The new order is on the server: fetch the lists again.
+      await this.orders.history.invalidate();
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
     } finally {
@@ -588,21 +681,25 @@ import type { Product, User } from './api';
 import { Cart } from './cart.rune';
 import { Catalog } from './catalog.rune';
 import { Checkout } from './checkout.rune';
+import { Orders } from './orders.rune';
 import { Session } from './session.rune';
 
-export type ShopData = { products: Product[]; user: User | null };
+// What a server already has. Without it, the browser asks.
+export type ShopData = { products?: Product[]; user?: User | null };
 
 export class Shop {
   catalog: Catalog;
   session: Session;
   cart: Cart;
+  orders: Orders;
   checkout: Checkout;
 
-  constructor(data: ShopData = { products: [], user: null }) {
+  constructor(data: ShopData = {}) {
     this.catalog = $state.raw(new Catalog(data.products));
     this.session = $state.raw(new Session(data.user));
     this.cart = $state.raw(new Cart(this.catalog));
-    this.checkout = $state.raw(new Checkout(this.cart, this.session));
+    this.orders = $state.raw(new Orders(this.session));
+    this.checkout = $state.raw(new Checkout(this.cart, this.session, this.orders));
   }
 }
 ```
@@ -616,7 +713,9 @@ Every reference to another instance, here `Shop.cart` and `Cart.catalog`, is a `
 - If `Shop.cart` were a plain field, `shop.cart.count` in a component could keep showing its first value.
 - If `Checkout.cart` were a plain field, `checkout.canPlace` would not update when the cart changes, because what the component read is state of another instance.
 
-In development, a component that reads such an object warns once for each of these fields, naming it ("`Checkout.cart` holds a Cart in a plain field"). `$state.raw` costs nothing here: the instance is not copied or wrapped, and the field is assigned once.
+In development, a component that reads such an object warns once for each of these fields, naming it ("`Checkout.cart` holds a Cart in a plain field"). `$state.raw` costs little here: the instance is not copied or wrapped, and the field is assigned once. A component that reads an instance through such a field sees a view of it that is new after each change of the instance, as for any instance a component reads, so that React Compiler computes again what depends on it; the view is not the instance, so compare instances by an id, not with `===`. While a component follows the holder, the instance in a rune field (and what that holds in turn) that runs while it is followed, such as a [`resource`](resource.md), runs too, and the holder looks at its rune fields again when one of them is assigned an instance or loses one.
+
+Two limits come with it. An instance in a `#private` field is not found this way, and neither is one inside an array or a plain object: a component that reads such a resource itself (`products.current`) follows it, and one that only reads the holder does not start it.
 
 A store does not import another store from its module either. A derived field that does so is a compile error, and a method or getter that does so has the second problem above. Passing stores to the constructor avoids both, and lets a test make a `Cart` with a `Catalog` of its own.
 
@@ -629,8 +728,8 @@ import { Shop } from './shop.rune';
 
 export const shop = new Shop();
 
+// The catalog and the order history are resources: they fetch when a component reads them.
 if (typeof window !== 'undefined') {
-  void shop.catalog.load();
   void shop.session.refresh();
 }
 ```
@@ -642,21 +741,42 @@ import { shop } from './instance.rune';
 
 export function ProductList() {
   const { catalog } = shop;
-  if (catalog.status === 'loading') return <p>Loading…</p>;
-  if (catalog.status === 'error') return <button onClick={() => catalog.load()}>Try again</button>;
+  const { products } = catalog;
+  if (products.loading && !products.current) return <p>Loading…</p>;
+  if (products.error && !products.current) return <button onClick={() => products.refetch()}>Try again</button>;
 
   return (
     <section>
-      <input value={catalog.query} onChange={(event) => catalog.search(event.target.value)} />
+      <input placeholder="Search" value={catalog.query} onChange={(event) => catalog.search(event.target.value)} />
       <ul>
         {catalog.visible.map((product) => (
           <li key={product.id}>
-            {product.name}, {product.price} €
+            <button onClick={() => catalog.select(product.id)}>{product.name}</button>, {product.price} €
             <button onClick={() => shop.cart.add(product.id)}>Add to cart</button>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+```
+
+A product's page reads `catalog.details`. Selecting a product that was seen shows it at once, from the kept answer, and fetches it again only when it is a minute old.
+
+```tsx file=ProductDetails.tsx
+import { shop } from './instance.rune';
+
+export function ProductDetails() {
+  const { details } = shop.catalog;
+  if (details.loading && !details.current) return <p>Loading…</p>;
+  if (!details.current) return null;
+
+  return (
+    <article>
+      <h2>{details.current.name}</h2>
+      <p>{details.current.price} €</p>
+      <button onClick={() => shop.catalog.select(undefined)}>Back</button>
+    </article>
   );
 }
 ```
@@ -669,7 +789,7 @@ export function CartSummary() {
   if (cart.count === 0) return <p>Your cart is empty.</p>;
 
   return (
-    <section>
+    <section aria-label="Cart">
       <ul>
         {cart.lines.map((line) => (
           <li key={line.productId}>
@@ -718,6 +838,30 @@ export function CheckoutForm() {
       {checkout.error && <p role="alert">{checkout.error}</p>}
       <button disabled={!checkout.canPlace}>{checkout.placing ? 'Placing…' : 'Place order'}</button>
     </form>
+  );
+}
+```
+
+```tsx file=OrderHistory.tsx
+import { shop } from './instance.rune';
+
+export function OrderHistory() {
+  const { orders } = shop;
+  const { history } = orders;
+  if (!shop.session.signedIn) return null;
+
+  return (
+    <section aria-label="Orders">
+      <button onClick={() => orders.show(orders.filter === 'all' ? 'open' : 'all')}>showing {orders.filter}</button>
+      {history.loading && !history.current ? <p>Loading…</p> : null}
+      <ul>
+        {history.current?.map((order) => (
+          <li key={order.id}>
+            {order.id}: {order.total} €
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 ```
@@ -788,11 +932,15 @@ Server calls go through `api`, so a test can replace them with `vi.spyOn(api, 'p
 
 - **Change state through methods.** A component that assigns fields itself spreads the rules of a store across the app, and React Compiler skips it.
 - **Keep fields that only one component uses in that component**, as `$state` there. A dropdown being open is not shop state.
-- **Keep server data that many screens read and that goes stale**, such as product lists with paging, in [TanStack Query](tanstack-query.md), and keep in classes what the customer is doing: the cart, the checkout, filters, drafts.
+- **Read server data through a [`resource`](resource.md)**, in a `$state.raw` field of the class that owns it: it brings `loading`, `error`, a cache and the abort of requests that are no longer needed. Keep a hand-written `async` method for what the customer does, such as placing an order. Use [TanStack Query](tanstack-query.md) for what `resource` leaves out, such as lists with paging, and keep in classes what the customer is doing: the cart, the checkout, filters, drafts.
 - **Use `$state.raw` for big lists from the server** and for references to other stores; use `$state` for what you change in place.
 - **Name methods after what happens** (`add`, `place`, `signOut`), not after fields (`setLines`).
 - **One file per store**, named after its class. A store that grows past a few hundred lines is usually two stores.
 - **Look at the state while developing** with [`$inspect`](inspect.md) and the [Redux DevTools](inspect.md#redux-devtools).
+
+### The full example
+
+This shop is built as a running app, with a fake server and browser tests: [`examples/shop-resource`](https://github.com/pavlovt/re-runes/tree/main/examples/shop-resource), whose files are the ones above. The same shop is also built with TanStack Query, [`examples/shop-tanstack`](https://github.com/pavlovt/re-runes/tree/main/examples/shop-tanstack), and the page [The online shop, twice](shop-comparison.md) compares them. The classes run unchanged in [Vue](https://github.com/pavlovt/re-runes/tree/main/examples/shop-resource-vue) and [Angular](https://github.com/pavlovt/re-runes/tree/main/examples/shop-resource-angular) too, with the views written for each.
 
 ## Classes, factories or objects?
 

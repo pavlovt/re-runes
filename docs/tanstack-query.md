@@ -2,7 +2,11 @@
 
 TanStack Query and re-runes do different jobs. TanStack Query keeps data that lives on a server: it fetches, caches, refetches and shares it. Runes keep the state that lives in the browser: what the user typed, which filter is on, what is open. Use them together.
 
-There are two ways to do it. TanStack Query's own hooks work beside runes as in any React app, and are where to start. `@re-runes/react/query` adds queries that are read like state, with no hook, for a query that is shared or lives in a rune file.
+## Which one
+
+For the common case, a fetch that follows state, with a cache, [`resource`](resource.md) is enough and needs no setup: no client, no provider, no key, and the same in React, Vue and Angular. Use TanStack Query when you need what `resource` leaves out: infinite and paged queries, retries with backoff, mutations with their own state and rollback, Suspense, offline support, a persisted cache, or a cache that several queries share by key. [The list](resource.md#when-to-use-tanstack-query-instead) is on the `resource` page, and both work in the same app. [The online shop, twice](shop-comparison.md) builds one app with each, so that the code can be read side by side.
+
+There are two ways to use TanStack Query with runes. TanStack Query's own hooks work beside runes as in any React app, and are where to start. `@re-runes/react/query` adds queries that are read like state, with no hook, for a query that is shared or lives in a rune file.
 
 The examples here are taken from the Vite example app, where they are tested in the browser with React Compiler on.
 
