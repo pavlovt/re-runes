@@ -531,6 +531,19 @@ After M23, so that there are two frameworks to organize for. The docs now descri
 
 After the milestones: a check of M27–M34 against the audit (7372880), the invariants in DESIGN.md with a hostile matrix test (8ddedd5), and the docs and changesets for the fixes (0ecf8b6). Released as `@re-runes/core` 0.7.9, `@re-runes/react` 0.7.10 and `@re-runes/transform` 0.7.1.
 
+## Before 1.0 (2026-12-18)
+
+The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
+
+1. **`resource` is settled.** [PROPOSAL-resource.md](PROPOSAL-resource.md) is either shipped, with tests in core, React, Vue and Angular, or dropped. No new public API is still being designed.
+2. **No open bugs from the trials and audits.** [AUDIT.md](AUDIT.md), the audit of 2026-12-18 and the trial logs in `D:\work\re-runes-trials` have no open item that changes behavior. Anything left is written down as known and not planned.
+3. **The public API is listed and frozen.** One page lists what 1.0 promises: the rune syntax, what the transform emits and what it needs from the runtime, the exports of each package, and the options of the bundler plugins and the ESLint plugin. Anything not on the list is internal and may change.
+4. **A path from 0.x.** Each breaking change since 0.1 is in the changelog, and any rename or removal still pending is done before 1.0, not after it.
+5. **Used outside this repo.** At least one project that is not an example here has used it for a while on a real release (the trial ports count only if they ship), and what it found is fixed.
+6. **All checks pass on all three frameworks:** `npm run build`, `npm test` and `npm run typecheck`, and the CI workflow (`.github/workflows/ci.yml`), which also runs the examples' Playwright tests.
+
+When these hold, the first stable version is 1.0.0 for all packages, as they share one version.
+
 ## Decisions
 
 Decided (2026-12-07):
@@ -550,6 +563,7 @@ Decided (2026-12-12), for Phase 5:
 - **One version for all packages** (a changesets `fixed` group). Assumed, to be changed if it gets in the way.
 - **The transform is not split for Vue** (M22, 2026-12-12): less than half of what a Vue emitter needs is shared with React's. `packages/vue` has its own. The class-field analysis is split out when Angular needs it (M24), with two users.
 - **Vue and Angular start with a spike** and go on only on a go.
+- **Stay on 0.x until the criteria in "Before 1.0" hold** (2026-12-18). 0.11 after 11 days is the pace of the work, not a sign of a small project.
 - **Which reactivity Vue and Angular use** (M22 and M24, 2026-12-12): the framework's own for `$state`, `$derived` and `$effect`, and a bridge for what core's graph builds (a read by the framework also reads a version signal that a core effect bumps). In Angular, deep and shared state is core's proxy, followed through one signal per root. Not the other option for Angular (core's graph backed by Angular's signals): not needed.
 
 Still open: nothing.
