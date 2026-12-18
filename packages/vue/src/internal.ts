@@ -32,6 +32,17 @@ function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
   );
 }
 
+/**
+ * `$effect.tracking`: true while an effect, a `computed`, a `watch` source or a render reads it,
+ * false elsewhere and inside `untrack`. Vue does not export what is tracking, so a read of a
+ * `shallowRef` shows it: Vue 3.5 keeps the link that a tracked read made on the `dep` of the ref.
+ */
+export function tracking(): boolean {
+  const probe = shallowRef(0) as unknown as { value: number; dep?: { activeLink?: unknown } };
+  void probe.value;
+  return probe.dep?.activeLink !== undefined;
+}
+
 /** `$effect`: after the DOM has changed. */
 export function effect(fn: () => Cleanup): void {
   effectWith(fn, 'post');

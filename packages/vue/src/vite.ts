@@ -16,6 +16,7 @@ export interface ReRunesPlugin {
     this: { error: (error: { message: string; loc: { file: string; line: number; column: number }; frame: string }) => never },
     code: string,
     id: string,
+    options?: { ssr?: boolean },
   ) => TransformResult | null;
 }
 
@@ -27,7 +28,7 @@ export default function reRunes(): ReRunesPlugin {
     config: () => ({
       optimizeDeps: { include: ['@re-runes/vue', '@re-runes/vue/internal', '@re-runes/vue/reactivity'] },
     }),
-    transform(code, id) {
+    transform(code, id, options) {
       if (id.startsWith('\0') || id.includes('/node_modules/') || id.includes('\\node_modules\\')) return null;
       if (!code.includes(PACKAGE)) return null;
       const file = id.split('?')[0]!;
@@ -40,9 +41,10 @@ export default function reRunes(): ReRunesPlugin {
           return transform(code, file, {
             component: descriptor.scriptSetup !== null,
             script: { start: block.loc.start.offset, end: block.loc.end.offset, lang: block.lang ?? 'js' },
+            ssr: options?.ssr,
           });
         }
-        return SCRIPT.test(file) && !id.includes('?') ? transform(code, file) : null;
+        return SCRIPT.test(file) && !id.includes('?') ? transform(code, file, { ssr: options?.ssr }) : null;
       } catch (error) {
         if (error instanceof RuneError) {
           this.error({ message: error.message, loc: { file, line: error.loc.line, column: error.loc.column }, frame: error.frame });

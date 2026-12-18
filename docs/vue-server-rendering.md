@@ -1,6 +1,6 @@
 # Server rendering with Vue
 
-A Vue app rendered on the server and hydrated in the browser works with re-runes. Two things need setup, and one thing is missing.
+A Vue app rendered on the server and hydrated in the browser works with re-runes. Three things need setup.
 
 ## Hydration
 
@@ -38,9 +38,27 @@ export const [provideCart, useCart] = createContextStore((initial: string[]) => 
 
 `provideCart(initial)` goes in the `setup` of a component above the ones that use it, usually the root, and `useCart()` in the ones below. Each app instance, so each request, has its own.
 
-## What is missing: the request guard
+## The request guard
 
-`@re-runes/react` and `@re-runes/angular` refuse a write to shared module state while a request renders. `@re-runes/vue` cannot: Vue's `reactive` has no hook for a write, so state that is shared by requests is not checked. Keep state that depends on a user in `createContextStore`, and keep module state for what is the same for everyone.
+Module state is shared by every request, so a write to it while a request renders would show one user what another did. `@re-runes/vue` refuses such a write, as `@re-runes/react` and `@re-runes/angular` do. Two parts:
+
+- **The build for the server.** The Vite plugin compiles state with a check on every write when Vite builds for the server (`ssr`, which Nuxt and `vite build --ssr` set). A build for the browser is not changed, and costs nothing.
+- **The app of each request.** Make it with `runesServer`:
+
+```ts file=src/entry-server.ts
+import { createSSRApp } from 'vue';
+import { renderToString } from 'vue/server-renderer';
+import { runesServer } from '@re-runes/vue/server';
+import App from './App.vue';
+
+export function render() {
+  return renderToString(createSSRApp(App).use(runesServer));
+}
+```
+
+A write to state that a module made, from a component that renders for that request, throws "module-level state was changed while rendering on the server": a field, a nested object, an array method, a `Map` or `Set`, a `delete`, and a `ref` that was assigned. State that the request made itself (in `setup`) can be written. Writes outside a request (at start-up, in a route handler before the app is made) are not refused.
+
+Keep state that depends on a user in `createContextStore` anyway: the guard finds a mistake, and the store avoids it.
 
 ## Effects
 

@@ -142,10 +142,9 @@ describe('mistakes', () => {
     fails(`let a = $state(1), b = 2;`, /on its own/);
   });
 
-  it('refuses an exported handle, an assigned $derived by destructuring and $effect.tracking', () => {
+  it('refuses an exported handle and an assigned $derived by destructuring', () => {
     fails(`export let a = $state(1); a++;`, /handle cannot be exported/);
     fails(`let a = $state(1); [a] = [2];`, /destructuring/);
-    fails(`$effect(() => { $effect.tracking(); });`, /\$effect.tracking is not available/);
   });
 
   it('refuses an unknown rune', () => {

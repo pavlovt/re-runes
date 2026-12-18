@@ -52,3 +52,20 @@ export function inspected(calls: unknown[][]) {
     deep: () => o.deep.x++,
   };
 }
+
+export function whereTracking() {
+  let n = $state(1);
+  const seen: Record<string, boolean> = { setup: $effect.tracking() };
+  const d = $derived.by(() => {
+    seen.derived = $effect.tracking();
+    seen.untracked = untrack(() => $effect.tracking());
+    return n;
+  });
+  const stop = $effect.root(() => {
+    $effect(() => {
+      seen.effect = $effect.tracking();
+      n;
+    });
+  });
+  return { seen, read: () => d, stop };
+}

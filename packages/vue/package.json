@@ -81,6 +81,26 @@
         "default": "./dist/vite.cjs"
       }
     },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
+    },
+    "./guarded": {
+      "import": {
+        "types": "./dist/guarded.d.ts",
+        "default": "./dist/guarded.js"
+      },
+      "require": {
+        "types": "./dist/guarded.d.cts",
+        "default": "./dist/guarded.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {

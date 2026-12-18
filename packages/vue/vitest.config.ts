@@ -18,6 +18,8 @@ export default defineConfig({
       { find: /^@re-runes\/transform$/, replacement: fileURLToPath(new URL('../transform/src/index.ts', import.meta.url)) },
       { find: /^@re-runes\/vue$/, replacement: '/src/index.ts' },
       { find: /^@re-runes\/vue\/internal$/, replacement: '/src/internal.ts' },
+      { find: /^@re-runes\/vue\/guarded$/, replacement: '/src/guarded.ts' },
+      { find: /^@re-runes\/vue\/server$/, replacement: '/src/server.ts' },
       { find: /^@re-runes\/vue\/reactivity$/, replacement: '/src/reactivity.ts' },
       { find: /^@re-runes\/vue\/reactivity\/window$/, replacement: '/src/window.ts' },
     ],

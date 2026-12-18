@@ -4,14 +4,13 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 ## Not available
 
-- **No request guard.** A write to module state during a server render is not caught. See [Server rendering with Vue](vue-server-rendering.md#what-is-missing-the-request-guard).
-- **`$effect.tracking` and `$inspect.trace`** are compile errors.
+- **`$inspect.trace`** is a compile error. `$effect.tracking()` works: it is `true` while an effect, a `$derived`, a `watch` source or a render reads it, and `false` elsewhere and inside `untrack`. It reads an internal of Vue 3.5 (the link that a tracked read leaves on a ref), so a later Vue may need a change here.
 - **`entryState` and the Redux DevTools bridge** are not available.
 - **No ESLint plugin.** None of the React rules apply, and no Vue rule has been found to be needed.
 
 ## Build tools
 
-- **Vite only.** Nuxt and webpack are not tried.
+- **Vite only.** The request guard needs the plugin to know that it builds for the server (Vite's `ssr`, which Nuxt sets). Nuxt and webpack are not tried.
 - A file is changed only if it imports from `@re-runes/vue`.
 - Source maps are produced and have not been checked in a browser.
 
@@ -25,4 +24,4 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 ## Not tried
 
-- A real server render with the package. The prototype did one, and hydration is tested in jsdom.
+- Nuxt, and a server render of a whole app: the request guard is tested with `renderToString`, and hydration in jsdom.

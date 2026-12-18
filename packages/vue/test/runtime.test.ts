@@ -1,6 +1,7 @@
-import { nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick } from 'vue';
+import { tracking } from '../src/internal.ts';
 import { describe, expect, it } from 'vitest';
-import { effects, inspected, snap, writable } from './sources/runtime.rune';
+import { effects, inspected, snap, whereTracking, writable } from './sources/runtime.rune';
 import { getAbortSignal, batch, untrack } from '../src/index.ts';
 
 describe('effects', () => {
@@ -74,5 +75,27 @@ describe('$inspect', () => {
     deep();
     await nextTick();
     expect(calls[2]).toEqual(['update', 2, { deep: { x: 2 } }]);
+  });
+});
+
+describe('$effect.tracking', () => {
+  it('is true while a derived or an effect runs, false in setup and inside untrack', async () => {
+    const { seen, read, stop } = whereTracking();
+    expect(seen['setup']).toBe(false);
+    read();
+    expect(seen['derived']).toBe(true);
+    expect(seen['untracked']).toBe(false);
+    await nextTick();
+    expect(seen['effect']).toBe(true);
+    stop();
+  });
+
+  it('is true while a component renders, and false in an event handler', () => {
+    const el = document.createElement('div');
+    let handler = false;
+    createApp(defineComponent({ render: () => h('button', { onClick: () => (handler = tracking()) }, String(tracking())) })).mount(el);
+    expect(el.textContent).toBe('true');
+    el.querySelector('button')!.click();
+    expect(handler).toBe(false);
   });
 });

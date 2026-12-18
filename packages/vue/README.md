@@ -101,8 +101,8 @@ createSSRApp(App).use(hydration).mount('#app');
 ## What is different from Svelte, and from `@re-runes/react`
 
 - `$effect` runs in the browser only. On the server a component's effects do not run, as in Vue.
-- `$effect.tracking` and `$inspect.trace` are errors.
-- There is no request guard. Vue's `reactive` has no hook for a write, so state that is shared by requests on a server is not checked, and one request can see another's. Keep state that depends on a user in `createContextStore`.
+- `$inspect.trace` is an error. `$effect.tracking()` is `true` while an effect, a `$derived`, a `watch` source or a render reads it.
+- The request guard is on in a build for the server (Vite's `ssr`): make the app of each request with `createSSRApp(App).use(runesServer)` (from `@re-runes/vue/server`), and a write to module state while it renders is refused. Keep state that depends on a user in `createContextStore` anyway.
 - `entryState` and the Redux DevTools bridge are not available.
 - A `.vue` file is checked by `vue-tsc` from what is in the script, and `vue-tsc` takes a `let` declared with a literal for a constant in the template: write `$state<boolean>(true)`.
 - A rune cannot be destructured, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. Export an object with getters, or functions.

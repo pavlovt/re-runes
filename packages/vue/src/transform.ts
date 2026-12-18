@@ -8,18 +8,27 @@ export type { TransformResult };
 export const PACKAGE = '@re-runes/vue';
 export const INTERNAL = '@re-runes/vue/internal';
 
-export type TransformOptions = Omit<CompileOptions, 'target'>;
+export const GUARDED = '@re-runes/vue/guarded';
 
-const target: CompileOptions['target'] = {
+export interface TransformOptions extends Omit<CompileOptions, 'target'> {
+  /** A build for the server: state is made with a check on every write (the request guard). */
+  ssr?: boolean;
+}
+
+const NAMES = ['ref', 'reactive', 'shallowRef', 'computed', 'markRaw'];
+const target = (module: string): CompileOptions['target'] => ({
   package: PACKAGE,
   runtime: INTERNAL,
   framework: 'Vue',
-  external: { module: 'vue', names: ['ref', 'reactive', 'shallowRef', 'computed', 'markRaw'] },
+  external: { module, names: NAMES },
   // Vue would make a proxy of an instance, which cannot reach its private fields.
   markRaw: true,
-};
+  tracking: true,
+});
+const client = target('vue');
+const server = target(GUARDED);
 
 /** Transforms a `.vue` file, or a `*.rune.*` and other script. Null when the file has nothing to transform. */
-export function transform(code: string, filename: string, options: TransformOptions = {}): TransformResult | null {
-  return compile(code, filename, { ...options, target });
+export function transform(code: string, filename: string, { ssr, ...options }: TransformOptions = {}): TransformResult | null {
+  return compile(code, filename, { ...options, target: ssr ? server : client });
 }
