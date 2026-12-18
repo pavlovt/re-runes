@@ -1,5 +1,12 @@
 # @re-runes/angular
 
+## 0.11.4
+
+### Patch Changes
+
+- @re-runes/core@0.11.4
+  - @re-runes/transform@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes

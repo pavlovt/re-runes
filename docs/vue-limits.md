@@ -16,7 +16,7 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 ## In code
 
-- **`vue-tsc` and literals.** A `let` declared with a literal, `let on = $state(true)`, is a constant `true` in a template, as for a plain `let`. Write `$state<boolean>(true)`.
+- **`vue-tsc` and literal unions.** A `let` with a union type that is given a value of one member, `let mode: 'a' | 'b' = $state('a')`, is the constant `'a'` in a template, as for a plain `let`, so `@click="mode = 'b'"` is a type error in the editor. Write `$state<'a' | 'b'>('a')`. `$state(true)` and `$state(false)` need nothing: they are a `boolean`.
 - **A rune cannot be destructured**, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable.
 - **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
 - **Import the runes by name**: `import { $state } from …`, or renamed with `as`. Runes reached through `import * as` are not compiled, and say so when they run.

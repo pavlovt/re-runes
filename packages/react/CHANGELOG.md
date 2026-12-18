@@ -1,5 +1,11 @@
 # @re-runes/react
 
+## 0.11.4
+
+### Patch Changes
+
+- @re-runes/core@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes

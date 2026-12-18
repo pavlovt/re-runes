@@ -6,7 +6,7 @@ import Todos from './Todos.vue';
 import Field from './Field.vue';
 import Browser from './Browser.vue';
 let name = $state('x');
-let showBrowser = $state<boolean>(true);
+let showBrowser = $state(true);
 </script>
 
 <template>

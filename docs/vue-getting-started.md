@@ -131,7 +131,7 @@ Pass an object or an array made by `$state`. A class instance is not shown, and 
 
 ## TypeScript
 
-Runes are identity functions for the type checker, so `let count = $state(0)` is a `number`. `vue-tsc` takes a `let` declared with a literal for a constant of that literal in a template, as it does for a plain `let`: write `$state<boolean>(true)`.
+Runes are identity functions for the type checker, so `let count = $state(0)` is a `number`. `let on = $state(true)` is a `boolean`. A union of literals needs its type written, as it does for a plain `let`: `$state<'a' | 'b'>('a')` (see [Vue limits](vue-limits.md)).
 
 ## Next
 

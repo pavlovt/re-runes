@@ -14,8 +14,12 @@ function uncompiled(name: string): never {
   );
 }
 
+// A boolean literal is a `boolean`: `vue-tsc` takes `let on = $state(false)` for the constant `false` in a
+// template, which could not assign `true`. Other types are what was given.
+type Widen<T> = boolean extends T ? T : [T] extends [boolean] ? boolean : T;
+
 interface Declare {
-  <T>(initial: T): T;
+  <T>(initial: T): Widen<T>;
   <T>(): T | undefined;
 }
 

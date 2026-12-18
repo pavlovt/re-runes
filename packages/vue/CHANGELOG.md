@@ -1,5 +1,13 @@
 # @re-runes/vue
 
+## 0.11.4
+
+### Patch Changes
+
+- Vue: `$state(true)` and `$state(false)` are a `boolean` for `vue-tsc`. Before, `let on = $state(false)` was the constant `false` in a template, and `@click="on = true"` was a type error in the editor; the fix was `$state<boolean>(false)`.
+- @re-runes/core@0.11.4
+  - @re-runes/transform@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes

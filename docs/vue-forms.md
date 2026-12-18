@@ -269,7 +269,7 @@ async function submit() {
 ## With other form code
 
 - **Form libraries.** VeeValidate, FormKit and the like keep their own state and do not use `$state`. re-runes only changes what it compiles, so they are used as before; this page's samples do not cover them.
-- **`vue-tsc` and `true` or `false`.** A `let` declared with a boolean literal, such as `let agree = $state(false)`, is typed as the constant `false` in a template by `vue-tsc`, so `@click="agree = true"` is a type error in the editor (`v-model` on it, and strings, are not affected). Write `$state<boolean>(false)`. See [Vue limits](vue-limits.md).
+- **`vue-tsc` and `true` or `false`.** `let agree = $state(false)` is a `boolean` for `vue-tsc`, so `@click="agree = true"` is not an error. (Before 0.11.4 it was the constant `false`, and the fix was `$state<boolean>(false)`, which still works.) See [Vue limits](vue-limits.md) for a union of literals.
 
 ## Next
 
