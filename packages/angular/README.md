@@ -88,7 +88,7 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - `$inspect.trace` is an error. `$effect.tracking()` is `true` while a `$derived`, an effect or a template runs, and `false` in a constructor, an event handler and inside `untrack` (in a template it is `true`, as in Svelte). `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
 - Effects inside `$effect.root` run in a microtask, so two writes in one tick are one run, and the first run sees what the constructor set.
 - A class cannot have a public rune field `n` and a private `#n` together: the compiler keeps the public one in `#n`, and says so. Name the private one differently.
-- `application`, `dev-server`, `karma` and `unit-test` have builders. `ng extract-i18n` and the webpack builders are not tried.
+- `application`, `dev-server`, `karma` and `unit-test` have builders. `ng extract-i18n` runs as it is. The webpack builders are not wrapped. A rune field cannot be the model of a signal form (`form()` wants a `WritableSignal`): keep a `signal` and read it from runes.
 - Parallel TypeScript compilation is turned off for the build (`NG_BUILD_PARALLEL_TS=0`), so that the compiler can read the changed files in the thread that it patches.
 - A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
 - A monorepo whose packages link `@re-runes/angular` needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.
