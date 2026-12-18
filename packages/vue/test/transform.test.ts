@@ -98,6 +98,17 @@ describe('classes', () => {
     expect(out).toContain('get n()');
   });
 
+  it('handles a private field declared in the constructor', () => {
+    const out = run(
+      `export class C { #n: number; d: number; constructor(n: number) { this.#n = $state(n); this.d = $derived(this.#n * 2); } inc() { this.#n++; } }`,
+    );
+    expect(out).toContain('this.#n = $$ref(n)'); // the declaring statement is not a `.value` write
+    expect(out).toContain('this.#n.value * 2');
+    expect(out).toContain('this.#n.value++');
+    expect(out).not.toContain('$state');
+    expect(out).not.toContain('#n: number'); // what it holds is a handle, not a number
+  });
+
   it('refuses a static field and a computed name', () => {
     expect(() => run(`class C { static n = $state(1); }`)).toThrow(/cannot be a static field/);
     expect(() => run(`const k = 'a'; class C { [k] = $state(1); }`)).toThrow(/computed name/);

@@ -105,6 +105,9 @@ createSSRApp(App).use(hydration).mount('#app');
 - A `.vue` file is checked by `vue-tsc` from what is in the script, and `vue-tsc` takes a `let` declared with a literal for a constant in the template: write `$state<boolean>(true)`.
 - A rune cannot be destructured, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. Export an object with getters, or functions.
 - There is no ESLint plugin.
+- Two `$state` of one object are one state: Vue's `reactive` gives one proxy for one object. In `@re-runes/react` they stay independent, as in Svelte.
+- `$effect.pre` runs when Vue's scheduler flushes, so two writes in one tick are one run.
+- A class cannot have a public rune field `n` and a private `#n` together: the compiler keeps the public one in `#n`, and says so. Name the private one differently.
 
 ## Documentation
 

@@ -533,21 +533,22 @@ class Transform {
             t.isAssignmentExpression(statement.expression, { operator: '=' }) &&
             t.isMemberExpression(statement.expression.left) &&
             t.isThisExpression(statement.expression.left.object) &&
-            t.isIdentifier(statement.expression.left.property) &&
+            (t.isIdentifier(statement.expression.left.property) || t.isPrivateName(statement.expression.left.property)) &&
             !statement.expression.left.computed
           ) {
             const inner = unwrapTypes(statement.expression.right);
             if (!t.isCallExpression(inner)) continue;
             const rune = this.runeOfNode(path, inner);
             if (!rune || !/^\$(state|state\.raw|derived|derived\.by)$/.test(rune)) continue;
+            const property = statement.expression.left.property;
             fields.push({
-              name: statement.expression.left.property.name,
+              name: t.isPrivateName(property) ? property.id.name : property.name,
               rune,
               call: inner,
               valueNode: statement.expression.right,
               member: null,
               statement,
-              isPrivate: false,
+              isPrivate: t.isPrivateName(property),
             });
           }
         }
@@ -586,7 +587,16 @@ class Transform {
 
       if (field.isPrivate) {
         // `#x = $state(0)`: `this.#x` becomes `this.#x.value` everywhere in the class.
-        this.privateUses(path, name);
+        // Declared in the constructor (`this.#x = $state(0)`), that statement is the one place
+        // that is not, and the declaration `#x: T;` loses its type: it holds a handle.
+        if (field.statement) {
+          const declared = body.body.find((m): m is t.ClassPrivateProperty => t.isClassPrivateProperty(m) && m.key.id.name === name && !m.value);
+          if (declared && t.isTSTypeAnnotation(declared.typeAnnotation)) {
+            const a = this.at(declared.typeAnnotation);
+            this.s.remove(a.start, a.end);
+          }
+          this.privateUses(path, name, (field.statement.expression as t.AssignmentExpression).left);
+        } else this.privateUses(path, name);
         continue;
       }
       const accessors =
@@ -662,11 +672,11 @@ class Transform {
     }
   }
 
-  private privateUses(path: NodePath<t.Class>, name: string): void {
+  private privateUses(path: NodePath<t.Class>, name: string, except?: t.Node): void {
     path.traverse({
       MemberExpression: (p) => {
         const property = p.node.property;
-        if (t.isPrivateName(property) && property.id.name === name && !p.node.computed) {
+        if (p.node !== except && t.isPrivateName(property) && property.id.name === name && !p.node.computed) {
           this.s.appendLeft(this.at(p.node).end, '.value');
         }
       },

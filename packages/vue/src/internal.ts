@@ -98,12 +98,13 @@ export function writableDerived<T>(fn: () => T): WritableComputedRef<T> {
 }
 
 /**
- * A plain, serializable copy: refs unwrapped, proxies removed. A class instance gives
+ * A plain, serializable copy: refs unwrapped, proxies removed. It reads through the proxies, so a
+ * render or a `computed` that takes one follows the state, as in Svelte. A class instance gives
  * what its `toJSON` returns, and without one its own fields (a field that is `$state`
  * is an accessor of the class, so it is not one of them).
  */
 export function snapshot<T>(value: T): T {
-  return copy(value, false, new Map()) as T;
+  return copy(value, true, new Map()) as T;
 }
 
 function copy(value: unknown, follow: boolean, seen: Map<object, unknown>): unknown {
