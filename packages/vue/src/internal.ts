@@ -168,7 +168,8 @@ export function trace(label: string): void {
     console.log(`${label}: first run`);
     return;
   }
-  const events = heard.splice(0);
+  // A write to an array reports its index and its length: one change, named by the array.
+  const events = heard.splice(0).filter((event, i, all) => !Array.isArray(event.target) || all.findIndex((other) => other.target === event.target) === i);
   untrack(() => {
     const what = events.length === 1 ? 'this' : `these ${events.length}`;
     console.groupCollapsed(`${label}: ran again, because ${what} changed`);
@@ -176,6 +177,7 @@ export function trace(label: string): void {
       for (const { target, key, newValue } of events) {
         // A ref is what `$state` made; a key of an object is a field of state.
         if (isRef(target)) console.log('$state', snapshot(newValue));
+        else if (Array.isArray(target)) console.log('array', snapshot(target));
         else console.log(String(key), snapshot(newValue));
       }
     } finally {

@@ -1,6 +1,6 @@
 {
   "name": "@re-runes/react",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Svelte 5 runes for React, Vue and Angular: $state, $derived and $effect",
   "keywords": [
     "react",
@@ -259,7 +259,7 @@
     "@babel/parser": "^7.29.17",
     "@babel/traverse": "^7.29.17",
     "@babel/types": "^7.29.17",
-    "@re-runes/core": "^0.11.0",
+    "@re-runes/core": "^0.11.1",
     "unplugin": "^3.7.0"
   },
   "peerDependenciesMeta": {

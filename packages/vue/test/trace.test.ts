@@ -1,7 +1,7 @@
 // `$inspect.trace()` in an effect.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
-import { start, store } from './sources/trace.rune';
+import { start, startList, store } from './sources/trace.rune';
 
 describe('$inspect.trace', () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -34,5 +34,18 @@ describe('$inspect.trace', () => {
     expect(group).toHaveBeenCalledWith('counter: ran again, because these 2 changed');
     expect(log).toHaveBeenCalledWith('n', 2);
     expect(log).toHaveBeenCalledWith('label', 'b');
+  });
+
+  it('names a change of an array once, by the array, not by its index and length', async () => {
+    stop = startList();
+    await nextTick();
+    log.mockClear();
+    group.mockClear();
+
+    store.items.push('x');
+    await nextTick();
+    expect(group).toHaveBeenCalledWith('list: ran again, because this changed');
+    expect(log).toHaveBeenCalledWith('array', ['x']);
+    expect(log).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,13 @@
 # @re-runes/vue
 
+## 0.11.1
+
+### Patch Changes
+
+- Vue: `$inspect.trace()` names a change of an array once, as `array` with its new contents, and no longer lists its index and its length as two changes.
+- @re-runes/core@0.11.1
+  - @re-runes/transform@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes
