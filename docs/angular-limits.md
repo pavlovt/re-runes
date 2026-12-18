@@ -1,6 +1,6 @@
 # Angular limits
 
-What `@re-runes/angular` does not do, or does differently from what you might expect. It is version 0.8, together with `@re-runes/vue` the newest of the packages.
+What `@re-runes/angular` does not do, or does differently from what you might expect. It is version 0.9, together with `@re-runes/vue` the newest of the packages.
 
 ## The build
 
