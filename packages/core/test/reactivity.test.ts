@@ -156,7 +156,8 @@ describe('ReactiveSet', () => {
     expect(seen).toEqual(['x', 'y']);
   });
 
-  test('set algebra methods return frozen snapshots and match snapshots during render', () => {
+  // Set algebra methods (isSupersetOf and the rest) exist from Node 22; ReactiveSet wraps them only where they do.
+  test.skipIf(!('isSupersetOf' in Set.prototype))('set algebra methods return frozen snapshots and match snapshots during render', () => {
     const item = proxy({ text: 'a' });
     const extra = proxy({ text: 'b' });
     const set = new ReactiveSet([item]) as ReactiveSet<{ text: string }> & {
