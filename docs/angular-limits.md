@@ -1,10 +1,12 @@
 # Angular limits
 
-What `@re-runes/angular` does not do, or does differently from what you might expect. It is version 0.7, together with `@re-runes/vue` the newest of the packages.
+What `@re-runes/angular` does not do, or does differently from what you might expect. It is version 0.8, together with `@re-runes/vue` the newest of the packages.
 
 ## The build
 
-- **Two builders only.** `application` and `dev-server` are wrapped. `ng test`, `ng extract-i18n` and the webpack-based builders are not tried, and would need a wrapper each.
+- **Four builders.** `application`, `dev-server`, `karma` and `unit-test` are wrapped. `ng extract-i18n` and the webpack-based builders are not tried, and would need a wrapper each. The test builders are tried with a full `karma` run of a large app and with the `unit-test` builder on Vitest; watch mode and coverage are not tried.
+- **`unit-test` prints a warning** that its `buildTarget` uses `@re-runes/angular:application`, a builder it does not list. It runs, and the files are compiled.
+- **A spec sees what a component is after the compiler**, so `readonly` on a rune field is fine in a spec, but a spec that mocks a field as a signal (`{ count: { set: spy } }`) has to follow a field that became `$state`.
 - **It patches TypeScript.** The builders patch `ts.sys.readFile` of your app's own `typescript` to run the compiler on what Angular reads, and set `NG_BUILD_PARALLEL_TS=0`, an environment variable that `@angular/build` reads, so that the compilation runs in the patched thread. Compiling in parallel is turned off.
 - **`ng add @angular/ssr`** cannot read a project whose builders have other names. Add `@angular/ssr` first, then `ng add @re-runes/angular`.
 - **A mistake in a file** fails the build with its message, location and code frame, not as a TypeScript error.

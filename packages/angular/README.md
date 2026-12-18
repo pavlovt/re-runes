@@ -22,7 +22,7 @@ Plain fields and plain assignment. A compiler turns runes into Angular's own `si
 ng add @re-runes/angular
 ```
 
-`ng add` installs the package and sets the builders of `build` and `serve` in `angular.json` to `@re-runes/angular:application` and `@re-runes/angular:dev-server`. They take the options of Angular's own (`@angular/build:application` and `:dev-server`) and run the compiler before Angular's, which has no place for a plugin that sees the source.
+`ng add` installs the package and sets the builders of the targets that use `@angular/build:application`, `:dev-server`, `:karma` or `:unit-test` to `@re-runes/angular:application`, `:dev-server`, `:karma` and `:unit-test`. They take the options of Angular's own and run the compiler before Angular's, which has no place for a plugin that sees the source.
 
 ## Shared state
 
@@ -86,7 +86,7 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - `$effect` runs in the browser only, after Angular has rendered. Call it where Angular allows an effect, and do not write the state it reads, or it runs again (Angular reports an infinite change detection). Use `untrack` for a read that must not be followed.
 - Changes to a deep object (`$state({…})`) re-run every binding that read that object, not only those that read the part that changed. In an OnPush or zoneless app this only re-runs template functions.
 - `$effect.tracking` and `$inspect.trace` are errors. `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
-- Only `application` and `dev-server` have builders. `ng test`, `ng extract-i18n` and the webpack builders are not tried.
+- `application`, `dev-server`, `karma` and `unit-test` have builders. `ng extract-i18n` and the webpack builders are not tried.
 - Parallel TypeScript compilation is turned off for the build (`NG_BUILD_PARALLEL_TS=0`), so that the compiler can read the changed files in the thread that it patches.
 - A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
 - A monorepo whose packages link `@re-runes/angular` needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.

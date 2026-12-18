@@ -16,6 +16,8 @@ export default defineConfig([
     entry: {
       'builders/application': 'src/builders/application.ts',
       'builders/dev-server': 'src/builders/dev-server.ts',
+      'builders/karma': 'src/builders/karma.ts',
+      'builders/unit-test': 'src/builders/unit-test.ts',
       'schematics/ng-add': 'src/schematics/ng-add.ts',
     },
     format: ['cjs'],

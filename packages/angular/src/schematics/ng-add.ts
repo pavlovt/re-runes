@@ -1,4 +1,4 @@
-// `ng add @re-runes/angular`: the application and dev-server targets use this package's builders.
+// `ng add @re-runes/angular`: the application, dev-server, karma and unit-test targets use this package's builders.
 // Written without `@angular-devkit/schematics`, whose types a rule needs only by shape.
 
 interface Tree {
@@ -10,6 +10,8 @@ interface Tree {
 const BUILDERS: Record<string, string> = {
   '@angular/build:application': '@re-runes/angular:application',
   '@angular/build:dev-server': '@re-runes/angular:dev-server',
+  '@angular/build:karma': '@re-runes/angular:karma',
+  '@angular/build:unit-test': '@re-runes/angular:unit-test',
 };
 
 export function ngAdd() {
@@ -28,7 +30,7 @@ export function ngAdd() {
         }
       }
     }
-    if (changed === 0) throw new Error('re-runes: no target uses @angular/build:application or @angular/build:dev-server, so there is nothing to change. See the README for other builders.');
+    if (changed === 0) throw new Error('re-runes: no target uses @angular/build:application, dev-server, karma or unit-test, so there is nothing to change. See the README for other builders.');
     tree.overwrite('angular.json', JSON.stringify(workspace, null, 2) + '\n');
   };
 }

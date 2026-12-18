@@ -1,6 +1,6 @@
 # Getting started with Angular
 
-`@re-runes/angular` needs Angular 22 or later with the esbuild-based `application` builder (`@angular/build`), and TypeScript 5.9 or later. The `application` and `dev-server` builders are covered. `ng test`, `ng extract-i18n` and the webpack builders are not.
+`@re-runes/angular` needs Angular 22 or later with the esbuild-based `application` builder (`@angular/build`), and TypeScript 5.9 or later. The `application`, `dev-server`, `karma` and `unit-test` builders are covered. `ng extract-i18n` and the webpack builders are not.
 
 ## 1. Create an app
 
@@ -16,7 +16,9 @@ ng new my-app
 ng add @re-runes/angular
 ```
 
-This installs the package and changes the `build` and `serve` targets of `angular.json` to use `@re-runes/angular:application` and `@re-runes/angular:dev-server`. They take the options of Angular's own `@angular/build:application` and `:dev-server`. If you prefer to do it by hand, `npm install @re-runes/angular` and change the two builder names yourself.
+This installs the package and changes the targets of `angular.json` that use `@angular/build:application`, `:dev-server`, `:karma` or `:unit-test` to the builder of the same name in `@re-runes/angular`. They take the options of Angular's own. If you prefer to do it by hand, `npm install @re-runes/angular` and change the builder names yourself.
+
+The test builders matter: a spec compiles your component, so without them a component that uses `$state` throws `re-runes: $state ran without being compiled` the first time a test creates it. `unit-test` warns that its `buildTarget` uses `@re-runes/angular:application`, which it does not know; the tests run and the runes are compiled.
 
 Angular's compiler reads your files through TypeScript, and these builders run the re-runes compiler on what it reads. That is why a builder is needed: a plugin cannot see the source before Angular's compiler does.
 

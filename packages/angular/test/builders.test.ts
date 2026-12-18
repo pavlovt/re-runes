@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,7 +101,7 @@ describe('ng add', () => {
     };
   };
 
-  it('changes the builders of the application and the dev server, and only those', () => {
+  it('changes the builders of the application, the dev server and the tests, and only those', () => {
     const t = tree({
       projects: {
         app: {
@@ -109,6 +109,8 @@ describe('ng add', () => {
             build: { builder: '@angular/build:application' },
             serve: { builder: '@angular/build:dev-server' },
             test: { builder: '@angular/build:unit-test' },
+            karma: { builder: '@angular/build:karma' },
+            i18n: { builder: '@angular/build:extract-i18n' },
           },
         },
       },
@@ -117,11 +119,30 @@ describe('ng add', () => {
     expect(t.content.projects.app.architect).toEqual({
       build: { builder: '@re-runes/angular:application' },
       serve: { builder: '@re-runes/angular:dev-server' },
-      test: { builder: '@angular/build:unit-test' },
+      test: { builder: '@re-runes/angular:unit-test' },
+      karma: { builder: '@re-runes/angular:karma' },
+      i18n: { builder: '@angular/build:extract-i18n' },
     });
   });
 
   it('says so when there is nothing to change', () => {
     expect(() => ngAdd()(tree({ projects: { app: { architect: { build: { builder: 'other:builder' } } } } }))).toThrow(/nothing to change/);
+  });
+});
+
+describe('builders.json', () => {
+  const builders = JSON.parse(readFileSync(join(root, 'builders.json'), 'utf8')).builders as Record<string, { implementation: string; schema: string }>;
+
+  it('has a source file, a built file and a copied schema for each builder, and ng add maps each one', () => {
+    const schemas = readFileSync(join(root, 'scripts/schemas.mjs'), 'utf8');
+    const tsup = readFileSync(join(root, 'tsup.config.ts'), 'utf8');
+    for (const [name, builder] of Object.entries(builders)) {
+      expect(existsSync(join(root, 'src/builders', `${name}.ts`)), name).toBe(true);
+      expect(builder.implementation).toBe(`./dist/builders/${name}.cjs`);
+      expect(builder.schema).toBe(`./dist/builders/${name}.schema.json`);
+      expect(schemas, name).toContain(`'${name}'`);
+      expect(tsup, name).toContain(`'builders/${name}'`);
+    }
+    expect(Object.keys(builders).sort()).toEqual(['application', 'dev-server', 'karma', 'unit-test']);
   });
 });

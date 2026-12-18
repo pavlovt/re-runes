@@ -9,6 +9,16 @@
       "implementation": "./dist/builders/dev-server.cjs",
       "schema": "./dist/builders/dev-server.schema.json",
       "description": "Angular's development server, with runes."
+    },
+    "karma": {
+      "implementation": "./dist/builders/karma.cjs",
+      "schema": "./dist/builders/karma.schema.json",
+      "description": "Angular's karma test builder, with runes."
+    },
+    "unit-test": {
+      "implementation": "./dist/builders/unit-test.cjs",
+      "schema": "./dist/builders/unit-test.schema.json",
+      "description": "Angular's unit-test builder, with runes."
     }
   }
 }

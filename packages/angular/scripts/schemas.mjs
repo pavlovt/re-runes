@@ -7,6 +7,6 @@ import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
 const root = dirname(require.resolve('@angular/build/package.json'));
 mkdirSync(new URL('../dist/builders/', import.meta.url), { recursive: true });
-for (const name of ['application', 'dev-server']) {
+for (const name of ['application', 'dev-server', 'karma', 'unit-test']) {
   copyFileSync(join(root, 'src/builders', name, 'schema.json'), new URL(`../dist/builders/${name}.schema.json`, import.meta.url));
 }
