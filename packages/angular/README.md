@@ -86,6 +86,8 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - `$effect` runs in the browser only, after Angular has rendered. Call it where Angular allows an effect, and do not write the state it reads, or it runs again (Angular reports an infinite change detection). Use `untrack` for a read that must not be followed.
 - Changes to a deep object (`$state({…})`) re-run every binding that read that object, not only those that read the part that changed. In an OnPush or zoneless app this only re-runs template functions.
 - `$effect.tracking` and `$inspect.trace` are errors. `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
+- Effects inside `$effect.root` run in a microtask, so two writes in one tick are one run, and the first run sees what the constructor set.
+- A class cannot have a public rune field `n` and a private `#n` together: the compiler keeps the public one in `#n`, and says so. Name the private one differently.
 - `application`, `dev-server`, `karma` and `unit-test` have builders. `ng extract-i18n` and the webpack builders are not tried.
 - Parallel TypeScript compilation is turned off for the build (`NG_BUILD_PARALLEL_TS=0`), so that the compiler can read the changed files in the thread that it patches.
 - A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
