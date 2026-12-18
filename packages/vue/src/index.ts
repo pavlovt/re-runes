@@ -2,7 +2,7 @@
 // exist to explain what went wrong when a file was not transformed.
 import { inject, provide, type App } from 'vue';
 import { setHydrating } from '@re-runes/core';
-import { finishHydration } from './bridge';
+import { finishHydration, setAppHydrating } from './bridge';
 import { snapshot } from './internal';
 
 export { batch, getAbortSignal, untrack } from './internal';
@@ -91,12 +91,14 @@ export const hydration = {
     const mount = app.mount.bind(app) as (...args: unknown[]) => unknown;
     app.mount = ((...args: unknown[]) => {
       setHydrating(true);
+      setAppHydrating(true);
       try {
         return mount(...args);
       } finally {
         // After the first render the values may be read as they are, and followed again.
         Promise.resolve().then(() => {
           setHydrating(false);
+          setAppHydrating(false);
           finishHydration();
         });
       }

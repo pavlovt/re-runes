@@ -1,5 +1,13 @@
 # @re-runes/vue
 
+## 0.11.3
+
+### Patch Changes
+
+- Vue: a component that hydrates after `mount()` returns (an async `setup` under `<Suspense>`) now gets what the server gave while it hydrates, and the real value of a `MediaQuery`, a window value or `persisted` after it has rendered. Before, it read the real value at once and Vue warned about a hydration mismatch.
+- @re-runes/core@0.11.3
+  - @re-runes/transform@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes

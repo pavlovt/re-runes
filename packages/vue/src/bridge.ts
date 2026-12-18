@@ -7,8 +7,8 @@
 // scope that was current when the object was made (a component's `setup`), and for
 // ever for an object made at module level.
 
-import { getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from 'vue';
-import { graphEffect, isHydrating, SERVER, untrack } from '@re-runes/core';
+import { getCurrentInstance, getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from 'vue';
+import { graphEffect, isHydrating, SERVER, setHydratingCheck, untrack } from '@re-runes/core';
 
 interface Bridge {
   version: ShallowRef<number>;
@@ -19,6 +19,35 @@ interface Bridge {
 
 // Read while hydrating, so that they gave what the server gave.
 const stood = new Set<Bridge>();
+
+/** `mount()` of an app made with `hydration` is running, or has just returned. */
+let appHydrating = false;
+export function setAppHydrating(value: boolean): void {
+  appHydrating = value;
+}
+
+/**
+ * The component that is being set up or rendered is being hydrated: its element is the one the
+ * server made, and it is not mounted yet. A component with an async `setup` under `<Suspense>`
+ * is, after `mount()` has returned.
+ */
+function componentHydrating(): boolean {
+  const instance = getCurrentInstance();
+  return !!instance && !instance.isMounted && !!instance.vnode.el;
+}
+
+setHydratingCheck((app) => app || componentHydrating());
+
+let lateScheduled = false;
+/** A component that hydrated after the app did reads again once it has rendered. */
+function finishLate(): void {
+  if (lateScheduled) return;
+  lateScheduled = true;
+  void Promise.resolve().then(() => {
+    lateScheduled = false;
+    if (!appHydrating) finishHydration();
+  });
+}
 
 const bridges = new WeakMap<object, Map<PropertyKey, Bridge>>();
 
@@ -46,7 +75,10 @@ export function bridgeRead<T>(owner: object, key: PropertyKey, read: () => T): T
   if (!bridge) byKey.set(key, (bridge = { version: shallowRef(0), read, stop: undefined, dead: false }));
   bridge.read = read;
   bridge.version.value; // Vue follows this
-  if (isHydrating()) stood.add(bridge);
+  if (isHydrating()) {
+    stood.add(bridge);
+    if (!appHydrating) finishLate();
+  }
   if (!bridge.stop && !bridge.dead) start(bridge);
   return read();
 }

@@ -1,4 +1,4 @@
-import { createSSRApp, defineComponent, h, nextTick } from 'vue';
+import { createApp, createSSRApp, defineComponent, h, nextTick, Suspense } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { isHydrating } from '@re-runes/core';
@@ -95,6 +95,45 @@ describe('hydration', () => {
     await nextTick();
     await Promise.resolve();
     expect(isHydrating()).toBe(false);
+  });
+
+  // A component with an async `setup` under <Suspense> hydrates after `mount()` has returned.
+  const lateComponent = () => {
+    window.matchMedia = (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    const Late = defineComponent({
+      async setup() {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const wide = new MediaQuery('(min-width: 1px)');
+        return () => h('p', String(wide.current));
+      },
+    });
+    return defineComponent({ render: () => h(Suspense, null, { default: () => h(Late) }) });
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+
+  it('gives what the server gave to a component that hydrates later, under <Suspense>, and then the real value', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const el = document.createElement('div');
+    el.innerHTML = '<p>false</p>';
+    const app = createSSRApp(lateComponent()).use(hydration);
+    app.mount(el);
+    await settle();
+    await nextTick();
+    expect(el.textContent).toBe('true');
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('mismatch'))).toEqual([]);
+    app.unmount();
+    warn.mockRestore();
+  });
+
+  it('gives the real value at once to a component that is not hydrated', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const el = document.createElement('div');
+    const app = createApp(lateComponent()).use(hydration);
+    app.mount(el);
+    await settle();
+    expect(el.textContent).toBe('true');
+    app.unmount();
+    warn.mockRestore();
   });
 
   it('renders what the server rendered, then the real value', async () => {

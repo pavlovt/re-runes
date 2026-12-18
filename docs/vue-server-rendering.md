@@ -16,6 +16,8 @@ createSSRApp(App).use(hydration).mount('#app');
 
 It is for an app made with `createSSRApp`. A client-side app (`createApp`) does not need it.
 
+A component that hydrates after the mount returns, such as one with an async `setup` under `<Suspense>`, gets the same: what the server gave while it hydrates, then the real value once it has rendered. A read in `setup` after an `await` happens outside the component and is not covered: read the value in the render function, in a `computed` or in the template.
+
 ## A store per request
 
 On a server, a module is shared by every request. State in a `.rune.ts` file is shared with it, so if it holds something that depends on the user, one request can see another's.
