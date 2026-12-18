@@ -540,9 +540,8 @@ Decided (2026-12-12), for Phase 5:
 - **One version for all packages** (a changesets `fixed` group). Assumed, to be changed if it gets in the way.
 - **The transform is not split for Vue** (M22, 2026-12-12): less than half of what a Vue emitter needs is shared with React's. `packages/vue` has its own. The class-field analysis is split out when Angular needs it (M24), with two users.
 - **Vue and Angular start with a spike** and go on only on a go.
+- **Which reactivity Vue and Angular use** (M22 and M24, 2026-12-12): the framework's own for `$state`, `$derived` and `$effect`, and a bridge for what core's graph builds (a read by the framework also reads a version signal that a core effect bumps). In Angular, deep and shared state is core's proxy, followed through one signal per root. Not the other option for Angular (core's graph backed by Angular's signals): not needed.
 
 Still open:
-
-- **Which reactivity Angular uses** for values built on core's graph (M24). Vue's is decided: Vue's own for `$state`, `$derived` and `$effect`, and a bridge for what core's graph builds (M22).
 
 - **Redux DevTools panel (M18):** a jump, rollback and reset made in the real panel, by hand. The calls to the extension and the shape of its messages are checked (see M18); only the click is not. Nothing in the code is expected to change.
