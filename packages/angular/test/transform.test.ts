@@ -19,8 +19,14 @@ describe('the Angular target', () => {
     expect(out).toContain('get log(): string[]');
   });
 
+  it('turns $effect.tracking() into the runtime helper, and takes no argument', () => {
+    const out = transform(`import { $effect } from '@re-runes/angular';\nexport const t = () => $effect.tracking();\n`, 'c.ts')!.code;
+    expect(out).toContain('$$tracking()');
+    expect(() => transform(`import { $effect } from '@re-runes/angular';\n$effect.tracking(1);`, 'c.ts')).toThrow(/takes nothing/);
+  });
+
   it('is null for a file of another package, and names Angular in a message', () => {
     expect(transform(`import { $state } from '@re-runes/vue';\nlet a = $state(1);`, 'c.ts')).toBeNull();
-    expect(() => transform(`import { $effect } from '@re-runes/angular';\n$effect.tracking();`, 'c.ts')).toThrow(/not available in Angular/);
+    expect(() => transform(`import { $state } from '@re-runes/angular';\n$state.nothing(1);`, 'c.ts')).toThrow(/unknown rune/);
   });
 });

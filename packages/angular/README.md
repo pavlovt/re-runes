@@ -85,7 +85,7 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - State lives in class fields and in `*.rune.ts` files: a component has no `let` in a script. A `$state` field of a class has a getter and a setter, which Angular's decorators work with as with any property.
 - `$effect` runs in the browser only, after Angular has rendered. Call it where Angular allows an effect, and do not write the state it reads, or it runs again (Angular reports an infinite change detection). Use `untrack` for a read that must not be followed.
 - Changes to a deep object (`$state({…})`) re-run every binding that read that object, not only those that read the part that changed. In an OnPush or zoneless app this only re-runs template functions.
-- `$effect.tracking` and `$inspect.trace` are errors. `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
+- `$inspect.trace` is an error. `$effect.tracking()` is `true` while a `$derived`, an effect or a template runs, and `false` in a constructor, an event handler and inside `untrack` (in a template it is `true`, as in Svelte). `entryState` and the Redux DevTools bridge are not available. There is no ESLint plugin.
 - Effects inside `$effect.root` run in a microtask, so two writes in one tick are one run, and the first run sees what the constructor set.
 - A class cannot have a public rune field `n` and a private `#n` together: the compiler keeps the public one in `#n`, and says so. Name the private one differently.
 - `application`, `dev-server`, `karma` and `unit-test` have builders. `ng extract-i18n` and the webpack builders are not tried.

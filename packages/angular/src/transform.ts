@@ -6,5 +6,5 @@ export const INTERNAL = '@re-runes/angular/internal';
 
 /** Rewrites the runes of a `.ts` file. Null when the file does not import this package. */
 export function transform(code: string, filename: string): TransformResult | null {
-  return compile(code, filename, { target: { package: PACKAGE, runtime: INTERNAL, framework: 'Angular' } });
+  return compile(code, filename, { target: { package: PACKAGE, runtime: INTERNAL, framework: 'Angular', tracking: true } });
 }

@@ -97,3 +97,18 @@ export function snap() {
   const o = $state({ a: [1, { b: 2 }], when: new Date(0) });
   return { live: o, copy: $state.snapshot(o) };
 }
+
+export function whereTracking() {
+  let n = $state(1);
+  const seen = {
+    constructor: $effect.tracking(),
+    derived: undefined as boolean | undefined,
+    untracked: undefined as boolean | undefined,
+  };
+  const d = $derived.by(() => {
+    seen.derived = $effect.tracking();
+    seen.untracked = untrack(() => $effect.tracking());
+    return n;
+  });
+  return { seen, read: () => d, handler: () => $effect.tracking() };
+}

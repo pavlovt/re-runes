@@ -13,7 +13,7 @@ import {
   untracked,
   type WritableSignal,
 } from '@angular/core';
-import { createWatch, type Watch } from '@angular/core/primitives/signals';
+import { createWatch, getActiveConsumer, type Watch } from '@angular/core/primitives/signals';
 import {
   checkWrite,
   created,
@@ -181,6 +181,14 @@ function rootEffect(fn: () => Cleanup): void {
   };
   root!.push(watch);
   watch.notify();
+}
+
+/**
+ * `$effect.tracking`: true while a `computed`, an effect or a template is read, and false in
+ * a constructor, an event handler and inside `untrack`.
+ */
+export function tracking(): boolean {
+  return getActiveConsumer() !== null;
 }
 
 /** `$effect`: after Angular has rendered, in the browser only. */

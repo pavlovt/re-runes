@@ -51,6 +51,8 @@ export const $effect = /* @__PURE__ */ Object.assign(
     pre: (() => uncompiled('$effect.pre')) as (fn: EffectFn) => void,
     /** Effects that no component owns. Returns what stops them. */
     root: (() => uncompiled('$effect.root')) as (fn: EffectFn) => () => void,
+    /** Whether what is read here is followed: true in a `$derived`, an effect or a template. */
+    tracking: (() => uncompiled('$effect.tracking')) as () => boolean,
   },
 );
 

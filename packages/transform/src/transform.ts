@@ -63,6 +63,8 @@ export interface Target {
   framework: string;
   /** Helpers that come from the framework itself, not from `runtime` (Vue's `ref`). */
   external?: { module: string; names: readonly string[] };
+  /** The runtime exports `tracking()` for `$effect.tracking()`. Default false: it is a compile error. */
+  tracking?: boolean;
   /** Make an instance with rune fields opaque to the framework's proxies (Vue's `markRaw`). Default false. */
   markRaw?: boolean;
 }
@@ -304,7 +306,11 @@ class Transform {
         this.inspect(path);
         return;
       case '$effect.tracking':
-        this.fail(`$effect.tracking is not available in ${this.target.framework}: it has no way to tell whether something is tracking`, path.node);
+        if (!this.target.tracking) {
+          this.fail(`$effect.tracking is not available in ${this.target.framework}: it has no way to tell whether something is tracking`, path.node);
+        }
+        if (path.node.arguments.length > 0) this.fail('$effect.tracking takes nothing', path.node);
+        this.rename(path, this.use('tracking'));
         return;
       default:
         if (rune.startsWith('$inspect.') && parent.isMemberExpression()) return;

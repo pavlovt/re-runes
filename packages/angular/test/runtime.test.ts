@@ -1,8 +1,8 @@
-import { ApplicationRef, computed, effect, Injector, runInInjectionContext } from '@angular/core';
+import { ApplicationRef, Component, computed, effect, Injector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { getAbortSignal, batch, untrack } from '../src/index.ts';
-import { Counter, Plain, Todo, add, cart, inspected, root, snap, stats, summary, todos, writable } from './sources/state';
+import { Counter, Plain, Todo, add, cart, inspected, root, whereTracking, snap, stats, summary, todos, writable } from './sources/state';
 
 const inContext = <T>(fn: () => T): T => TestBed.runInInjectionContext(fn);
 const tick = () => TestBed.inject(ApplicationRef).tick();
@@ -111,6 +111,30 @@ describe('$effect.root', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(log).toEqual([]);
+  });
+});
+
+describe('$effect.tracking', () => {
+  it('is true while a derived runs, false in the constructor, a handler and untrack', () => {
+    const { seen, read, handler } = inContext(() => whereTracking());
+    expect(seen.constructor).toBe(false);
+    expect(handler()).toBe(false);
+    read();
+    expect(seen.derived).toBe(true);
+    expect(seen.untracked).toBe(false);
+  });
+});
+
+describe('$effect.tracking in a template', () => {
+  it('is true', () => {
+    const { handler } = inContext(() => whereTracking());
+    @Component({ selector: 'app-t', template: '{{ t() }}' })
+    class T {
+      t = handler;
+    }
+    const fixture = TestBed.createComponent(T);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toBe('true');
   });
 });
 
