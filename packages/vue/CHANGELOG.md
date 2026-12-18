@@ -1,5 +1,17 @@
 # @re-runes/vue
 
+## 0.9.0
+
+### Patch Changes
+
+- 3085db9: `$state.snapshot(x)` follows the state: a template or a `computed` that shows a snapshot re-runs when `x` changes, as in Svelte and in `@re-runes/react`. Before, it read through `toRaw` and went stale.
+- Updated dependencies [6d42340]
+- Updated dependencies [0ecf8b6]
+- Updated dependencies [0ecf8b6]
+- Updated dependencies [3085db9]
+  - @re-runes/transform@0.9.0
+  - @re-runes/core@0.9.0
+
 ## 0.7.0
 
 ### Minor Changes
