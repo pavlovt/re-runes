@@ -56,5 +56,6 @@ $effect.root(() => {
 
 ## Next
 
+- [Forms and inputs (Vue)](vue-forms.md)
 - [Recipes (Vue)](vue-recipes.md)
 - [Vue limits](vue-limits.md)

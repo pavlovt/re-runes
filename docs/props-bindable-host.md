@@ -51,7 +51,7 @@ export function Form() {
 }
 ```
 
-A child cannot write to a state object it got as a prop: it receives the snapshot the parent read during render, and writing to it throws. Pass a callback, pass an [instance of a class](state.md#classes) and call a method on it, or keep the state in a [shared module](shared-modules.md) that both import.
+A child cannot write to a state object it got as a prop: it receives the snapshot the parent read during render, and writing to it throws. Pass a callback, pass an [instance of a class](state.md#classes) and call a method on it, or keep the state in a [shared module](shared-modules.md) that both import. Inputs and whole forms are in [Forms and inputs](forms.md).
 
 ## Instead of `$host`
 

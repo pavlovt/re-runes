@@ -23,6 +23,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 - [Server Components](server-components.md)
 - [React Compiler](react-compiler.md)
 - [TanStack Query](tanstack-query.md)
+- [Forms and inputs](forms.md)
 - [Recipes: undo and redo, `reaction`](recipes.md)
 - [ESLint plugin](eslint.md)
 
@@ -31,6 +32,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 - [Getting started with Vue](vue-getting-started.md)
 - [Coming from `ref` and `reactive`](vue-coming-from-ref-reactive.md)
 - [`$derived` and `$effect`](vue-derived-and-effect.md)
+- [Forms and inputs](vue-forms.md)
 - [Recipes: undo and redo, `reaction`](vue-recipes.md)
 - [Server rendering with Vue](vue-server-rendering.md)
 - [Vue limits](vue-limits.md)
@@ -40,6 +42,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 - [Getting started with Angular](angular-getting-started.md)
 - [Coming from signals](angular-coming-from-signals.md)
 - [`$derived` and `$effect`](angular-derived-and-effect.md)
+- [Forms and inputs](angular-forms.md)
 - [Recipes: undo and redo, `reaction`](angular-recipes.md)
 - [Server rendering with Angular](angular-server-rendering.md)
 - [Angular limits](angular-limits.md)

@@ -117,6 +117,7 @@ createSSRApp(App).use(hydration).mount('#app');
 - [Getting started with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-getting-started.md)
 - [Coming from `ref` and `reactive`](https://github.com/pavlovt/re-runes/blob/main/docs/vue-coming-from-ref-reactive.md)
 - [`$derived` and `$effect`](https://github.com/pavlovt/re-runes/blob/main/docs/vue-derived-and-effect.md)
+- [Forms and inputs](https://github.com/pavlovt/re-runes/blob/main/docs/vue-forms.md)
 - [Recipes](https://github.com/pavlovt/re-runes/blob/main/docs/vue-recipes.md)
 - [Server rendering with Vue](https://github.com/pavlovt/re-runes/blob/main/docs/vue-server-rendering.md)
 - [Vue limits](https://github.com/pavlovt/re-runes/blob/main/docs/vue-limits.md): read these before relying on it.

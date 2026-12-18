@@ -99,6 +99,7 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - [Getting started with Angular](https://github.com/pavlovt/re-runes/blob/main/docs/angular-getting-started.md)
 - [Coming from signals](https://github.com/pavlovt/re-runes/blob/main/docs/angular-coming-from-signals.md)
 - [`$derived` and `$effect`](https://github.com/pavlovt/re-runes/blob/main/docs/angular-derived-and-effect.md)
+- [Forms and inputs](https://github.com/pavlovt/re-runes/blob/main/docs/angular-forms.md)
 - [Recipes](https://github.com/pavlovt/re-runes/blob/main/docs/angular-recipes.md)
 - [Server rendering with Angular](https://github.com/pavlovt/re-runes/blob/main/docs/angular-server-rendering.md)
 - [Angular limits](https://github.com/pavlovt/re-runes/blob/main/docs/angular-limits.md): read these before relying on it.

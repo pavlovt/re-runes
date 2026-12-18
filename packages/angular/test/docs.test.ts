@@ -49,6 +49,18 @@ describe.each(pages.filter((page) => samples(page).length > 0))('%s type-checks'
       const name = sample.file === '/src/sample.ts' ? `/src/sample${++anonymous}.ts` : sample.file;
       files.set(dir + name.slice(1), transform(sample.code, name)?.code ?? sample.code);
     }
+    // `@angular/forms` is not installed in this repository; the form samples were run in an `ng new` app.
+    files.set(
+      dir + 'forms.d.ts',
+      `declare module '@angular/forms' {
+  export class FormsModule {}
+  export class ReactiveFormsModule {}
+  export class FormControl<T> {
+    constructor(value: T, options?: { nonNullable?: boolean });
+    valueChanges: import('rxjs').Observable<T>;
+  }
+}`,
+    );
     const options: ts.CompilerOptions = {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ESNext,

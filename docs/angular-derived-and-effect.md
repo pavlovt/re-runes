@@ -64,5 +64,6 @@ export class Title {
 
 ## Next
 
+- [Forms and inputs (Angular)](angular-forms.md)
 - [Recipes (Angular)](angular-recipes.md)
 - [Angular limits](angular-limits.md)
