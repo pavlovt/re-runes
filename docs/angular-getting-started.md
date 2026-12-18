@@ -1,6 +1,6 @@
 # Getting started with Angular
 
-`@re-runes/angular` needs Angular 22 or later with the esbuild-based `application` builder (`@angular/build`), and TypeScript 5.9 or later. The `application`, `dev-server`, `karma` and `unit-test` builders are covered. `ng extract-i18n` and the webpack builders are not.
+`@re-runes/angular` needs Angular 22 or later and TypeScript 5.9 or later. It is made for the esbuild-based `application` builder (`@angular/build`); the `application`, `dev-server`, `karma` and `unit-test` builders are covered, and so are the webpack builders of `@angular-devkit/build-angular` (`browser`, `dev-server`, `karma`), which Angular has deprecated. `ng extract-i18n` needs nothing.
 
 ## 1. Create an app
 

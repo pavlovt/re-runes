@@ -4,10 +4,10 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 
 ## The build
 
-- **Four builders.** `application`, `dev-server`, `karma` and `unit-test` are wrapped. `ng extract-i18n` needs no wrapper: it extracts from templates, and runs as it is. The webpack-based builders of `@angular-devkit/build-angular` are not wrapped; move to `@angular/build` (the output is the same) and run `ng add @re-runes/angular`. The test builders are tried with a full `karma` run of a large app and with the `unit-test` builder on Vitest; watch mode and coverage are not tried.
+- **Seven builders.** `application`, `dev-server`, `karma` and `unit-test` (of `@angular/build`) and `browser`, `webpack-dev-server` and `webpack-karma` (the webpack builders of `@angular-devkit/build-angular`, which Angular has deprecated) are wrapped. `ng add` maps each one. `ng extract-i18n` needs no wrapper: it extracts from templates, and runs as it is. The test builders are tried with a full `karma` run of a large app and with the `unit-test` builder on Vitest, the webpack ones with a small app (a `browser` build, `ng serve` in a browser, a `karma` run); watch mode and coverage are not tried.
 - **`unit-test` prints a warning** that its `buildTarget` uses `@re-runes/angular:application`, a builder it does not list. It runs, and the files are compiled.
 - **A spec sees what a component is after the compiler**, so `readonly` on a rune field is fine in a spec, but a spec that mocks a field as a signal (`{ count: { set: spy } }`) has to follow a field that became `$state`.
-- **It patches TypeScript.** The builders patch `ts.sys.readFile` of your app's own `typescript` to run the compiler on what Angular reads, and set `NG_BUILD_PARALLEL_TS=0`, an environment variable that `@angular/build` reads, so that the compilation runs in the patched thread. Compiling in parallel is turned off.
+- **It patches TypeScript.** The builders patch `ts.sys.readFile` of your app's own `typescript` to run the compiler on what Angular reads. Angular compiles in a worker thread with a copy of `typescript` of its own, so each worker that is made after that is started with `--require worker-hook.cjs`, which makes the same patch when `typescript` is first loaded there; parallel compilation stays on. The webpack builders read through a system of their own, which is wrapped. A file with a mistake is a TypeScript error (`Type '"re-runes: …"' is not assignable to type 'never'`) in a build that compiles in a worker, with the message and the code frame in it.
 - **`ng add @angular/ssr`** cannot read a project whose builders have other names. Add `@angular/ssr` first, then `ng add @re-runes/angular`.
 - **A mistake in a file** fails the build with its message, location and code frame, not as a TypeScript error.
 - **Type errors and the debugger show the compiled text.** No source map reaches TypeScript. Edits are inline, so lines mostly match.
@@ -38,4 +38,4 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 ## Not tried
 
 - Lazy routes, the Angular language service and Nx.
-- A very large app: the build time without parallel compilation was 27 s against 21 s on one app and 69 s against 39 s on another.
+- The speed on a very large app: Super Productivity (a development build) takes 19.7 s with parallel compilation, 27 s without and 21 s without re-runes.

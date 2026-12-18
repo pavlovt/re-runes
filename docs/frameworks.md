@@ -9,8 +9,8 @@ re-runes has one package for each framework. They share the runes, the compiler 
 | Turns `$state` into | a hook over core's signals | `ref`, `reactive`, `shallowRef` | `signal`, with accessors on a class |
 | Turns `$derived` into | `useMemo`-like, follows what it reads | `computed` | `computed`, or `linkedSignal` when assigned |
 | Turns `$effect` into | `useEffect`, after the screen updates | `watchEffect`, after the DOM changes | `afterRenderEffect`, after rendering |
-| Build integration | a plugin for Next.js, Vite, Rollup, esbuild, webpack, Rspack | a Vite plugin | four builders for `angular.json` (build, dev server, karma, unit-test), added by `ng add` |
-| Request guard on the server | yes | no | yes |
+| Build integration | a plugin for Next.js, Vite, Rollup, esbuild, webpack, Rspack | a Vite plugin | builders for `angular.json` (build, dev server, karma, unit-test, and the webpack ones), added by `ng add` |
+| Request guard on the server | yes | yes | yes |
 | ESLint plugin | yes | no | no |
 | Start here | [Next.js](getting-started-nextjs.md), [Vite](getting-started-vite.md) | [Getting started](vue-getting-started.md) | [Getting started](angular-getting-started.md) |
 

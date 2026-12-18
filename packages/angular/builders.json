@@ -19,6 +19,21 @@
       "implementation": "./dist/builders/unit-test.cjs",
       "schema": "./dist/builders/unit-test.schema.json",
       "description": "Angular's unit-test builder, with runes."
+    },
+    "browser": {
+      "implementation": "./dist/builders/browser.cjs",
+      "schema": "./dist/builders/browser.schema.json",
+      "description": "Angular's webpack browser builder, with runes."
+    },
+    "webpack-dev-server": {
+      "implementation": "./dist/builders/webpack-dev-server.cjs",
+      "schema": "./dist/builders/webpack-dev-server.schema.json",
+      "description": "Angular's webpack development server, with runes."
+    },
+    "webpack-karma": {
+      "implementation": "./dist/builders/webpack-karma.cjs",
+      "schema": "./dist/builders/webpack-karma.schema.json",
+      "description": "Angular's webpack karma test builder, with runes."
     }
   }
 }

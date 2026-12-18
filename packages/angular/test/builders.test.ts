@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'no
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { install, mistakes } from '../src/builders/hook.ts';
 import { wrap } from '../src/builders/wrap.ts';
@@ -25,10 +26,6 @@ afterAll(() => {
 
 describe('the hook on what TypeScript reads', () => {
   install(root);
-
-  it('turns off parallel compilation, which would run in a worker that is not patched', () => {
-    expect(process.env['NG_BUILD_PARALLEL_TS']).toBe('0');
-  });
 
   it('transforms a file that imports the package', () => {
     const file = write('a.ts', `import { $state } from '@re-runes/angular';\nexport class A { n = $state(1); }\n`);
@@ -55,6 +52,24 @@ describe('the hook on what TypeScript reads', () => {
   });
 });
 
+// The worker thread of Angular's compilation has its own `typescript`: `worker-hook.cjs` is preloaded
+// there and patches it when it is first required. Run here as a process, from the built package.
+describe('the hook in a worker', () => {
+  const built = join(root, 'dist/builders');
+  const run = (script: string) =>
+    execFileSync(process.execPath, ['--require', join(built, 'worker-hook.cjs'), '-e', script], { cwd: root, encoding: 'utf8' });
+
+  it.skipIf(!existsSync(join(built, 'worker-hook.cjs')))('transforms a file that imports the package, and refuses one with a mistake', () => {
+    const good = write('w1.ts', `import { $state } from '@re-runes/angular';\nexport class A { n = $state(1); }\n`);
+    const bad = write('w2.ts', `import { $state } from '@re-runes/angular';\nlet { a } = $state({});\n`);
+    const out = run(`const ts = require('typescript'); console.log(JSON.stringify([ts.sys.readFile(${JSON.stringify(good)}), ts.sys.readFile(${JSON.stringify(bad)})]))`);
+    const [compiled, refused] = JSON.parse(out) as [string, string];
+    expect(compiled).toContain('#n = $$ref(1)');
+    expect(refused).toContain('const reRunesMistake: never = "re-runes:');
+    expect(refused).toContain('cannot be destructured');
+  });
+});
+
 describe('wrap', () => {
   const context = () => ({ workspaceRoot: root, logger: { error: vi.fn() } });
 
@@ -75,6 +90,22 @@ describe('wrap', () => {
   it('passes results on when there is no mistake', async () => {
     mistakes.clear();
     expect(await all(wrap(context() as never, results, fake))).toEqual([{ success: true }, { success: true }]);
+  });
+
+  it('takes the results of an observable, as the webpack builders give them, and its error', async () => {
+    const observable = (values: unknown[], error?: Error) => () => ({
+      subscribe(observer: { next(v: unknown): void; error(e: unknown): void; complete(): void }) {
+        queueMicrotask(() => {
+          for (const value of values) observer.next(value);
+          if (error) observer.error(error);
+          else observer.complete();
+        });
+        return { unsubscribe() {} };
+      },
+    });
+    mistakes.clear();
+    expect(await all(wrap(context() as never, observable([{ success: true }, { success: true }]) as never, fake))).toEqual([{ success: true }, { success: true }]);
+    await expect(all(wrap(context() as never, observable([], new Error('boom')) as never, fake))).rejects.toThrow('boom');
   });
 
   it('fails results and logs the message while a file has a mistake', async () => {
@@ -125,6 +156,36 @@ describe('ng add', () => {
     });
   });
 
+  it('changes the webpack builders, and the dev server of the kind of build that it serves', () => {
+    const t = tree({
+      projects: {
+        webpack: {
+          architect: {
+            build: { builder: '@angular-devkit/build-angular:browser' },
+            serve: { builder: '@angular-devkit/build-angular:dev-server' },
+            test: { builder: '@angular-devkit/build-angular:karma' },
+          },
+        },
+        esbuild: {
+          architect: {
+            build: { builder: '@angular-devkit/build-angular:application' },
+            serve: { builder: '@angular-devkit/build-angular:dev-server' },
+          },
+        },
+      },
+    });
+    ngAdd()(t);
+    expect(t.content.projects.webpack.architect).toEqual({
+      build: { builder: '@re-runes/angular:browser' },
+      serve: { builder: '@re-runes/angular:webpack-dev-server' },
+      test: { builder: '@re-runes/angular:webpack-karma' },
+    });
+    expect(t.content.projects.esbuild.architect).toEqual({
+      build: { builder: '@re-runes/angular:application' },
+      serve: { builder: '@re-runes/angular:dev-server' },
+    });
+  });
+
   it('says so when there is nothing to change', () => {
     expect(() => ngAdd()(tree({ projects: { app: { architect: { build: { builder: 'other:builder' } } } } }))).toThrow(/nothing to change/);
   });
@@ -140,9 +201,10 @@ describe('builders.json', () => {
       expect(existsSync(join(root, 'src/builders', `${name}.ts`)), name).toBe(true);
       expect(builder.implementation).toBe(`./dist/builders/${name}.cjs`);
       expect(builder.schema).toBe(`./dist/builders/${name}.schema.json`);
-      expect(schemas, name).toContain(`'${name}'`);
+      // The schemas of @angular/build are copied when this package is built; those of the webpack builders are in `schemas/`.
+      expect(schemas.includes(`'${name}'`) || existsSync(join(root, 'schemas', `${name}.schema.json`)), name).toBe(true);
       expect(tsup, name).toContain(`'builders/${name}'`);
     }
-    expect(Object.keys(builders).sort()).toEqual(['application', 'dev-server', 'karma', 'unit-test']);
+    expect(Object.keys(builders).sort()).toEqual(['application', 'browser', 'dev-server', 'karma', 'unit-test', 'webpack-dev-server', 'webpack-karma']);
   });
 });
