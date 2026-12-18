@@ -1,13 +1,16 @@
 // What the compiled code of a server build imports instead of `ref`, `shallowRef` and `reactive`
 // from `vue`: the same, with a check on every write. State that was made before any request
 // (in a module) is shared by every request, and a write to it while a request renders is refused
-// (`@re-runes/core`, `guard.ts`). In the browser nothing here is used: the plugin picks this
-// module only for the server build.
+// (`@re-runes/core`, `guard.ts`). A request is rendering while a component is: Vue knows the
+// instance that runs `setup` and `render`. In the browser nothing here is used: the plugin picks
+// this module only for the server build.
 
-import { checkWrite, created, inherit } from '@re-runes/core';
-import { customRef, reactive as vueReactive, isReactive, type Ref, type ShallowRef, type UnwrapNestedRefs } from 'vue';
+import { checkWrite, created, inherit, setServerRenderCheck } from '@re-runes/core';
+import { customRef, getCurrentInstance, reactive as vueReactive, isReactive, type Ref, type ShallowRef, type UnwrapNestedRefs } from 'vue';
 
 export { computed, markRaw } from 'vue';
+
+setServerRenderCheck(() => getCurrentInstance() !== null);
 
 const views = new WeakMap<object, object>();
 const COLLECTION_WRITES = new Set(['set', 'add', 'delete', 'clear']);

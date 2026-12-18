@@ -1,6 +1,6 @@
 # Server rendering with Vue
 
-A Vue app rendered on the server and hydrated in the browser works with re-runes. Three things need setup.
+A Vue app rendered on the server and hydrated in the browser works with re-runes. Hydration needs one line, and Nuxt needs a plugin.
 
 ## Hydration
 
@@ -40,25 +40,33 @@ export const [provideCart, useCart] = createContextStore((initial: string[]) => 
 
 ## The request guard
 
-Module state is shared by every request, so a write to it while a request renders would show one user what another did. `@re-runes/vue` refuses such a write, as `@re-runes/react` and `@re-runes/angular` do. Two parts:
+Module state is shared by every request, so a write to it while a request renders would show one user what another did. `@re-runes/vue` refuses such a write, as `@re-runes/react` and `@re-runes/angular` do. Nothing to add: the Vite plugin compiles state with a check on every write when Vite builds for the server (`ssr`, which Nuxt and `vite build --ssr` set), and a request is rendering while a component's `setup` or render runs. A build for the browser is not changed, and costs nothing.
 
-- **The build for the server.** The Vite plugin compiles state with a check on every write when Vite builds for the server (`ssr`, which Nuxt and `vite build --ssr` set). A build for the browser is not changed, and costs nothing.
-- **The app of each request.** Make it with `runesServer`:
-
-```ts file=src/entry-server.ts
-import { createSSRApp } from 'vue';
-import { renderToString } from 'vue/server-renderer';
-import { runesServer } from '@re-runes/vue/server';
-import App from './App.vue';
-
-export function render() {
-  return renderToString(createSSRApp(App).use(runesServer));
-}
-```
-
-A write to state that a module made, from a component that renders for that request, throws "module-level state was changed while rendering on the server": a field, a nested object, an array method, a `Map` or `Set`, a `delete`, and a `ref` that was assigned. State that the request made itself (in `setup`) can be written. Writes outside a request (at start-up, in a route handler before the app is made) are not refused.
+A write to state that a module made, from a component that renders, throws "module-level state was changed while rendering on the server": a field, a nested object, an array method, a `Map` or `Set`, a `delete`, and a `ref` that was assigned. In Nuxt such a page answers with a 500. State that the request made itself (in `setup`) can be written. Writes outside a component (at start-up, in a route handler) are not refused.
 
 Keep state that depends on a user in `createContextStore` anyway: the guard finds a mistake, and the store avoids it.
+
+## Nuxt
+
+The plugin is a Vite plugin, so it goes in the Vite options of Nuxt, and the hydration plugin in a client plugin:
+
+```ts file=nuxt.config.ts
+import reRunes from '@re-runes/vue/vite';
+
+export default defineNuxtConfig({
+  vite: { plugins: [reRunes()] },
+});
+```
+
+```ts file=app/plugins/runes.client.ts
+import { hydration } from '@re-runes/vue';
+
+export default defineNuxtPlugin((nuxtApp) => {
+  nuxtApp.vueApp.use(hydration);
+});
+```
+
+Checked with Nuxt 4: `<script setup>` runes and a `*.rune.ts` file render on the server, `nuxt build` and `nuxt dev` both refuse a write to module state from a page.
 
 ## Effects
 

@@ -1,14 +1,13 @@
 // @vitest-environment node
 // The request guard of a build for the server: the plugin compiles state with a check, and
-// `runesServer` marks the request. A real render, with `renderToString`.
+// the check says that a request renders while a component does. A real render, with `renderToString`.
 import { createSSRApp, defineComponent, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
-import { runesServer } from '../src/server';
 import { bump, makeLocal, read, store, visits, withEffect } from './sources/shared.rune';
 
 const render = (setup: () => void) =>
-  renderToString(createSSRApp(defineComponent({ setup: () => (setup(), () => h('p', String(visits.count))) })).use(runesServer));
+  renderToString(createSSRApp(defineComponent({ setup: () => (setup(), () => h('p', String(visits.count))) })));
 
 const refused = /module-level state was changed while rendering on the server/;
 

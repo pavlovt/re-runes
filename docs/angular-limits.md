@@ -28,6 +28,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 ## Checked
 
 - **A fresh `ng new` app (Angular 22, zoneless)**, with `ng add @re-runes/angular` from the packed package: it maps `application`, `dev-server` and `unit-test`. In it: a rune field as the target of `[(value)]` on a child that has `model()`, a `@defer (on timer)` block that reads runes, `i18n` attributes with `ng extract-i18n` and a build with `localize` (the translation is in the bundle), a signal form around a `signal` model with a `$derived` over its value, and a spec under `ng test` (Vitest) that checks all of it.
+- **A lazy route** (`loadComponent` with a component that uses runes): the lazy chunk is compiled.
 - **Apps with `zone.js` and NgModules**: a large app, with components that use runes beside `signal()`.
 - **A real `ng add`** on two apps (one zoneless, one with `zone.js`).
 
@@ -37,5 +38,5 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 
 ## Not tried
 
-- Lazy routes, the Angular language service and Nx.
+- The Angular language service and Nx.
 - The speed on a very large app: Super Productivity (a development build) takes 19.7 s with parallel compilation, 27 s without and 21 s without re-runes.

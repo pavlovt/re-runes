@@ -52,7 +52,8 @@ describe.each(pages.filter((page) => samples(page).some((sample) => sample.langu
     const dir = package_ + 'test/.docs/' + page.replace(/\W/g, '_') + '/';
     const files = new Map<string, string>();
     let anonymous = 0;
-    for (const sample of samples(page).filter((sample) => sample.language === 'ts')) {
+    // Nuxt's globals (`defineNuxtConfig`, `defineNuxtPlugin`) come from a generated file of a Nuxt project.
+    for (const sample of samples(page).filter((sample) => sample.language === 'ts' && !/^\/src\/(nuxt\.config|app\/plugins)/.test(sample.file))) {
       const name = sample.file === '/src/sample.ts' ? `/src/sample${++anonymous}.ts` : sample.file;
       const out = plugin.transform.call(context, sample.code, name) as { code: string } | null;
       files.set(dir + name.slice(1), out?.code ?? sample.code);

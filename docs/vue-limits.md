@@ -10,7 +10,7 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 ## Build tools
 
-- **Vite only.** The request guard needs the plugin to know that it builds for the server (Vite's `ssr`, which Nuxt sets). Nuxt and webpack are not tried.
+- **Vite only.** The request guard needs the plugin to know that it builds for the server (Vite's `ssr`, which Nuxt sets). Nuxt 4 is tried (see [Server rendering](vue-server-rendering.md#nuxt)); webpack is not.
 - A file is changed only if it imports from `@re-runes/vue`.
 - Source maps are produced and have not been checked in a browser.
 
@@ -24,4 +24,4 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 
 ## Not tried
 
-- Nuxt, and a server render of a whole app: the request guard is tested with `renderToString`, and hydration in jsdom.
+- Nuxt beyond a small app, and webpack. The request guard is tested with `renderToString` and in a Nuxt build, and hydration in jsdom.
