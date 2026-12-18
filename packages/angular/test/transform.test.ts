@@ -19,6 +19,10 @@ describe('the Angular target', () => {
     expect(out).toContain('get log(): string[]');
   });
 
+  it('refuses $inspect.trace(): Angular does not tell what made an effect run', () => {
+    expect(() => transform(`import { $effect, $inspect } from '@re-runes/angular';\n$effect(() => { $inspect.trace('a'); });`, 'c.ts')).toThrow(/\$inspect\.trace is not available in Angular/);
+  });
+
   it('turns $effect.tracking() into the runtime helper, and takes no argument', () => {
     const out = transform(`import { $effect } from '@re-runes/angular';\nexport const t = () => $effect.tracking();\n`, 'c.ts')!.code;
     expect(out).toContain('$$tracking()');

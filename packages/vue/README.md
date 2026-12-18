@@ -79,6 +79,7 @@ export class Todo {
 | `$effect.root(fn)` | an effect scope that no component owns. It returns what stops it |
 | `$state.snapshot(x)` | a plain copy |
 | `$inspect(a, b)` | logs in development, and `.with(fn)` calls `fn` |
+| `$inspect.trace()` | in an effect: logs why it ran again, in development |
 
 `untrack`, `batch` and `getAbortSignal` are imported from `@re-runes/vue`. `createContextStore` makes state per provider through `provide` and `inject`.
 
@@ -101,7 +102,7 @@ createSSRApp(App).use(hydration).mount('#app');
 ## What is different from Svelte, and from `@re-runes/react`
 
 - `$effect` runs in the browser only. On the server a component's effects do not run, as in Vue.
-- `$inspect.trace` is an error. `$effect.tracking()` is `true` while an effect, a `$derived`, a `watch` source or a render reads it.
+- `$inspect.trace()` works as the first statement of an `$effect` or `$effect.pre` (not in `$derived.by`, where it is an error). `$effect.tracking()` is `true` while an effect, a `$derived`, a `watch` source or a render reads it.
 - The request guard is on in a build for the server (Vite's `ssr`, which Nuxt sets): a write to module state while a component renders is refused. Keep state that depends on a user in `createContextStore` anyway.
 - `entryState` and the Redux DevTools bridge are not available.
 - A `.vue` file is checked by `vue-tsc` from what is in the script, and `vue-tsc` takes a `let` declared with a literal for a constant in the template: write `$state<boolean>(true)`.

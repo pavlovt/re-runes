@@ -5,6 +5,7 @@ const IMPORT = `import { $state, $derived, $effect, $inspect } from '@re-runes/v
 const run = (body: string, file = 'x.rune.ts', options?: Parameters<typeof transform>[2]) =>
   transform(IMPORT + body, file, options)!.code;
 
+
 describe('what it leaves alone', () => {
   it('returns null for a file that does not import the package', () => {
     expect(transform('const a = $state(1);', 'x.ts')).toBeNull();
@@ -116,6 +117,18 @@ describe('classes', () => {
 
   it('refuses a private name it would use', () => {
     expect(() => run(`class C { #n = 1; n = $state(1); }`)).toThrow(/already has a private #n/);
+  });
+});
+
+describe('$inspect.trace', () => {
+  it('becomes a call of the runtime in an effect, with the file and line as its label', () => {
+    const out = run(`$effect(() => {\n  $inspect.trace();\n});\n$effect.pre(() => { $inspect.trace('pre'); });`);
+    expect(out).toContain(`$$trace('x.rune.ts:3')`);
+    expect(out).toContain(`$$trace('pre')`);
+  });
+
+  it('is not allowed in $derived.by, which Vue gives no way to trace', () => {
+    expect(() => run(`let a = $state(1); const d = $derived.by(() => { $inspect.trace('d'); return a; });`)).toThrow(/first statement.*\$derived\.by is not traced in Vue/);
   });
 });
 

@@ -38,7 +38,13 @@ export const $derived = /* @__PURE__ */ Object.assign(
 );
 
 /** Logs the values when they change. Only in development, and only in the browser. */
-export const $inspect = /* @__PURE__ */ (() => uncompiled('$inspect')) as <T extends unknown[]>(...values: T) => Inspection<T>;
+export const $inspect = /* @__PURE__ */ Object.assign(
+  (() => uncompiled('$inspect')) as <T extends unknown[]>(...values: T) => Inspection<T>,
+  {
+    /** The first statement of a function given to `$effect` or `$effect.pre`: logs why it runs again. Only in development. */
+    trace: ((_label?: string) => uncompiled('$inspect.trace')) as (label?: string) => void,
+  },
+);
 
 export const $effect = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$effect')) as (fn: EffectFn) => void,

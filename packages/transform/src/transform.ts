@@ -65,6 +65,8 @@ export interface Target {
   external?: { module: string; names: readonly string[] };
   /** The runtime exports `tracking()` for `$effect.tracking()`. Default false: it is a compile error. */
   tracking?: boolean;
+  /** The runtime exports `trace(label)` for `$inspect.trace()`. Default false: it is a compile error. */
+  trace?: boolean;
   /** Make an instance with rune fields opaque to the framework's proxies (Vue's `markRaw`). Default false. */
   markRaw?: boolean;
 }
@@ -312,9 +314,48 @@ class Transform {
         if (path.node.arguments.length > 0) this.fail('$effect.tracking takes nothing', path.node);
         this.rename(path, this.use('tracking'));
         return;
+      case '$inspect.trace':
+        this.trace(path, parent);
+        return;
       default:
         if (rune.startsWith('$inspect.') && parent.isMemberExpression()) return;
         this.fail(`unknown rune ${rune}`, path.node);
+    }
+  }
+
+  /** `$inspect.trace(label?)` opens the function that is given to `$effect` or `$effect.pre`. */
+  private trace(path: NodePath<t.CallExpression>, parent: NodePath): void {
+    if (!this.target.trace) {
+      this.fail(`$inspect.trace is not available in ${this.target.framework}: it has no way to tell what made an effect run`, path.node);
+    }
+    const args = path.node.arguments;
+    if (args.length > 1) this.fail('$inspect.trace takes one label at most', path.node);
+    const statement = parent;
+    const body = statement.parentPath;
+    const fn = body?.parentPath;
+    const owner = fn?.parentPath;
+    const opens =
+      statement.isExpressionStatement() &&
+      body?.isBlockStatement() &&
+      body.node.body[0] === statement.node &&
+      (fn?.isArrowFunctionExpression() || fn?.isFunctionExpression()) &&
+      owner?.isCallExpression() &&
+      owner.node.arguments[0] === fn.node &&
+      ['$effect', '$effect.pre'].includes(runeName(owner, this.imported) ?? '');
+    if (!opens) {
+      this.fail(
+        '$inspect.trace must be the first statement of the function given to $effect or $effect.pre' +
+          (this.target.framework === 'Vue' ? ' ($derived.by is not traced in Vue)' : ''),
+        path.node,
+      );
+    }
+    this.rename(path, this.use('trace'));
+    if (args.length === 0) {
+      // Labelled with its file and line.
+      const line = this.code.slice(0, this.base + path.node.start!).split('\n').length;
+      const file = this.filename.split(/[\\/]/).pop();
+      const call = this.at(path.node);
+      this.s.appendLeft(call.end - 1, `'${file}:${line}'`);
     }
   }
 

@@ -1,7 +1,7 @@
 // The runtime that generated code uses. Not for hand-written imports.
 
 import { pauseTracking, resetTracking } from '@vue/reactivity';
-import { computed, effectScope, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
+import { computed, effectScope, getCurrentWatcher, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
 
 // Replaced by the bundler, as in Vue.
 declare const process: { env: { NODE_ENV?: string } };
@@ -142,6 +142,46 @@ function copy(value: unknown, follow: boolean, seen: Map<object, unknown>): unkn
   seen.set(object, out);
   for (const key of Object.keys(object)) (out as Record<string, unknown>)[key] = copy((object as Record<string, unknown>)[key], follow, seen);
   return out;
+}
+
+type Trigger = { target: object; key?: unknown; newValue?: unknown; oldValue?: unknown };
+interface Traced {
+  onTrigger?: (event: Trigger) => void;
+}
+
+/** For each traced effect: what changed since its last run. */
+const triggered = new WeakMap<object, Trigger[]>();
+
+/**
+ * `$inspect.trace(label)`, the first statement of an effect's function: logs why it runs. Vue tells
+ * a watcher what triggered it (`onTrigger`, development builds only), so the first run puts a
+ * listener on the watcher that is running, and each later run logs what it heard since the last.
+ */
+export function trace(label: string): void {
+  if (!DEV || typeof document === 'undefined') return;
+  const watcher = getCurrentWatcher() as (object & Traced) | undefined;
+  if (!watcher) return;
+  const heard = triggered.get(watcher);
+  if (!heard) {
+    triggered.set(watcher, []);
+    watcher.onTrigger = (event) => void triggered.get(watcher)?.push(event);
+    console.log(`${label}: first run`);
+    return;
+  }
+  const events = heard.splice(0);
+  untrack(() => {
+    const what = events.length === 1 ? 'this' : `these ${events.length}`;
+    console.groupCollapsed(`${label}: ran again, because ${what} changed`);
+    try {
+      for (const { target, key, newValue } of events) {
+        // A ref is what `$state` made; a key of an object is a field of state.
+        if (isRef(target)) console.log('$state', snapshot(newValue));
+        else console.log(String(key), snapshot(newValue));
+      }
+    } finally {
+      console.groupEnd();
+    }
+  });
 }
 
 /**

@@ -31,6 +31,28 @@ describe('the target', () => {
   });
 });
 
+describe('$inspect.trace', () => {
+  const traced: Target = { ...one, trace: true };
+  const EFFECT = `import { $effect, $inspect } from '@re-runes/one';\n`;
+  const trace = (body: string, target: Target = traced) => transform(EFFECT + body, 'dir/x.ts', { target })!.code;
+
+  it('is a compile error where the framework cannot tell what made an effect run', () => {
+    expect(() => trace(`$effect(() => { $inspect.trace('a'); });`, one)).toThrow(/\$inspect\.trace is not available in One/);
+  });
+
+  it('opens the function of an effect, and is labelled with its file and line when it has no label', () => {
+    const out = trace(`$effect(() => {\n  $inspect.trace();\n});\n$effect.pre(() => { $inspect.trace('pre'); });`);
+    expect(out).toContain(`$$trace('x.ts:3')`);
+    expect(out).toContain(`$$trace('pre')`);
+  });
+
+  it('must be the first statement of such a function, with one label at most', () => {
+    expect(() => trace(`$effect(() => { const a = 1; $inspect.trace('a'); });`)).toThrow(/first statement/);
+    expect(() => trace(`const f = () => { $inspect.trace('a'); };`)).toThrow(/first statement/);
+    expect(() => trace(`$effect(() => { $inspect.trace('a', 'b'); });`)).toThrow(/one label at most/);
+  });
+});
+
 describe('a declared type of a field', () => {
   it('goes to the accessors and to the helper as its type argument', () => {
     const out = run(`export class C { log: string[] = $state([]); d: number = $derived(1); }`);

@@ -52,7 +52,26 @@ $effect.root(() => {
 - **On the server** a component's effects do not run, as in Vue.
 - **It is not `watch`.** `watch(() => x, (value, previous) => …)` runs only on a change and gives the previous value, and it is still the right call when you need that. `$effect` runs once at the start, and has no previous value. [A recipe](vue-recipes.md) makes a `reaction` of it.
 - **`untrack(fn)`** reads inside `fn` without being followed. Wrap the work of an effect that writes state it also reads.
-- **`$effect.tracking()` is not available** in Vue: it is a compile error.
+- **`$effect.tracking()`** says whether a read is followed: `true` while an effect, a `$derived`, a `watch` source or a render reads it, and `false` elsewhere and inside `untrack`.
+
+## `$inspect.trace`
+
+As the first statement of the function given to `$effect` or `$effect.pre`, `$inspect.trace()` logs why the effect runs: "first run", then, in a collapsed group, what changed since the last run, as the name of the field (or `$state` for a variable) and its new value.
+
+```ts file=trace.rune.ts
+import { $effect, $inspect, $state } from '@re-runes/vue';
+
+export const search = $state({ query: '', page: 1 });
+
+$effect.root(() => {
+  $effect(() => {
+    $inspect.trace('search');
+    document.title = `${search.query} (page ${search.page})`;
+  });
+});
+```
+
+It takes an optional label; without one, it is labelled with its file and line. It uses what Vue tells a watcher about what triggered it, which only the development build of Vue does, so in production, and on the server, it does nothing. In a `$derived.by` it is a compile error: a `computed` has no such report.
 
 ## Next
 

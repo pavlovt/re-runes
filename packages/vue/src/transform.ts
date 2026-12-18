@@ -24,6 +24,7 @@ const target = (module: string): CompileOptions['target'] => ({
   // Vue would make a proxy of an instance, which cannot reach its private fields.
   markRaw: true,
   tracking: true,
+  trace: true,
 });
 const client = target('vue');
 const server = target(GUARDED);
