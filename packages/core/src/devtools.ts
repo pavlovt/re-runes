@@ -40,7 +40,7 @@ function descriptorOf(target: object, key: PropertyKey): PropertyDescriptor | un
 }
 
 /** Replaces what `target` holds by `next`, in place, so that everything reading it hears. */
-function apply(target: object, next: unknown): void {
+export function applyState(target: object, next: unknown): void {
   if (typeof next !== 'object' || next === null) return;
   untrack(() =>
     batch(() => {
@@ -113,6 +113,101 @@ function changed(before: unknown, after: unknown): string[] {
   );
 }
 
+/** What `connectDevtools` needs to know of a state: how to read it, hear it and set it. */
+export interface DevtoolsState {
+  /** A plain copy of the state as it is. */
+  snapshot(): unknown;
+  /** Calls `listener` after a change of the state or of anything below it. Returns what stops listening. */
+  watch(listener: () => void): () => void;
+  /** Sets the state to `next`, in place, so that everything reading it hears. */
+  apply(next: unknown): void;
+}
+
+/**
+ * Sends the state to Redux DevTools after each change (changes made together
+ * are one), and applies a jump in time or a reset from the extension back to it.
+ * For a framework that has its own reactivity: `devtools` below is for core's.
+ * Returns a function that stops it.
+ */
+export function connectDevtools(options: DevtoolsOptions, state: DevtoolsState): () => void {
+  if (process.env.NODE_ENV === 'production' || typeof window === 'undefined') return () => {};
+  const extension = (window as { __REDUX_DEVTOOLS_EXTENSION__?: Extension }).__REDUX_DEVTOOLS_EXTENSION__;
+  if (!extension) return () => {};
+  const connection = extension.connect({ name: options.name });
+  const initial = state.snapshot();
+  let last: unknown = initial;
+  connection.init(initial);
+
+  // What the extension set the state to must not be sent back as a change.
+  let applying = false;
+  let queued = false;
+  let stopped = false;
+
+  const send = () => {
+    queued = false;
+    if (stopped) return;
+    const next = state.snapshot();
+    const keys = changed(last, next);
+    last = next;
+    connection.send({ type: keys.length > 0 ? `update ${keys.join(', ')}` : 'update' }, next);
+  };
+
+  const stop = state.watch(() => {
+    if (applying || queued) return;
+    queued = true;
+    queueMicrotask(send);
+  });
+
+  const apply = (next: unknown) => {
+    applying = true;
+    try {
+      state.apply(next);
+    } finally {
+      applying = false;
+    }
+    last = state.snapshot();
+  };
+
+  const go = (text: string | undefined) => {
+    if (text === undefined) return;
+    let next: unknown;
+    try {
+      next = JSON.parse(text);
+    } catch {
+      return;
+    }
+    apply(next);
+  };
+
+  const unsubscribe = connection.subscribe((message) => {
+    if (stopped || message.type !== 'DISPATCH') return;
+    switch (message.payload?.type) {
+      case 'JUMP_TO_STATE':
+      case 'JUMP_TO_ACTION':
+        go(message.state);
+        break;
+      case 'ROLLBACK':
+        go(message.state);
+        connection.init(state.snapshot());
+        break;
+      case 'RESET':
+        apply(initial);
+        connection.init(last);
+        break;
+      case 'COMMIT':
+        connection.init(state.snapshot());
+        break;
+    }
+  });
+
+  return () => {
+    stopped = true;
+    stop();
+    if (typeof unsubscribe === 'function') unsubscribe();
+    else connection.unsubscribe?.();
+  };
+}
+
 /**
  * Sends the state to Redux DevTools after each change (changes made together
  * are one), and applies a jump in time or a reset from the extension back to it.
@@ -128,88 +223,21 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
         'with rune fields. It got a value that is not reactive, perhaps one that was copied when it was passed.',
     );
   }
-  const extension = (window as { __REDUX_DEVTOOLS_EXTENSION__?: Extension }).__REDUX_DEVTOOLS_EXTENSION__;
-  if (!extension) return () => {};
-  const connection = extension.connect({ name: options.name });
-  const initial = snapshot(state);
-  let last: unknown = initial;
-  connection.init(initial);
-
-  // What the extension set the state to must not be sent back as a change.
-  let applying = false;
-  let queued = false;
-  let stopped = false;
-
-  const send = () => {
-    queued = false;
-    if (stopped) return;
-    const next = snapshot(state);
-    const keys = changed(last, next);
-    last = next;
-    connection.send({ type: keys.length > 0 ? `update ${keys.join(', ')}` : 'update' }, next);
-  };
-
-  let first = true;
-  const stop = effect(() => {
-    // Every change of the state or of anything below it.
-    version.get();
-    if (first) {
-      first = false;
-      return;
-    }
-    if (applying || queued) return;
-    queued = true;
-    queueMicrotask(send);
-  });
-
-  const go = (text: string | undefined) => {
-    if (text === undefined) return;
-    let next: unknown;
-    try {
-      next = JSON.parse(text);
-    } catch {
-      return;
-    }
-    applying = true;
-    try {
-      apply(state, next);
-    } finally {
-      applying = false;
-    }
-    last = snapshot(state);
-  };
-
-  const unsubscribe = connection.subscribe((message) => {
-    if (stopped || message.type !== 'DISPATCH') return;
-    switch (message.payload?.type) {
-      case 'JUMP_TO_STATE':
-      case 'JUMP_TO_ACTION':
-        go(message.state);
-        break;
-      case 'ROLLBACK':
-        go(message.state);
-        connection.init(snapshot(state));
-        break;
-      case 'RESET':
-        applying = true;
-        try {
-          apply(state, snapshot(initial));
-        } finally {
-          applying = false;
+  return connectDevtools(options, {
+    snapshot: () => snapshot(state),
+    watch(listener) {
+      let first = true;
+      return effect(() => {
+        // Every change of the state or of anything below it.
+        version.get();
+        if (first) {
+          first = false;
+          return;
         }
-        last = snapshot(state);
-        connection.init(last);
-        break;
-      case 'COMMIT':
-        connection.init(snapshot(state));
-        break;
-    }
+        listener();
+      });
+    },
+    // A copy: the first state is applied again by a reset, and must not be shared with the state.
+    apply: (next) => applyState(state, snapshot(next)),
   });
-
-  return () => {
-    stopped = true;
-    stop();
-    if (typeof unsubscribe === 'function') unsubscribe();
-    else connection.unsubscribe?.();
-  };
 }

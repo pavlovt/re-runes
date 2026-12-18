@@ -16,7 +16,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 ## Not available
 
 - **`$inspect.trace`** is a compile error. `$effect.tracking()` works: it is `true` while a `$derived`, an effect or a template reads it, and `false` in a constructor, an event handler and inside `untrack`.
-- **`entryState` and the Redux DevTools bridge** are not available.
+- **Redux DevTools** shows an object or an array made by `$state`, not a class instance (its fields are signals). `entryState` works.
 - **No ESLint plugin.**
 
 ## Behaviour

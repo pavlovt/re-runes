@@ -73,6 +73,8 @@ describe.each(pages.filter((page) => samples(page).some((sample) => sample.langu
       paths: {
         '@re-runes/core': ['../core/src/index.ts'],
         '@re-runes/vue': ['./src/index.ts'],
+        '@re-runes/core/devtools': ['../core/src/devtools.ts'],
+        '@re-runes/vue/devtools': ['./src/devtools.ts'],
         '@re-runes/vue/internal': ['./src/internal.ts'],
         '@re-runes/vue/reactivity': ['./src/reactivity.ts'],
         '@re-runes/vue/reactivity/window': ['./src/window.ts'],

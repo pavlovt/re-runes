@@ -81,6 +81,16 @@
         "default": "./dist/vite.cjs"
       }
     },
+    "./devtools": {
+      "import": {
+        "types": "./dist/devtools.d.ts",
+        "default": "./dist/devtools.js"
+      },
+      "require": {
+        "types": "./dist/devtools.d.cts",
+        "default": "./dist/devtools.cjs"
+      }
+    },
     "./guarded": {
       "import": {
         "types": "./dist/guarded.d.ts",

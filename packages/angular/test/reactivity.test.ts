@@ -9,6 +9,7 @@ import {
   ReactiveURL,
   ReactiveURLSearchParams,
   createSubscriber,
+  entryState,
   persisted,
   searchParam,
 } from '../src/reactivity.ts';
@@ -86,6 +87,37 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     expect(view()).toBe(true);
     injector.destroy();
     expect(listeners.size).toBe(0);
+  });
+
+  it('follows entryState from one history entry to another', async () => {
+    const listeners = new Set<() => void>();
+    const api = {
+      currentEntry: { key: 'entry-1' },
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+    };
+    (globalThis as { navigation?: unknown }).navigation = api;
+    sessionStorage.clear();
+    const go = async (key: string) => {
+      api.currentEntry = { key };
+      for (const fn of [...listeners]) fn();
+      await Promise.resolve();
+      await settle();
+    };
+    try {
+      const note = entryState('note', '');
+      const view = inContext(() => computed(() => note.current));
+      expect(view()).toBe('');
+      note.current = 'typed on one';
+      await settle();
+      expect(view()).toBe('typed on one');
+      expect(Object.keys(sessionStorage)).toEqual(['re-runes:entry:entry-1:note']);
+      await go('entry-2');
+      expect(view()).toBe('');
+      await go('entry-1');
+      expect(view()).toBe('typed on one');
+    } finally {
+      delete (globalThis as { navigation?: unknown }).navigation;
+    }
   });
 
   it('follows persisted state and writes it to storage', async () => {

@@ -5,7 +5,7 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 ## Not available
 
 - **`$inspect.trace` in a `$derived.by`** is a compile error: Vue tells a watcher what triggered it, and a `computed` has no such hook here. It works in `$effect` and `$effect.pre` (see [`$derived` and `$effect`](vue-derived-and-effect.md#inspecttrace)), and it needs the development build of Vue. `$effect.tracking()` works: it is `true` while an effect, a `$derived`, a `watch` source or a render reads it, and `false` elsewhere and inside `untrack`. It reads an internal of Vue 3.5 (the link that a tracked read leaves on a ref), so a later Vue may need a change here.
-- **`entryState` and the Redux DevTools bridge** are not available.
+- **Redux DevTools** shows an object or an array made by `$state`, not a class instance (its fields are accessors that Vue's snapshot does not list). `entryState` works.
 - **No ESLint plugin.** None of the React rules apply, and no Vue rule has been found to be needed.
 
 ## Build tools

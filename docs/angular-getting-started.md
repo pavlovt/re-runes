@@ -109,6 +109,38 @@ A `$derived` can read `input()` signals and other signals, and `inject()` works 
 
 `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/angular/reactivity` and `@re-runes/angular/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Angular one. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
 
+## Redux DevTools and `entryState`
+
+`entryState(name, initial)` of `@re-runes/angular/reactivity` is state that belongs to the current history entry: Back, Forward and a reload bring each entry's value back. It works as [described](reactivity.md#kept-with-the-history-entry-entrystate) for React (it needs the Navigation API), and a template reads it like any field:
+
+```ts file=src/app/note.ts
+import { Component } from '@angular/core';
+import { $derived } from '@re-runes/angular';
+import { entryState } from '@re-runes/angular/reactivity';
+
+@Component({
+  selector: 'app-note',
+  template: `<textarea [value]="note.current" (input)="note.current = $any($event.target).value"></textarea><small>{{ length }}</small>`,
+})
+export class Note {
+  note = entryState('note', '');
+  length = $derived(this.note.current.length);
+}
+```
+
+`devtools(state, { name })` of `@re-runes/angular/devtools` shows state in the [Redux DevTools](https://github.com/reduxjs/redux-devtools) browser extension: each change is listed with a snapshot, and jumping to an earlier entry, `Rollback` and `Reset` set the state back in place, so every component that reads it updates:
+
+```ts file=src/app/cart-devtools.rune.ts
+import { $state } from '@re-runes/angular';
+import { devtools } from '@re-runes/angular/devtools';
+
+export const cart = $state({ items: [] as string[], owner: 'ann' });
+
+devtools(cart, { name: 'cart' });
+```
+
+Pass an object or an array made by `$state`. A class instance is not shown (its fields are signals), and a `$state` number or string is copied when it is passed. It does nothing in production, on the server, or when the extension is not installed. Jumping in the real panel has not been tried by hand; the calls to the extension and the shape of its messages are tested. See [Redux DevTools](inspect.md#redux-devtools) for what is listed.
+
 ## Next
 
 - [Coming from signals](angular-coming-from-signals.md)

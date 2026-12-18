@@ -97,6 +97,38 @@ export class Todo {
 
 `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery`, `createSubscriber` and the window values are in `@re-runes/vue/reactivity` and `@re-runes/vue/reactivity/window`. They are described in [Reactive built-ins](reactivity.md), where React's import path is used: use the Vue one. `ReactiveMap` and `ReactiveSet` are Vue's own reactive collections. The rest are built on `@re-runes/core` and reach Vue through a bridge, which follows the browser for as long as the component that made the value lives, and for ever when it is made at module level.
 
+## Redux DevTools and `entryState`
+
+`entryState(name, initial)` of `@re-runes/vue/reactivity` is state that belongs to the current history entry: Back, Forward and a reload bring each entry's value back. It works as [described](reactivity.md#kept-with-the-history-entry-entrystate) for React (it needs the Navigation API), and a template binds it as it binds `persisted`:
+
+```vue file=Note.vue
+<script setup lang="ts">
+import { $derived } from '@re-runes/vue';
+import { entryState } from '@re-runes/vue/reactivity';
+
+const note = entryState('note', '');
+const length = $derived(note.current.length);
+</script>
+
+<template>
+  <textarea v-model="note.current"></textarea>
+  <small>{{ length }}</small>
+</template>
+```
+
+`devtools(state, { name })` of `@re-runes/vue/devtools` shows state in the [Redux DevTools](https://github.com/reduxjs/redux-devtools) browser extension: each change is listed with a snapshot, and jumping to an earlier entry, `Rollback` and `Reset` set the state back in place, so every component that reads it updates:
+
+```ts file=cart-devtools.rune.ts
+import { $state } from '@re-runes/vue';
+import { devtools } from '@re-runes/vue/devtools';
+
+export const cart = $state({ items: [] as string[], owner: 'ann' });
+
+devtools(cart, { name: 'cart' });
+```
+
+Pass an object or an array made by `$state`. A class instance is not shown, and a `$state` number or string is copied when it is passed. It does nothing in production, on the server, or when the extension is not installed. Jumping in the real panel has not been tried by hand; the calls to the extension and the shape of its messages are tested. See [Redux DevTools](inspect.md#redux-devtools) for what is listed.
+
 ## TypeScript
 
 Runes are identity functions for the type checker, so `let count = $state(0)` is a `number`. `vue-tsc` takes a `let` declared with a literal for a constant of that literal in a template, as it does for a plain `let`: write `$state<boolean>(true)`.

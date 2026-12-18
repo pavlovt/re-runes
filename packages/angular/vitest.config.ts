@@ -21,6 +21,7 @@ export default defineConfig({
     alias: [
       // The packages in their source, so that the tests do not need them built.
       { find: /^@re-runes\/core$/, replacement: src('core/src/index.ts') },
+      { find: /^@re-runes\/core\/devtools$/, replacement: src('core/src/devtools.ts') },
       { find: /^@re-runes\/core\/reactivity$/, replacement: src('core/src/reactivity.ts') },
       { find: /^@re-runes\/core\/reactivity\/window$/, replacement: src('core/src/window.ts') },
       { find: /^@re-runes\/transform$/, replacement: src('transform/src/index.ts') },

@@ -104,7 +104,7 @@ createSSRApp(App).use(hydration).mount('#app');
 - `$effect` runs in the browser only. On the server a component's effects do not run, as in Vue.
 - `$inspect.trace()` works as the first statement of an `$effect` or `$effect.pre` (not in `$derived.by`, where it is an error). `$effect.tracking()` is `true` while an effect, a `$derived`, a `watch` source or a render reads it.
 - The request guard is on in a build for the server (Vite's `ssr`, which Nuxt sets): a write to module state while a component renders is refused. Keep state that depends on a user in `createContextStore` anyway.
-- `entryState` and the Redux DevTools bridge are not available.
+- Redux DevTools (`@re-runes/vue/devtools`) shows an object or an array made by `$state`, not a class instance. `entryState` is in `@re-runes/vue/reactivity`.
 - A `.vue` file is checked by `vue-tsc` from what is in the script, and `vue-tsc` takes a `let` declared with a literal for a constant in the template: write `$state<boolean>(true)`.
 - A rune cannot be destructured, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. Export an object with getters, or functions.
 - There is no ESLint plugin.

@@ -75,6 +75,8 @@ describe.each(pages.filter((page) => samples(page).length > 0))('%s type-checks'
       paths: {
         '@re-runes/core': ['../core/src/index.ts'],
         '@re-runes/angular': ['./src/index.ts'],
+        '@re-runes/core/devtools': ['../core/src/devtools.ts'],
+        '@re-runes/angular/devtools': ['./src/devtools.ts'],
         '@re-runes/angular/internal': ['./src/internal.ts'],
         '@re-runes/angular/reactivity': ['./src/reactivity.ts'],
         '@re-runes/angular/reactivity/window': ['./src/window.ts'],

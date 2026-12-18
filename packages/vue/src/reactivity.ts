@@ -64,6 +64,15 @@ export function persisted<T>(key: string, initial: T, options?: core.PersistedOp
   return new Persisted(key, initial, options);
 }
 
+/**
+ * State tied to the current history entry: kept in `sessionStorage` under the entry's key, so
+ * Back, Forward and a reload find it again, and a new entry starts from `initial`. It needs the
+ * Navigation API for the key; without it this is plain state that is not kept.
+ */
+export function entryState<T>(name: string, initial: T): core.Persisted<T> {
+  return follow(core.entryState(name, initial));
+}
+
 /** A value in the URL's search parameters. */
 export class SearchParam<T> extends core.SearchParam<T> {
   constructor(...args: ConstructorParameters<typeof core.SearchParam<T>>) {
