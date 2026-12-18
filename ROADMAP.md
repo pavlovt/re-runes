@@ -387,6 +387,8 @@ examples/, docs/, DESIGN.md, ROADMAP.md, scripts/   stay at the root until M26
 
 **Left for the user:** publish `@re-runes/core` once by hand and set up its trusted publisher (see RELEASING.md), then publish 0.6.4 of both.
 
+**Update (2026-12-18):** published since. npm has `@re-runes/core` 0.7.9 and `@re-runes/react` 0.7.10.
+
 ### M22 — Vue spike (go/no-go)
 
 Vue runs a component's setup once and has `ref`, `reactive`, `computed` and `watchEffect`, so none of React's problems (snapshots, hook rules, render mode) exist. The question is whether the Svelte syntax can be rewritten reliably and how our shared state reaches Vue's tracking.
@@ -433,6 +435,7 @@ Built after a go from M22, in `packages/vue`. Its pieces are named by the spike;
 - **Checks that ran.** `npm run build`, `npm run typecheck` and `npm test` at the root: core, react (125 files, 1261 tests) and vue (5 files, 49 tests: transform output and errors, components in jsdom with `@vue/test-utils`, effects, abort signal, `untrack`, writable derived, snapshot, `$inspect`, every reactive built-in, hydration, the Vite plugin). `examples/vue`: `vue-tsc` and 6 Playwright tests, dev and production (counter, cart module, class list, `v-model` through a child, `MediaQuery` and window width on resize, `ReactiveDate`, `ReactiveMap`, `persisted` over a reload, `searchParam`, listeners released when a component goes and again made when it returns, no console errors or warnings). A clean install of the packed `core` and `vue` tarballs into a new Vite and Vue app: `vue-tsc` and `vite build` pass. The CI job `vue` is written and has not run.
 - **Not done.** The conformance port of Svelte's rune samples; ESLint rules (none of the React ones apply, and no Vue-specific rule was found to be needed); the docs in `docs/` (a README only; the structure is M26); the Vue devtools extension (accessors on a class prototype may show as nothing); source maps were produced and are not yet checked in a browser; a real server render with the package (M22 did it with the prototype; here only hydration in jsdom); Nuxt, webpack and HMR.
 - **For the user.** `@re-runes/core` and `@re-runes/vue` do not exist on npm: publish them once by hand and set up the trusted publisher (RELEASING.md, "A new package"), then `0.7.0` of all three. Nothing was published or pushed.
+- **Update (2026-12-18):** published since. npm has `@re-runes/vue` 0.7.0.
 
 ### M24 — Angular spike (go/no-go)
 
@@ -474,6 +477,7 @@ Built after a go from M24, in `packages/angular`, in the same shape as M23. Revi
 - **Checks that ran.** `npm run build`, `npm run typecheck` and `npm test` at the root, five packages: angular 4 files, 31 tests (runtime, built-ins, builders with a fake loader, transform), core 333, react 1261 (125 files), transform 6, vue 49. `examples/angular`: 4 Playwright tests in dev and production (8 runs): runes in components, classes, services and rune files; the built-ins and window values with hydration; a server render without effects and without state shared between requests; the guard. `npm pack` reviewed for `transform` and `angular`. The tarballs of `core`, `transform` and `angular` installed into a copy of the example (not the symlinks, no `preserveSymlinks`): `ng build` passes and the bundle holds the compiled runes. The CI job `angular` is written and has not run on GitHub.
 - **Not done.** `ng new` of a fresh app (the copy of the example stood in for it); `ng add` run for real (the schematic is tested as a function); `ng test`, `ng extract-i18n` and the webpack builders; apps with zone.js, `model()`, signal forms, `@defer`, i18n; keeping parallel compilation; source maps to TypeScript; `$effect.tracking`, `$inspect.trace`, `entryState` and devtools; ESLint rules (none seem to apply); the conformance port; docs beyond the READMEs (M26).
 - **For the user.** `@re-runes/core`, `@re-runes/transform`, `@re-runes/vue` and `@re-runes/angular` do not exist on npm: publish them once by hand in that order (a package needs its dependencies on the registry before an install works) and set up the trusted publisher for each (RELEASING.md, "A new package"), then `0.7.0` of all five. Nothing was published or pushed.
+- **Update (2026-12-18):** published since. npm has `@re-runes/core` 0.7.9, `@re-runes/react` 0.7.10, `@re-runes/transform` 0.7.1, `@re-runes/vue` 0.7.0 and `@re-runes/angular` 0.7.0. `ng test` is no longer open: `@re-runes/angular` 0.8.0 (a52a65d, in the repo, not yet on npm) adds the `karma` and `unit-test` builders, and `ng add` maps them. The rest of "Not done" stands.
 
 ### M26 — Docs and website for three frameworks
 
@@ -496,6 +500,26 @@ After M23, so that there are two frameworks to organize for. The docs now descri
 - **Checks that ran.** `npm run build`, `npm run typecheck`, `npm test` at the root (angular 41, core 333, react 1277, transform 6, vue 60); `npm run website` into a copy of the site: 36 files, no broken link; the Playwright tests of `examples/angular`. The generated pages were not opened in a browser.
 - **Not done.** Vue and Angular samples are not type-checked; no Vue or Angular "recipes", `$derived` or `$effect` pages of their own (the rune pages are React's, with the table of what each rune becomes in the framework's page); the website is not regenerated in the site's repository.
 - **For the user.** Run `npm run website -- D:\work\pavlovt.github.io` and commit and push that repository; its `sitemap.xml` lacks the nine new pages (and `recipes`, which was already missing): the script lists them. Nothing was published or pushed.
+
+## Phase 6 — fixes from the audit (2026-12-13)
+
+[AUDIT.md](AUDIT.md) is a technical audit of `@re-runes/core` and `@re-runes/react`; [AUDIT-PLAN.md](AUDIT-PLAN.md) checks each finding against the code and splits the fixes into milestones, with the detail of each. All are done, one commit or more each, with a patch version per change.
+
+| Milestone | What | Commit | Date |
+| --- | --- | --- | --- |
+| M27 | Core quick fixes (graph, owner, window, inspect) | 70367f8 | 2026-12-13 |
+| M28 | Core server, hydration and built-ins | 08634e7 | 2026-12-13 |
+| M29 | React runtime quick fixes | beeaea3 | 2026-12-13 |
+| M30 | React concurrency and render lifecycle | 259cbd2, b55a2d5 (a regression: module bodies run outside any render) | 2026-12-13, 12-14 |
+| M31 | Handles, `useStandIn`, `tracked` | 48855cd | 2026-12-13 |
+| M32 | `proxy.ts` correctness | 8b38d84 | 2026-12-13 |
+| M33 | Proxy memory | ee0f487 | 2026-12-13 |
+| M34 | Transform correctness | e134b4f | 2026-12-13 |
+| M35 | Integrations: bundlers and Next, query and ESLint | bb27bac, 77bf65f | 2026-12-14 |
+| M36 | Two copies of core: a development warning when two copies of core or react load | 2696804 | 2026-12-14 |
+| M37 | Refactors with no change of behavior: `transform/index.ts` and `proxy.ts` split, DESIGN.md brought up to date | 4a17a3b, 7a66440, 7f0fe7f | 2026-12-14 |
+
+After the milestones: a check of M27–M34 against the audit (7372880), the invariants in DESIGN.md with a hostile matrix test (8ddedd5), and the docs and changesets for the fixes (0ecf8b6). Released as `@re-runes/core` 0.7.9, `@re-runes/react` 0.7.10 and `@re-runes/transform` 0.7.1.
 
 ## Decisions
 
