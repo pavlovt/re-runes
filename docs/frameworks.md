@@ -31,4 +31,4 @@ re-runes has one package for each framework. They share the runes, the compiler 
 
 ## How the three are tested
 
-Each package has unit tests of the compiler and of the runtime, and each has an example app (`examples/next` and `examples/vite`, `examples/vue`, `examples/angular`) that runs in a browser against the development server and a production build. React is the oldest and has the most use. Vue and Angular are 0.7: read [Vue limits](vue-limits.md) and [Angular limits](angular-limits.md) before relying on them.
+Each package has unit tests of the compiler and of the runtime, and each has an example app (`examples/next` and `examples/vite`, `examples/vue`, `examples/angular`) that runs in a browser against the development server and a production build. React is the oldest and has the most use. Vue and Angular are newer and have had far less use: read [Vue limits](vue-limits.md) and [Angular limits](angular-limits.md) before relying on them.
