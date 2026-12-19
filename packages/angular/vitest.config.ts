@@ -31,5 +31,6 @@ export default defineConfig({
       { find: /^@re-runes\/angular\/reactivity\/window$/, replacement: src('angular/src/window.ts') },
     ],
   },
-  test: { include: ['test/*.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'] },
+  // The tests that count on the garbage collector (deep-leak.test.ts) need `gc()`.
+  test: { include: ['test/*.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'], execArgv: ['--expose-gc'] },
 });
