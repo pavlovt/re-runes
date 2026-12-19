@@ -1,18 +1,15 @@
 // The built files of the package, where the version and the format are: an ESM and a
 // CommonJS build in one process are two copies of the package and of core.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, expect, test } from 'vitest';
+import { assertBuilt } from './built';
 
 const dist = (file: string) => fileURLToPath(new URL(`../dist/${file}`, import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-beforeAll(() => {
-  if (!existsSync(dist('index.js')) || !existsSync(dist('index.cjs'))) {
-    throw new Error('packages/react/dist is missing: run npm run build first');
-  }
-});
+beforeAll(assertBuilt);
 
 function load(files: string[], env: Record<string, string> = {}): string {
   const urls = files.map((file) => pathToFileURL(dist(file)).href);
@@ -39,12 +36,12 @@ test('an ESM and a CommonJS build are reported, for this package and for core', 
   expect(stderr).toContain(`${version} (esm)`);
   expect(stderr).toContain(`${version} (cjs)`);
   expect(stderr).toContain('two copies of @re-runes/core');
-});
+}, 30_000);
 
 test('the entries of one build are one copy', () => {
   expect(load(['index.js', 'internal.js', 'reactivity.js', 'query.js'])).not.toContain('two copies');
-});
+}, 30_000);
 
 test('nothing is said in production', () => {
   expect(load(['index.js', 'index.cjs'], { NODE_ENV: 'production' })).not.toContain('two copies');
-});
+}, 30_000);

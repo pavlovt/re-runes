@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { install, mistakes } from '../src/builders/hook.ts';
 import { wrap } from '../src/builders/wrap.ts';
 import { ngAdd } from '../src/schematics/ng-add.ts';
@@ -59,7 +59,18 @@ describe('the hook in a worker', () => {
   const run = (script: string) =>
     execFileSync(process.execPath, ['--require', join(built, 'worker-hook.cjs'), '-e', script], { cwd: root, encoding: 'utf8' });
 
-  it.skipIf(!existsSync(join(built, 'worker-hook.cjs')))('transforms a file that imports the package, and refuses one with a mistake', () => {
+  // The built hook is what runs here: one that is missing, or older than its sources (this package and the
+  // transform that it bundles), is not the code under test.
+  beforeAll(() => {
+    const newest = (dir: string) =>
+      Math.max(0, ...readdirSync(dir, { recursive: true }).map((name) => join(dir, String(name))).filter((file) => statSync(file).isFile()).map((file) => statSync(file).mtimeMs));
+    const hook = join(built, 'worker-hook.cjs');
+    if (!existsSync(hook) || statSync(hook).mtimeMs < Math.max(newest(join(root, 'src')), newest(join(root, '../transform/src')))) {
+      throw new Error('packages/angular/dist is missing or older than src: run npm run build');
+    }
+  });
+
+  it('transforms a file that imports the package, and refuses one with a mistake', () => {
     const good = write('w1.ts', `import { $state } from '@re-runes/angular';\nexport class A { n = $state(1); }\n`);
     const bad = write('w2.ts', `import { $state } from '@re-runes/angular';\nlet { a } = $state({});\n`);
     const out = run(`const ts = require('typescript'); console.log(JSON.stringify([ts.sys.readFile(${JSON.stringify(good)}), ts.sys.readFile(${JSON.stringify(bad)})]))`);

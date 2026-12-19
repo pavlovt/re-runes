@@ -33,6 +33,12 @@ npx changeset version
 npm install
 ```
 
+```powershell
+npm run build
+```
+
+Build so that the tests which read `dist` see the new version (they say "run npm run build" if `dist` is from another one).
+
 Commit the result and push it to `main`. Then start the **Publish** workflow from the repository's Actions tab. It builds, tests, publishes every package whose version is not on npm yet, and pushes the version tags (one for each package).
 
 ## The website

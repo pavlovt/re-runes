@@ -1,18 +1,15 @@
 // The built files, which are the ones that carry a version and a format: an ESM and a
 // CommonJS build of the package, loaded in one process, say that there are two copies.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, test } from 'vitest';
+import { assertBuilt } from './built';
 
 const dist = (file: string) => fileURLToPath(new URL(`../dist/${file}`, import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
-beforeAll(() => {
-  if (!existsSync(dist('index.js')) || !existsSync(dist('index.cjs'))) {
-    throw new Error('packages/core/dist is missing: run npm run build first');
-  }
-});
+beforeAll(assertBuilt);
 
 /** Loads built files in one new process, as `import` for .js and as `require` for .cjs. */
 function load(files: string[], env: Record<string, string> = {}): string {
@@ -34,7 +31,8 @@ function load(files: string[], env: Record<string, string> = {}): string {
   return result.stderr;
 }
 
-describe('two builds of the package in one process', () => {
+// Each test starts a node process, which is slow on a busy disk.
+describe('two builds of the package in one process', { timeout: 30_000 }, () => {
   test('are reported, with the version and the format of each', () => {
     const stderr = load(['index.js', 'index.cjs']);
     expect(stderr).toContain('two copies of @re-runes/core');
@@ -47,7 +45,7 @@ describe('two builds of the package in one process', () => {
   });
 });
 
-describe('one build', () => {
+describe('one build', { timeout: 30_000 }, () => {
   test('is one copy for all of its entries', () => {
     expect(load(['index.js', 'reactivity.js', 'window.js', 'devtools.js'])).not.toContain('two copies');
     expect(load(['index.cjs', 'reactivity.cjs', 'window.cjs', 'devtools.cjs'])).not.toContain('two copies');

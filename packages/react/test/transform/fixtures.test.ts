@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { transformAsync } from '@babel/core';
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { transform } from '../../src/transform';
 
 // Each directory holds one `input.*` file and the `output.*` expected from it.
@@ -29,6 +29,9 @@ async function compile(code: string, filename: string): Promise<void> {
     plugins: [['babel-plugin-react-compiler', { panicThreshold: 'all_errors' }]],
   });
 }
+
+// React Compiler loads on the first compile, which takes seconds on a busy disk: do it here, not in the first case.
+beforeAll(() => compile('export const warm = 1;', 'warm.ts'), 60_000);
 
 test('there are cases', () => {
   expect(cases.length).toBeGreaterThan(0);

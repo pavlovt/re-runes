@@ -42,4 +42,5 @@ test('falls back to balanced renderDepth stack in withRunes when React internals
   expect(() => {
     shared.inner.n = 1;
   }).not.toThrow();
-});
+  // The imports above load React and the runtime again, which is slow on a busy disk.
+}, 30_000);
