@@ -1,7 +1,7 @@
 // The runtime that generated code uses. Not for hand-written imports.
 
 import { pauseTracking, resetTracking } from '@vue/reactivity';
-import { computed, effectScope, getCurrentWatcher, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
+import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
 
 // Replaced by the bundler, as in Vue.
 declare const process: { env: { NODE_ENV?: string } };
@@ -13,6 +13,13 @@ let current: AbortController | undefined;
 type Cleanup = void | (() => void);
 
 function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
+  // Svelte throws `effect_orphan`. Vue's `watchEffect` has no scope to join, so it runs for ever.
+  if (DEV && !getCurrentScope()) {
+    console.warn(
+      're-runes: a $effect was made where no component or scope owns it (in an event handler, after an await, ' +
+        'or at module level), so it never stops. Make it while a component sets up, or at module level inside $effect.root.',
+    );
+  }
   return watchEffect(
     (onCleanup) => {
       const controller = new AbortController();

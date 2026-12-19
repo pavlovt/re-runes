@@ -56,9 +56,10 @@ describe('variables', () => {
     expect(out).toContain('$$writableDerived(');
   });
 
-  it('keeps types out of the rewrite', () => {
+  // `typeof a` is the type of the value, not of the handle (audit T7): it is `typeof a.value`, so `type T` is a number.
+  it('keeps types out of the rewrite, but a typeof query is the type of the value', () => {
     const out = run(`let a = $state(1); a++; export type T = typeof a; export const f = (): number => a;`);
-    expect(out).toContain('typeof a;');
+    expect(out).toContain('typeof a.value;');
   });
 });
 

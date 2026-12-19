@@ -48,7 +48,7 @@ $effect.root(() => {
 
 - **`$effect(fn)`** is `watchEffect(fn, { flush: 'post' })`: it runs after Vue has updated the DOM, once per flush however many writes there were, and it follows what it reads. A function it returns is its cleanup. `getAbortSignal()` gives a signal that aborts before the cleanup, when the effect runs again or stops; call it before the first `await`.
 - **`$effect.pre(fn)`** is the same with `flush: 'pre'`, before the DOM changes.
-- **In a component** an effect belongs to the component and stops with it. **At module level** use `$effect.root`, which returns the function that stops its effects.
+- **In a component** an effect belongs to the component and stops with it. **At module level** use `$effect.root`, which returns the function that stops its effects. An `$effect` made where no component or scope owns it (at module level outside `$effect.root`, in an event handler, or after an `await`) never stops, and development warns about it, as Svelte throws `effect_orphan`.
 - **On the server** a component's effects do not run, as in Vue.
 - **It is not `watch`.** `watch(() => x, (value, previous) => …)` runs only on a change and gives the previous value, and it is still the right call when you need that. `$effect` runs once at the start, and has no previous value. [A recipe](vue-recipes.md) makes a `reaction` of it.
 - **`untrack(fn)`** reads inside `fn` without being followed. Wrap the work of an effect that writes state it also reads.
