@@ -12,8 +12,9 @@ export class Orders {
     this.session = $state.raw(session);
     this.history = $state.raw(
       resource(
-        () => (this.session.signedIn ? this.filter : undefined),
-        (filter, { signal }) => api.orders(filter, signal),
+        // The user's id is in the source: another user is another key, never the first one's list.
+        () => (this.session.user ? { user: this.session.user.id, filter: this.filter } : undefined),
+        ({ filter }, { signal }) => api.orders(filter, signal),
         { staleTime: 30_000, name: 'orders' },
       ),
     );

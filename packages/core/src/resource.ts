@@ -72,14 +72,34 @@ const onServer = () => typeof document === 'undefined';
 
 const isIdle = (value: unknown): value is ResourceIdle => value === undefined || value === null || value === false;
 
-/** The cache key of a source value: its plain copy as JSON, with the keys in order. */
+// What stands in the key for what JSON would write as `null` or drop: an object whose
+// one key, a NUL, no data key can be (see `sortKeys`).
+const NAN = { '\0': 'NaN' };
+const INFINITY = { '\0': 'Infinity' };
+const MINUS_INFINITY = { '\0': '-Infinity' };
+const UNDEFINED = { '\0': 'undefined' };
+
+/**
+ * The cache key of a source value: its plain copy as JSON, with the keys in order.
+ * Values that JSON writes the same (`NaN` and `null`, `{ a: undefined }` and `{}`) get
+ * different keys, and values that it cannot write are refused.
+ */
 const sortKeys = (_: string, value: unknown): unknown => {
-  // JSON would drop what these hold, and different values would share a key.
-  if (DEV && (value instanceof Map || value instanceof Set || typeof value === 'function')) {
-    throw new TypeError(`a ${typeof value === 'function' ? 'function' : value.constructor.name} has no JSON form`);
+  if (value === undefined) return UNDEFINED;
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return Number.isNaN(value) ? NAN : value > 0 ? INFINITY : MINUS_INFINITY;
   }
+  // JSON would drop what these hold, and different values would share a key.
+  if (value instanceof Map || value instanceof Set || typeof value === 'function' || typeof value === 'symbol') {
+    throw new TypeError(`a ${value instanceof Map || value instanceof Set ? value.constructor.name : typeof value} has no JSON form`);
+  }
+  // A key of only NULs gets one more, so that no data key is the marker's.
   return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    ? Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([name, item]) => [/^\0+$/.test(name) ? `${name}\0` : name, item]),
+      )
     : value;
 };
 
@@ -145,6 +165,8 @@ export class Resource<T> {
   #stopEffect: Cleanup | undefined;
   /** The last reader went: the effect stops after the current task, unless one comes. */
   #stopping = false;
+  /** `clear` or `invalidate` came while the last reader was going: a reader that comes fetches. */
+  #dropped = false;
   /** The fallback was shown in place of the real value. */
   #stood = false;
   readonly #state;
@@ -195,8 +217,14 @@ export class Resource<T> {
       () => {
         if (onServer()) return;
         // Another reader came before the stop: what runs keeps running.
-        if (this.#stopping) this.#stopping = false;
-        else this.#begin();
+        if (this.#stopping) {
+          this.#stopping = false;
+          // What was dropped meanwhile is fetched for this reader.
+          if (this.#dropped) {
+            this.#dropped = false;
+            untrack(() => this.#sync('start'));
+          }
+        } else this.#begin();
         return this.#halt;
       },
       undefined,
@@ -286,8 +314,38 @@ export class Resource<T> {
    */
   invalidate(): Promise<void> {
     for (const entry of this.#entries.values()) entry.stale = true;
+    if (this.#stopping) {
+      // A reader that comes in this task will fetch, so it is shown as loading from its first read.
+      this.#dropped = true;
+      this.#write(() => (this.#loading = this.#projected()));
+    }
     if (onServer() || !this.#stopEffect || this.#stopping) return Promise.resolve();
     return this.refetch();
+  }
+
+  /**
+   * Drops every cached answer, `initial` as the answer for the first source value
+   * and what `load` or `hydrate` gave included, and the request that is running; the
+   * data shows as `initial` (`undefined` without it) and the error is gone. If
+   * something reads the resource now, the current source value is fetched again at
+   * once; otherwise the next reader fetches. Call it when the data belongs to a user
+   * who goes (sign-out): answers are cached by source value only, so the next user
+   * must not find them. On the server it empties the cache and fetches nothing.
+   */
+  clear(): void {
+    batch(() => {
+      this.#entries.clear();
+      this.#cancel();
+      this.#write(() => {
+        this.#current = this.#initial;
+        this.#error = undefined;
+        this.#loading = this.#projected();
+      });
+      if (this.#stopping) this.#dropped = true;
+      if (onServer() || !this.#stopEffect || this.#stopping) return;
+      // Not `keepPrevious`: nothing is kept, and the source may have moved.
+      untrack(() => this.#sync('refetch'));
+    });
   }
 
   /**
@@ -369,6 +427,7 @@ export class Resource<T> {
     queueMicrotask(() => {
       if (!this.#stopping) return;
       this.#stopping = false;
+      this.#dropped = false;
       this.#stopEffect?.();
       this.#stopEffect = undefined;
       this.#cancel();
@@ -422,20 +481,16 @@ export class Resource<T> {
   }
 
   #keyOf(value: unknown): string {
-    let text: string | undefined;
-    let failure: unknown;
     try {
-      text = JSON.stringify(snapshot(value), sortKeys);
-    } catch (error) {
-      failure = error;
+      return JSON.stringify(snapshot(value), sortKeys);
+    } catch (failure) {
+      // In production too: a key that others share would show one user's data to another.
+      throw new Error(
+        `re-runes: the source of ${this.#name} gave a value that cannot be turned into JSON, which is the ` +
+          `cache key of its answer (${String(failure)}). Give a value of plain data, ` +
+          'such as ids and strings, and have the fetcher look the rest up.',
+      );
     }
-    if (text !== undefined) return text;
-    if (!DEV) return String(value);
-    throw new Error(
-      `re-runes: the source of ${this.#name} gave a value that cannot be turned into JSON, which is the ` +
-        `cache key of its answer${failure ? ` (${String(failure)})` : ''}. Give a value of plain data, ` +
-        'such as ids and strings, and have the fetcher look the rest up.',
-    );
   }
 
   #isMissing(key: Key): boolean {

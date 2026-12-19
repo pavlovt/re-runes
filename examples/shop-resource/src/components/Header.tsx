@@ -10,7 +10,7 @@ export function Header() {
       {session.user ? (
         <>
           <span data-testid="user">{session.user.name}</span>{' '}
-          <button onClick={() => void session.signOut()}>Sign out</button>
+          <button onClick={() => void shop.signOut()}>Sign out</button>
         </>
       ) : (
         <button onClick={() => void session.signIn()}>Sign in</button>

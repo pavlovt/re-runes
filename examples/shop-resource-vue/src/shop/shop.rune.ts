@@ -23,4 +23,10 @@ export class Shop {
     this.orders = $state.raw(new Orders(this.session));
     this.checkout = $state.raw(new Checkout(this.cart, this.session, this.orders));
   }
+
+  async signOut() {
+    await this.session.signOut();
+    // The orders are the user's: drop them, so that nobody who signs in next finds them.
+    this.orders.history.clear();
+  }
 }

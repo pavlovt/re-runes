@@ -1,4 +1,5 @@
 // resource: a fetch that follows state, with loading and error, lazy and abortable.
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect, getAbortSignal, signal } from '../src/graph';
 import { inComponent } from '../src/guard';
@@ -1207,6 +1208,334 @@ describe('resource', () => {
       expect(() => resource(() => new Map([['a', 1]]), api.fetcher, { name: 'maps' })).toThrow(/maps.*Map/s);
       expect(() => resource(() => new Set([1]), api.fetcher, { name: 'sets' })).toThrow(/sets.*Set/s);
       expect(() => resource(() => ({ run: () => 1 }), api.fetcher, { name: 'fns' })).toThrow(/fns.*function/s);
+      expect(() => resource(() => ({ id: Symbol('a') }), api.fetcher, { name: 'syms' })).toThrow(/syms.*symbol/s);
+    });
+
+    test('in production they are refused as well, not given a key that others share', async () => {
+      // `DEV` is read when the module loads: load it again with NODE_ENV set.
+      vi.resetModules();
+      vi.stubEnv('NODE_ENV', 'production');
+      try {
+        const { resource: production } = await import('../src/reactivity');
+        const api = backend<unknown>();
+        expect(() => production(() => new Map([['a', 1]]), api.fetcher, { name: 'maps' })).toThrow(/maps.*Map/s);
+        expect(() => production(() => new Set([1]), api.fetcher, { name: 'sets' })).toThrow(/sets.*Set/s);
+        expect(() => production(() => ({ run: () => 1 }), api.fetcher, { name: 'fns' })).toThrow(/fns.*function/s);
+        expect(() => production(() => ({ n: 1n }), api.fetcher, { name: 'big' })).toThrow(/big.*cannot be turned into JSON/s);
+        const circular: Record<string, unknown> = {};
+        circular.self = circular;
+        expect(() => production(() => circular, api.fetcher, { name: 'loop' })).toThrow(/loop.*cannot be turned into JSON/s);
+      } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    });
+
+    test('values that JSON writes the same do not share a key', async () => {
+      const values: unknown[] = [
+        { page: NaN },
+        { page: null },
+        { page: Infinity },
+        { page: -Infinity },
+        { a: undefined },
+        {},
+        [undefined],
+        [null],
+        [NaN],
+        ['NaN'],
+        // What the marker for NaN would look like, if it were data.
+        { '\0': 'NaN' },
+        { '\0\0': 'NaN' },
+      ];
+      const api = backend<unknown>();
+      const index = signal(0);
+      const data = resource(() => values[index.get()], api.fetcher, { staleTime: Infinity });
+      const { stop } = watching(() => data.current);
+      for (let i = 0; i < values.length; i++) {
+        index.set(i);
+        expect(api.requests).toHaveLength(i + 1);
+        api.last().resolve(String(i));
+        await settle();
+      }
+      // Every one has its own answer.
+      for (let i = values.length - 1; i >= 0; i--) {
+        index.set(i);
+        expect(data.current).toBe(String(i));
+      }
+      expect(api.requests).toHaveLength(values.length);
+      stop();
+    });
+
+    test('keys of plain data are the same as before', () => {
+      const keyOf = (value: unknown) => resource(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+      expect(keyOf('a')).toBe('"a"');
+      expect(keyOf(1)).toBe('1');
+      expect(keyOf({ b: [1, null, 'x'], a: true })).toBe('{"a":true,"b":[1,null,"x"]}');
+      // A key that is only NULs gets one more, so that it cannot be taken for a marker.
+      expect(keyOf({ '\0': 1 })).toBe('{"\\u0000\\u0000":1}');
+      expect(keyOf({ '\0a': 1 })).toBe('{"\\u0000a":1}');
+    });
+
+    describe('property', () => {
+      type Json = number | string | boolean | null | undefined | Json[] | { [key: string]: Json };
+
+      const json = fc.letrec<{ tree: Json }>((tie) => ({
+        tree: fc.oneof(
+          { depthSize: 'small', withCrossShrink: true },
+          fc.double(),
+          fc.string(),
+          fc.boolean(),
+          fc.constant(null),
+          fc.constant(undefined),
+          fc.array(tie('tree'), { maxLength: 4 }),
+          fc.dictionary(fc.oneof(fc.string({ maxLength: 3 }), fc.constantFrom('\0', '\0\0', 'a', 'b')), tie('tree'), { maxKeys: 4 }),
+        ),
+      })).tree;
+
+      /** The same data, told apart as the cache must: NaN, `undefined` and `null` are three values. -0 and 0 are one, as JSON writes both as 0. */
+      const same = (a: Json, b: Json): boolean => {
+        if (typeof a === 'number' && typeof b === 'number') return a === b || (a !== a && b !== b);
+        if (Array.isArray(a) || Array.isArray(b)) {
+          return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => same(item, b[i]));
+        }
+        if (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null) {
+          const names = Object.keys(a);
+          return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && same(a[name]!, b[name]!));
+        }
+        return a === b;
+      };
+
+      // A source that is idle (a top-level `undefined`, `null` or `false`) has no key.
+      const source = json.filter((value) => value !== undefined && value !== null && value !== false);
+      const keyOf = (value: Json) => resource(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+
+      test('two source values share a key only if they are the same data', () => {
+        fc.assert(fc.property(source, source, (a, b) => (keyOf(a) === keyOf(b)) === same(a, b)), { numRuns: 1000 });
+      });
+
+      test('the same in production', async () => {
+        vi.resetModules();
+        vi.stubEnv('NODE_ENV', 'production');
+        try {
+          const { resource: production } = await import('../src/reactivity');
+          const productionKey = (value: Json) => production(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+          fc.assert(fc.property(source, source, (a, b) => (productionKey(a) === productionKey(b)) === same(a, b)), { numRuns: 1000 });
+        } finally {
+          vi.unstubAllEnvs();
+          vi.resetModules();
+        }
+      });
+    });
+  });
+
+  describe('clear', () => {
+    test('drops the data of a user: another user never sees it, and signing in again fetches', async () => {
+      const api = backend<string | undefined>();
+      const user = signal<string | undefined>('ann');
+      const orders = resource(() => user.get(), api.fetcher, { staleTime: Infinity });
+      const { seen, stop } = watching(() => [orders.current, orders.loading] as const);
+      api.last().resolve("ann's orders");
+      await settle();
+      expect(seen.at(-1)).toEqual(["ann's orders", false]);
+
+      // Sign out: the source is idle, and the cache is emptied.
+      user.set(undefined);
+      orders.clear();
+      expect(seen.at(-1)).toEqual([undefined, false]);
+      expect(api.requests).toHaveLength(1);
+
+      user.set('bob');
+      expect(api.requests).toHaveLength(2);
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      api.last().resolve("bob's orders");
+      await settle();
+      expect(seen.at(-1)).toEqual(["bob's orders", false]);
+
+      // Ann again, within staleTime: fetched, not shown from the cache.
+      user.set(undefined);
+      orders.clear();
+      user.set('ann');
+      expect(api.requests).toHaveLength(3);
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      stop();
+    });
+
+    test('without clear, the cache would show the first user\'s data to the same source value', async () => {
+      const api = backend<string>();
+      const user = signal<string | undefined>('ann');
+      const orders = resource(() => user.get(), api.fetcher, { staleTime: Infinity });
+      const { seen, stop } = watching(() => orders.current);
+      api.last().resolve("ann's orders");
+      await settle();
+      user.set(undefined);
+      user.set('ann');
+      expect(api.requests).toHaveLength(1);
+      expect(seen.at(-1)).toBe("ann's orders");
+      stop();
+    });
+
+    test('keepPrevious does not keep the data that was cleared', async () => {
+      const api = backend<string>();
+      const user = signal<string | undefined>('ann');
+      const orders = resource(() => user.get(), api.fetcher, { staleTime: Infinity, keepPrevious: true });
+      const { seen, stop } = watching(() => [orders.current, orders.loading] as const);
+      api.last().resolve("ann's orders");
+      await settle();
+      user.set('bob');
+      expect(seen.at(-1)).toEqual(["ann's orders", true]);
+      orders.clear();
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      user.set(undefined);
+      expect(seen.at(-1)).toEqual([undefined, false]);
+      stop();
+    });
+
+    test('with no reader it empties the cache, and the next reader fetches', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { initial: 'seed', staleTime: Infinity });
+      // `initial` is the answer for the first source value: nothing is fetched.
+      const first = watching(() => data.current);
+      expect(api.requests).toHaveLength(0);
+      first.stop();
+      await settle();
+
+      data.clear();
+      expect(api.requests).toHaveLength(0);
+      expect([data.current, data.loading]).toEqual(['seed', true]);
+      const second = watching(() => [data.current, data.loading] as const);
+      expect(api.requests).toHaveLength(1);
+      expect(second.seen).toEqual([['seed', true]]);
+      api.last().resolve('A');
+      await settle();
+      expect(second.seen.at(-1)).toEqual(['A', false]);
+      second.stop();
+      await settle();
+
+      data.clear();
+      expect(data.current).toBe('seed');
+      expect(data.loading).toBe(true);
+    });
+
+    test('a running request is cancelled, and its late answer is dropped', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher);
+      const { seen, stop } = watching(() => [data.current, data.loading] as const);
+      const first = api.last();
+      data.clear();
+      expect(first.signal.aborted).toBe(true);
+      first.resolve('late');
+      await settle();
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      expect(data.current).toBeUndefined();
+
+      api.last().resolve('fresh');
+      await settle();
+      expect(seen.at(-1)).toEqual(['fresh', false]);
+      stop();
+    });
+
+    test('with a reader it fetches again at once, for the source as it is now', async () => {
+      const api = backend<string>();
+      const id = signal('a');
+      const data = resource(() => id.get(), api.fetcher, { staleTime: Infinity });
+      const { seen, stop } = watching(() => [data.current, data.loading, data.error] as const);
+      api.last().reject(new Error('x'));
+      await settle();
+      expect(seen.at(-1)![2]).toBeInstanceOf(Error);
+
+      data.clear();
+      expect(api.requests).toHaveLength(2);
+      expect(api.last().arg).toBe('a');
+      expect(seen.at(-1)).toEqual([undefined, true, undefined]);
+      api.last().resolve('A');
+      await settle();
+      expect(seen.at(-1)).toEqual(['A', false, undefined]);
+      // Everything else was dropped: going to another value and back fetches.
+      id.set('b');
+      api.last().resolve('B');
+      await settle();
+      data.clear();
+      expect(api.last().arg).toBe('b');
+      id.set('a');
+      expect(api.requests).toHaveLength(5);
+      stop();
+    });
+
+    test('while the last reader is leaving, a reader that comes in the same task fetches', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
+      const first = watching(() => data.current);
+      api.last().resolve('A');
+      await settle();
+      first.stop();
+      data.clear();
+      const second = watching(() => [data.current, data.loading] as const);
+      expect(api.requests).toHaveLength(2);
+      expect(second.seen).toEqual([[undefined, true]]);
+      api.last().resolve('B');
+      await settle();
+      expect(second.seen.at(-1)).toEqual(['B', false]);
+      second.stop();
+    });
+
+    test('invalidate while the last reader is leaving: a reader that comes in the same task fetches again', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
+      const first = watching(() => data.current);
+      api.last().resolve('A');
+      await settle();
+      first.stop();
+      void data.invalidate();
+      expect(api.requests).toHaveLength(1);
+      const second = watching(() => [data.current, data.loading] as const);
+      // The stale data stays visible while the new one comes.
+      expect(api.requests).toHaveLength(2);
+      expect(second.seen).toEqual([['A', true]]);
+      api.last().resolve('B');
+      await settle();
+      expect(second.seen.at(-1)).toEqual(['B', false]);
+      second.stop();
+    });
+
+    test('a reader that comes in the same task as the last one left fetches nothing, if nothing was dropped', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher);
+      const first = watching(() => data.current);
+      api.last().resolve('A');
+      await settle();
+      first.stop();
+      const second = watching(() => data.current);
+      expect(api.requests).toHaveLength(1);
+      second.stop();
+    });
+
+    test('a clear while the last reader leaves, and no reader in the task after it, fetches nothing', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
+      const first = watching(() => data.current);
+      api.last().resolve('A');
+      await settle();
+      first.stop();
+      data.clear();
+      await settle();
+      expect(api.requests).toHaveLength(1);
+      // The next reader to come fetches, as for a resource with no reader.
+      const second = watching(() => data.current);
+      expect(api.requests).toHaveLength(2);
+      second.stop();
+    });
+
+    test('on the server it empties the cache and fetches nothing', async () => {
+      vi.unstubAllGlobals();
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher);
+      const loaded = data.load();
+      api.last().resolve('A');
+      await loaded;
+      expect(data.dehydrate()).toEqual({ key: '"a"', data: 'A' });
+      data.clear();
+      expect(data.dehydrate()).toBeUndefined();
+      expect(api.requests).toHaveLength(1);
     });
   });
 
@@ -1276,6 +1605,7 @@ describe('resource', () => {
       expectTypeOf(withSource.load).toEqualTypeOf<() => Promise<string[] | undefined>>();
       expectTypeOf(withSource.dehydrate).toEqualTypeOf<() => { key: string; data: string[] } | undefined>();
       expectTypeOf(withSource.invalidate).toEqualTypeOf<() => Promise<void>>();
+      expectTypeOf(withSource.clear).toEqualTypeOf<() => void>();
 
       const alone = resource((context) => {
         expectTypeOf(context.signal).toEqualTypeOf<AbortSignal>();

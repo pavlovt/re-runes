@@ -599,8 +599,9 @@ export class Orders {
     this.session = $state.raw(session);
     this.history = $state.raw(
       resource(
-        () => (this.session.signedIn ? this.filter : undefined),
-        (filter, { signal }) => api.orders(filter, signal),
+        // The user's id is in the source: another user is another key.
+        () => (this.session.user ? { user: this.session.user.id, filter: this.filter } : undefined),
+        ({ filter }, { signal }) => api.orders(filter, signal),
         { staleTime: 30_000, name: 'orders' },
       ),
     );
@@ -700,6 +701,12 @@ export class Shop {
     this.cart = $state.raw(new Cart(this.catalog));
     this.orders = $state.raw(new Orders(this.session));
     this.checkout = $state.raw(new Checkout(this.cart, this.session, this.orders));
+  }
+
+  async signOut() {
+    await this.session.signOut();
+    // The orders are the user's: drop them, so that nobody who signs in next finds them.
+    this.orders.history.clear();
   }
 }
 ```

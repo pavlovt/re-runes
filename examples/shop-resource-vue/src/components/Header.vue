@@ -8,7 +8,7 @@ import { shop } from '../shop/instance.rune';
     <span data-testid="cart-count">Cart ({{ shop.cart.count }})</span>{{ ' ' }}
     <template v-if="shop.session.user">
       <span data-testid="user">{{ shop.session.user.name }}</span>{{ ' ' }}
-      <button @click="shop.session.signOut()">Sign out</button>
+      <button @click="shop.signOut()">Sign out</button>
     </template>
     <button v-else @click="shop.session.signIn()">Sign in</button>
   </header>

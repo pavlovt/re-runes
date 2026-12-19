@@ -84,6 +84,12 @@ test('the order history waits for the customer, and the server applies the filte
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Orders' })).toHaveCount(0);
+
+  // Signing out cleared the orders: signing in again fetches them, it is not shown the kept list.
+  const before = await requests(page, 'GET /api/orders');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(orders(page)).toHaveText(['o1: 12 €', 'o2: 7 €']);
+  expect(await requests(page, 'GET /api/orders')).toBe(before + 1);
 });
 
 test('placing an order empties the cart and fetches the history again', async ({ page }) => {

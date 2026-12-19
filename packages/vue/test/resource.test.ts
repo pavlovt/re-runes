@@ -147,6 +147,37 @@ it('a source that throws is an error, not an exception in the write that caused 
   w.unmount();
 });
 
+it('clear is a method, not a read: it drops the data of a user', async () => {
+  const user = ref<string | undefined>('ann');
+  const asked: string[] = [];
+  const data = resource(
+    () => user.value,
+    (name) => {
+      asked.push(name);
+      return Promise.resolve(`${name}'s orders`);
+    },
+    { staleTime: Infinity },
+  );
+  const View = defineComponent(() => () => h('p', { id: 'r' }, data.current ?? '-'));
+  const w = mount(View);
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe("ann's orders");
+
+  user.value = undefined;
+  data.clear();
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('-');
+  user.value = 'ann';
+  await settle();
+  await nextTick();
+  // Fetched again, not shown from the cache.
+  expect(asked).toEqual(['ann', 'ann']);
+  expect(w.get('#r').text()).toBe("ann's orders");
+  w.unmount();
+});
+
 it('a fetcher alone does not follow the Vue state it reads, and warns in development', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const page = ref(1);

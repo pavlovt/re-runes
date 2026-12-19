@@ -166,6 +166,32 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     expect(asked).toEqual(['a', 'b']);
   });
 
+  it('clear is a method, not a read: it drops the data of a user', async () => {
+    const user = signalOf<string | undefined>('ann');
+    const asked: string[] = [];
+    const data = resource(
+      () => user(),
+      (name) => {
+        asked.push(name);
+        return Promise.resolve(`${name}'s orders`);
+      },
+      { staleTime: Infinity },
+    );
+    const view = inContext(() => computed(() => data.current ?? '-'));
+    view();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe("ann's orders");
+
+    user.set(undefined);
+    data.clear();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('-');
+    user.set('ann');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe("ann's orders");
+    expect(asked).toEqual(['ann', 'ann']);
+  });
+
   it('a fetcher alone does not follow the signals it reads, and warns in development', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const page = signalOf(1);

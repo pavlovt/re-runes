@@ -125,6 +125,7 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 | `error` | What the last request threw, until a later one succeeds or the source changes. The data stays when a refetch fails. |
 | `refetch()` | Fetches again for the source as it is now. The promise ends with the answer, and never rejects. |
 | `invalidate()` | Marks every kept answer stale. If something reads the resource, the current one is fetched again at once. |
+| `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again at once. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
 | `set(value)` | Writes `current` for the current source value, and drops a request that is running. |
 | `load()` | Fetches on the server too: see [Server rendering](#server-rendering). |
 | `dehydrate()` | The answer as plain data for the page: see [Server rendering](#server-rendering). |
@@ -145,7 +146,7 @@ The three reads are state like any other: a component, a `$derived` and an `$eff
 
 ## Caching in practice
 
-The answers are kept in a `Map`, by the source value as JSON with the keys in order. `{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` are the same key. A source value that cannot be turned into JSON (a function, a cycle, a `BigInt`) throws in development, naming the resource. Give ids and strings, and let the fetcher look up the rest.
+The answers are kept in a `Map`, by the source value as JSON with the keys in order. `{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` are the same key. A source value must be plain JSON data, in production as in development: a function, a `Map`, a `Set`, a symbol, a cycle or a `BigInt` throws, naming the resource. Give ids and strings, and let the fetcher look up the rest. A source value that cannot be keyed throws from the write that changed it, in production too. Values that JSON writes the same still have keys of their own: `NaN`, `Infinity` and `null` are three keys, and so are `{ a: undefined }` and `{}` (`-0` and `0` are one).
 
 - **A change of source** aborts the request that runs, and shows the answer kept for the new value at once, in the same render. If that answer is stale, it is fetched again behind it, with `loading` true. The `error` of the old value is not shown for the new one.
 - **No kept answer.** `current` is `initial`, so that data of one filter is never shown under another. With `keepPrevious: true` it is the data of the previous value instead, which avoids a flash of the loading state in a list that is paged or searched.
@@ -169,6 +170,33 @@ export const searched = resource(
   { staleTime: 30_000, keepPrevious: true, max: 20, refetchOnFocus: true, name: 'todos' },
 );
 ```
+
+## Data that belongs to a user
+
+The answers are kept by the source value only. If the data is one user's, a second user who signs in on the same page, within `staleTime`, finds the first user's answer under the same key and sees it. Two things prevent that:
+
+- **Put the user's id in the source**, so that another user is another key: `() => session.userId`, or `() => ({ userId, page })`. While nobody is signed in the source is `undefined`, and nothing is fetched.
+- **Call `clear()` on sign-out.** It drops every kept answer and the request that is running, so that the data of the user who left is neither shown nor kept in memory.
+
+```ts file=orders.rune.ts
+import { $state } from '@re-runes/react';
+import { resource } from '@re-runes/react/reactivity';
+
+export const session = $state({ userId: undefined as number | undefined });
+
+export const orders = resource(
+  () => session.userId,
+  (userId, { signal }) => fetch(`/api/users/${userId}/orders`, { signal }).then((r) => r.json() as Promise<string[]>),
+  { staleTime: 60_000, name: 'orders' },
+);
+
+export function signOut() {
+  session.userId = undefined;
+  orders.clear();
+}
+```
+
+`clear()` also forgets `initial` as the answer for the first source value and what `load()` or `hydrate` gave. If something reads the resource when it is called, the current source value is fetched again at once; with the source `undefined` there is nothing to fetch. On the server it empties the cache and fetches nothing.
 
 ## Writing data
 
