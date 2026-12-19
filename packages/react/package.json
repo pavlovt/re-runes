@@ -256,7 +256,7 @@
     "webpack": "^5.113.0"
   },
   "dependencies": {
-    "@babel/code-frame": "^7.29.17",
+    "@babel/code-frame": "^8.1.8",
     "@babel/generator": "^7.29.17",
     "@babel/parser": "^7.29.17",
     "@babel/traverse": "^7.29.17",
