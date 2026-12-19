@@ -1,5 +1,7 @@
 // The builders take the options of Angular's own, so they use its schemas. Copied from the
 // installed @angular/build when this package is built; Angular reads schemas from inside a package.
+// Pointing builders.json at the app's own @angular/build does not work: Architect refuses a schema path that
+// leaves the package, and @angular/build's `exports` hide src/builders, so `require.resolve` cannot reach it.
 // The webpack builders' schemas are in `schemas/`, copied from @angular-devkit/build-angular 22.3.2
 // (a package that Angular has deprecated, so it is not a dependency).
 import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
