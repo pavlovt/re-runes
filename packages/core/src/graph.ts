@@ -60,7 +60,7 @@ export function abort(node: object): void {
  */
 export function getAbortSignal(): AbortSignal {
   const node = activeObserver;
-  if (!node) {
+  if (!node || node instanceof Probe) {
     throw new Error(
       're-runes: getAbortSignal() can only be called while a $derived, $derived.by, $effect or ' +
         '$effect.pre is running, not in a component body, an event handler or after an await. ' +
@@ -581,6 +581,24 @@ export function untrack<T>(fn: () => T): T {
   activeObserver = null;
   try {
     return fn();
+  } finally {
+    activeObserver = previousObserver;
+  }
+}
+
+/** An observer that only records what is read: nothing is subscribed to. */
+class Probe implements Observer {
+  deps = new Map<Source<unknown>, number>();
+}
+
+/** Runs `fn` with nothing following what it reads, and says whether it read state. */
+export function probe<T>(fn: () => T): { value: T; read: boolean } {
+  const previousObserver = activeObserver;
+  const node = new Probe();
+  activeObserver = node;
+  try {
+    const value = fn();
+    return { value, read: node.deps.size > 0 };
   } finally {
     activeObserver = previousObserver;
   }

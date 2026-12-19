@@ -539,6 +539,14 @@ Server data as state: a fetch that follows state, with a cache, and the answer o
 
 `resource()` in `@re-runes/core`, passed through by React, Vue and Angular, is a plain function, not a rune, that gives back an object. The value its first function returns is the cache key. `keepPrevious` defaults to `false`, so a filter never shows the data of another one. For the server, each instance has its own `load()` and `dehydrate()`, and a `hydrate` option in the browser, so a page rendered on the server carries its data and is not fetched again. There is no mutation helper: a write is a plain async function, followed by `set()` or `invalidate()`. What it leaves to TanStack Query: retries, paging, polling and mutation lifecycles, which work beside it. See docs/resource.md.
 
+### M39 — the short form of resource follows nothing
+
+A fetcher alone, `resource((ctx) => ...)`, used to follow the state it read before its first `await` in core and React, but not after a start that found a fresh answer, and never in Vue and Angular.
+
+**Result (2026-12-19): done.**
+
+Now it follows nothing, in every framework. Core runs the fetcher inside a new read probe (`probe()` in `graph.ts`, an observer that records reads and subscribes to nothing); in development a fetcher that read state logs one warning per resource, naming it and saying to give that state as the source. Vue and Angular wrap the fetcher with their own probe (a stopped effect, a consumer that only records), because core cannot see their state. `getAbortSignal()` in a fetcher alone is now an error: use the `signal` of the context. See AUDIT-2026-12-19.md, R1 and R2.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.

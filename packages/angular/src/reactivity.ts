@@ -1,12 +1,16 @@
 // Reactive built-ins and values from outside, as in `svelte/reactivity`. They are built on
 // `@re-runes/core` and reach Angular through the bridge (see bridge.ts): they last as long as
 // the injection context that made them (a component, a service), or for ever when made at module level.
-import { createWatch } from '@angular/core/primitives/signals';
+import { createWatch, REACTIVE_NODE, setActiveConsumer } from '@angular/core/primitives/signals';
 import * as core from '@re-runes/core/reactivity';
 import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
+
+// Replaced by the bundler, as in Angular.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = typeof process === 'undefined' || process.env.NODE_ENV !== 'production';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);
@@ -126,9 +130,35 @@ function followed(source: () => unknown): () => unknown {
   };
 }
 
+/** A fetcher alone, run so that no Angular consumer follows what it reads; in development, reading state is warned about once. */
+function alone(fetcher: (context: core.ResourceContext) => Promise<unknown>, name: string | undefined) {
+  let warned = false;
+  return (context: core.ResourceContext) => {
+    let read = false;
+    const previous = setActiveConsumer({ ...REACTIVE_NODE, consumerAllowSignalWrites: true, consumerOnSignalRead: () => (read = true) });
+    try {
+      return fetcher(context);
+    } finally {
+      setActiveConsumer(previous);
+      if (DEV && read && !warned) {
+        warned = true;
+        const which = name ? `the resource "${name}"` : 'a resource';
+        console.warn(
+          `re-runes: the fetcher of ${which} read state, which a resource with a fetcher alone does not ` +
+            'follow: a change of it fetches nothing. Give that state as the source: ' +
+            'resource(() => state, (state, { signal }) => ...).',
+        );
+      }
+    }
+  };
+}
+
 /** The arguments of a resource, with a source that Angular's signals can change followed. */
 function followedArgs(args: unknown[]): [never, never, never] {
-  if (typeof args[1] !== 'function') return [args[0], args[1], args[2]] as [never, never, never];
+  if (typeof args[1] !== 'function') {
+    const fetcher = alone(args[0] as (context: core.ResourceContext) => Promise<unknown>, (args[1] as core.ResourceOptions<unknown> | undefined)?.name);
+    return [fetcher, args[1], args[2]] as [never, never, never];
+  }
   const source = args[0] as () => unknown;
   const options = { ...(args[2] as core.ResourceOptions<unknown> | undefined) };
   options.name ??= source.name || undefined;

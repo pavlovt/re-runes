@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick, ref } from 'vue';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { resource } from '@re-runes/vue/reactivity';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -145,4 +145,39 @@ it('a source that throws is an error, not an exception in the write that caused 
   await nextTick();
   expect(w.get('#r').text()).toBe('-:bad source');
   w.unmount();
+});
+
+it('a fetcher alone does not follow the Vue state it reads, and warns in development', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const page = ref(1);
+  const asked: number[] = [];
+  const data = resource(
+    () => {
+      asked.push(page.value);
+      return Promise.resolve(page.value * 10);
+    },
+    { name: 'pages' },
+  );
+  let renders = 0;
+  const View = defineComponent(() => () => (renders++, h('p', { id: 'r' }, String(data.current ?? '-'))));
+  const w = mount(View);
+  await settle();
+  await nextTick();
+  expect(w.get('#r').text()).toBe('10');
+  const before = renders;
+
+  page.value = 2;
+  await settle();
+  await nextTick();
+  expect(asked).toEqual([1]);
+  // The component that started the fetcher does not follow what the fetcher read.
+  expect(renders).toBe(before);
+  const warned = () => warn.mock.calls.filter((call) => String(call[0]).includes('pages')).length;
+  expect(warned()).toBe(1);
+
+  await data.refetch();
+  expect(asked).toEqual([1, 2]);
+  expect(warned()).toBe(1);
+  w.unmount();
+  warn.mockRestore();
 });

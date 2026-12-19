@@ -105,7 +105,7 @@ export const details = resource(
 );
 ```
 
-With a **fetcher alone**, the state that the fetcher reads before its first `await` is followed, and there is one answer, kept in one slot. It is the short form for a fetch that has no arguments.
+With a **fetcher alone**, nothing is followed, and there is one answer, kept in one slot. It is the short form for a fetch that has no arguments. It fetches when it is first read, and again for `refetch`, `invalidate`, a stale answer when a reader comes, or `refetchOnFocus`. State that the fetcher reads is not followed; in development, reading it warns, once a fetch runs. Give that state as the source instead: `resource(() => page.n, (n, { signal }) => fetchPage(n, signal))`.
 
 ```ts file=everything.rune.ts
 import { resource } from '@re-runes/react/reactivity';

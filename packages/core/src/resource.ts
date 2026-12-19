@@ -3,7 +3,7 @@
 // runs while something reads it and aborts the request that is running when the
 // source changes or the last reader goes.
 
-import { type Cleanup, batch, effect, untrack } from './graph';
+import { type Cleanup, batch, effect, probe, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
 
@@ -111,7 +111,7 @@ type Key = string | null | undefined;
 /**
  * Data from a request, followed as state. Read `current`, `loading` and `error`
  * where they are shown. It fetches when it is first read, and again when what the
- * source (or the fetcher, in the short form) reads changes.
+ * source reads changes. A fetcher alone follows nothing.
  *
  * The answer of each source value is kept (see `staleTime`, `max`), so that going
  * back to an earlier source shows its data at once. A reader that goes away does
@@ -122,6 +122,7 @@ export class Resource<T> {
   readonly #source: (() => unknown) | undefined;
   readonly #fetcher: (...args: any[]) => Promise<T>;
   readonly #name: string;
+  #warned = false;
   readonly #initial: T | undefined;
   readonly #staleTime: number;
   readonly #max: number;
@@ -374,6 +375,21 @@ export class Resource<T> {
     });
   };
 
+  /** A fetcher alone follows nothing; in development, reading state in it is warned about once. */
+  #alone(signal: AbortSignal): Promise<T> {
+    const { value, read } = probe(() => this.#fetcher({ signal }));
+    if (DEV && read && !this.#warned) {
+      this.#warned = true;
+      const which = this.#name === 'resource' ? 'a resource' : `the resource "${this.#name}"`;
+      console.warn(
+        `re-runes: the fetcher of ${which} read state, which a resource with a fetcher alone does not ` +
+          'follow: a change of it fetches nothing. Give that state as the source: ' +
+          'resource(() => state, (state, { signal }) => ...).',
+      );
+    }
+    return value;
+  }
+
   #listen(): Cleanup | undefined {
     if (!this.#refetchOnFocus || typeof window === 'undefined') return;
     const back = () => void untrack(() => this.#sync('focus'));
@@ -390,11 +406,11 @@ export class Resource<T> {
 
   /**
    * The source value as a key, and how to fetch for it. Where an effect runs it,
-   * the source is followed, and so is every deep read that the copy makes; in the
-   * short form so is whatever the fetcher reads before its first `await`.
+   * the source is followed, and so is every deep read that the copy makes. A
+   * fetcher alone follows nothing.
    */
   #evaluate(): { key: Key; launch: (signal: AbortSignal) => Promise<T> } {
-    if (!this.#source) return { key: '', launch: (signal) => this.#fetcher({ signal }) };
+    if (!this.#source) return { key: '', launch: (signal) => this.#alone(signal) };
     let value: unknown;
     try {
       value = this.#source();
@@ -482,8 +498,8 @@ export class Resource<T> {
     } else if (kind === 'refetch' || kind === 'load') {
       need = key !== undefined;
     } else if (kind === 'rerun') {
-      // In the short form what the fetcher read has changed.
-      need = !this.#source && key !== undefined;
+      // The source read something that changed, and gives the same value.
+      need = false;
     } else {
       need = key !== undefined && !this.#request && this.#isMissing(key);
     }
@@ -544,7 +560,7 @@ export class Resource<T> {
 /**
  * A fetch that follows state. With a `source`, only the source is followed and its
  * value is given to the fetcher; `undefined`, `null` or `false` means "do not fetch
- * yet". With a fetcher alone, state that it reads before its first `await` is followed.
+ * yet". With a fetcher alone, nothing is followed: give state that it needs as the source.
  */
 export function resource<T>(
   fetcher: (context: ResourceContext) => Promise<T>,

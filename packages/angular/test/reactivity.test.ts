@@ -166,6 +166,38 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     expect(asked).toEqual(['a', 'b']);
   });
 
+  it('a fetcher alone does not follow the signals it reads, and warns in development', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = signalOf(1);
+    const asked: number[] = [];
+    const data = resource(
+      () => {
+        asked.push(page());
+        return Promise.resolve(String(page()));
+      },
+      { name: 'pages' },
+    );
+    let runs = 0;
+    const view = inContext(() => computed(() => (runs++, data.current ?? '-')));
+    view();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(view()).toBe('1');
+    const before = runs;
+
+    page.set(2);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual([1]);
+    // The computed that started the fetcher does not follow what the fetcher read.
+    expect(view()).toBe('1');
+    expect(runs).toBe(before);
+    const warned = () => warn.mock.calls.filter((call) => String(call[0]).includes('pages')).length;
+    expect(warned()).toBe(1);
+
+    await data.refetch();
+    expect(asked).toEqual([1, 2]);
+    expect(warned()).toBe(1);
+  });
+
   it('stops following the source when the injection context is destroyed', async () => {
     const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
     const id = signalOf('a');

@@ -2,10 +2,14 @@
 // `ReactiveSet` are Vue's own. The others are built on `@re-runes/core` and reach Vue through
 // the bridge (see bridge.ts): they last as long as the component that made them, or for ever
 // when made at module level.
-import { effectScope, reactive, watch } from 'vue';
+import { effect as vueEffect, effectScope, reactive, watch } from 'vue';
 import * as core from '@re-runes/core/reactivity';
 import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
+
+// Replaced by the bundler, as in Vue.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
 
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
@@ -117,9 +121,44 @@ function followed(source: () => unknown): () => unknown {
   };
 }
 
+/** A fetcher alone, run so that no Vue effect follows what it reads; in development, reading state is warned about once. */
+function alone(fetcher: (context: core.ResourceContext) => Promise<unknown>, name: string | undefined) {
+  let warned = false;
+  return (context: core.ResourceContext) => {
+    let read = false;
+    let value!: Promise<unknown>;
+    const scope = effectScope(true);
+    try {
+      scope.run(() =>
+        vueEffect(
+          () => {
+            value = fetcher(context);
+          },
+          { scheduler: () => {}, onTrack: () => (read = true) },
+        ),
+      );
+    } finally {
+      scope.stop();
+    }
+    if (DEV && read && !warned) {
+      warned = true;
+      const which = name ? `the resource "${name}"` : 'a resource';
+      console.warn(
+        `re-runes: the fetcher of ${which} read state, which a resource with a fetcher alone does not ` +
+          'follow: a change of it fetches nothing. Give that state as the source: ' +
+          'resource(() => state, (state, { signal }) => ...).',
+      );
+    }
+    return value;
+  };
+}
+
 /** The arguments of a resource, with a source that Vue's state can change followed. */
 function followedArgs(args: unknown[]): [never, never, never] {
-  if (typeof args[1] !== 'function') return [args[0], args[1], args[2]] as [never, never, never];
+  if (typeof args[1] !== 'function') {
+    const fetcher = alone(args[0] as (context: core.ResourceContext) => Promise<unknown>, (args[1] as core.ResourceOptions<unknown> | undefined)?.name);
+    return [fetcher, args[1], args[2]] as [never, never, never];
+  }
   const source = args[0] as () => unknown;
   const options = { ...(args[2] as core.ResourceOptions<unknown> | undefined) };
   options.name ??= source.name || undefined;

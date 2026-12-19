@@ -1,6 +1,6 @@
 // resource: a fetch that follows state, with loading and error, lazy and abortable.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
-import { effect, signal } from '../src/graph';
+import { effect, getAbortSignal, signal } from '../src/graph';
 import { inComponent } from '../src/guard';
 import { setHydrating } from '../src/hydration';
 import { proxy, proxyVersion, setRenderCheck } from '../src/proxy';
@@ -420,29 +420,112 @@ describe('resource', () => {
       expect(api.last().signal.aborted).toBe(true);
     });
 
-    test('follows the state that the fetcher reads before its first await', async () => {
+    test('does not follow the state that the fetcher reads, and warns once in development, naming it', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const api = backend<number>();
       const page = signal(1);
-      const later = signal(0);
-      const data = resource(async (context) => {
-        const n = page.get();
-        const result = await api.fetcher(n, context);
-        later.get();
-        return result;
-      });
-      const { seen, stop } = watching(() => data.current);
+      const data = resource((context) => api.fetcher(page.get(), context), { name: 'pages' });
+      const { stop } = watching(() => data.current);
+      expect(api.requests).toHaveLength(1);
       expect(api.last().arg).toBe(1);
 
       page.set(2);
-      expect(api.requests).toHaveLength(2);
-      expect(api.requests[0]!.signal.aborted).toBe(true);
+      expect(api.requests).toHaveLength(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('pages');
+      expect(String(warn.mock.calls[0]![0])).toContain('source');
 
-      api.last().resolve('two');
+      void data.refetch();
+      expect(api.last().arg).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      stop();
+      warn.mockRestore();
+    });
+
+    test('with initial and a staleTime, a change of that state fetches nothing', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const api = backend<number>();
+      const page = signal(1);
+      const data = resource((context) => api.fetcher(page.get(), context), { initial: 'seed', staleTime: 60_000 });
+      const { stop } = watching(() => data.current);
+      expect(api.requests).toHaveLength(0);
+      page.set(2);
+      expect(api.requests).toHaveLength(0);
+      void data.refetch();
+      expect(api.last().arg).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      stop();
+      warn.mockRestore();
+    });
+
+    test('with hydrate, a change of that state fetches nothing', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const api = backend<number>();
+      const page = signal(1);
+      const data = resource((context) => api.fetcher(page.get(), context), {
+        hydrate: { key: '', data: 'server' },
+        staleTime: 60_000,
+      });
+      const { stop } = watching(() => data.current);
+      expect(data.current).toBe('server');
+      expect(api.requests).toHaveLength(0);
+      page.set(2);
+      expect(api.requests).toHaveLength(0);
+      void data.refetch();
+      expect(api.last().arg).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      stop();
+      warn.mockRestore();
+    });
+
+    test('a reader that leaves and comes back within staleTime shows the answer, and a change still fetches nothing', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const api = backend<number>();
+      const page = signal(1);
+      const data = resource((context) => api.fetcher(page.get(), context), { staleTime: 60_000 });
+      const first = watching(() => data.current);
+      expect(api.last().arg).toBe(1);
+      api.last().resolve('one');
       await settle();
-      expect(seen.at(-1)).toBe('two');
-      // Read after the await: not followed.
-      later.set(1);
+      page.set(2);
+      expect(api.requests).toHaveLength(1);
+      first.stop();
+      await settle();
+
+      const second = watching(() => data.current);
+      expect(api.requests).toHaveLength(1);
+      expect(second.seen.at(-1)).toBe('one');
+      page.set(3);
+      expect(api.requests).toHaveLength(1);
+      void data.refetch();
+      expect(api.last().arg).toBe(3);
+      second.stop();
+      warn.mockRestore();
+    });
+
+    test('a fetcher that reads no state is not warned about', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const api = backend();
+      const data = resource((context) => api.fetcher(undefined, context));
+      const { stop } = watching(() => data.current);
+      api.last().resolve('1');
+      await settle();
+      void data.refetch();
       expect(api.requests).toHaveLength(2);
+      expect(warn).not.toHaveBeenCalled();
+      stop();
+      warn.mockRestore();
+    });
+
+    test('getAbortSignal() in a fetcher alone is an error: use the signal of the context', async () => {
+      const data = resource(() => {
+        getAbortSignal();
+        return Promise.resolve('x');
+      });
+      const { stop } = watching(() => data.current);
+      await settle();
+      expect(data.error).toBeInstanceOf(Error);
+      expect((data.error as Error).message).toMatch(/getAbortSignal/);
       stop();
     });
 
