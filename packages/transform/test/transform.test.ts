@@ -221,4 +221,11 @@ describe('edge cases of classes and imports', () => {
     const out = transform(code, "it's.ts", { target: { ...one, trace: true } })!.code;
     expect(out).toContain(`$$trace('it\\'s.ts:2')`);
   });
+
+  it('keeps the type of a rune variable in a typeof query, not the type of its handle', () => {
+    const out = run(`let n = $state(0);\nn++;\nexport type N = typeof n;\nlet r = $state.raw({ a: 1 });\nr = { a: 2 };\nexport type A = typeof r.a;\nlet d = $derived(n * 2);\nexport type D = typeof d;`);
+    expect(out).toContain('export type N = typeof n.value;');
+    expect(out).toContain('export type A = typeof r.value.a;');
+    expect(out).toContain('export type D = typeof d.value;');
+  });
 });

@@ -511,7 +511,11 @@ class Transform {
     for (const reference of binding.referencePaths) {
       const node = reference.node;
       if ((!t.isIdentifier(node) && !t.isJSXIdentifier(node)) || node === binding.identifier) continue;
-      if (reference.findParent((p) => p.isTSType())) continue;
+      if (reference.findParent((p) => p.isTSType())) {
+        // `typeof n` is the type of the value, not of the handle: `typeof n.value`, and `typeof n.a` is `typeof n.value.a`.
+        if (isTypeQueryRoot(reference)) rewrite(node as t.Identifier, reference.parent);
+        continue;
+      }
       if (isTypeExport(reference)) continue;
       if (isExportReference(reference)) {
         this.fail(`${binding.identifier.name} is a handle and cannot be exported: export an object, or functions`, node);
@@ -845,6 +849,14 @@ function isConstant(node: t.Node): boolean {
 
 function isExportReference(path: NodePath): boolean {
   return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false) || path.parentPath?.isExportDefaultDeclaration() === true;
+}
+
+/** The variable at the start of a `typeof name` or `typeof name.a.b` type query. */
+function isTypeQueryRoot(path: NodePath): boolean {
+  let current: NodePath = path;
+  while (current.parentPath?.isTSQualifiedName() && current.parentPath.node.left === current.node) current = current.parentPath;
+  const parent = current.parentPath;
+  return !!parent?.isTSTypeQuery() && parent.node.exprName === current.node;
 }
 
 function isTypeExport(path: NodePath): boolean {
