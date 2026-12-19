@@ -19,6 +19,18 @@ describe('the Angular target', () => {
     expect(out).toContain('get log(): string[]');
   });
 
+  it('puts override and the visibility on the accessors, for noImplicitOverride and a private field', () => {
+    const out = transform(
+      `import { $state } from '@re-runes/angular';\nexport class C extends B { override x = $state(0); private y = $state(1); protected z?: number = $state(); }\n`,
+      'c.ts',
+    )!.code;
+    expect(out).toContain('override get x()');
+    expect(out).toContain('override set x(v)');
+    expect(out).toContain('private get y()');
+    expect(out).toContain('protected get z(): number | undefined');
+    expect(out).toContain('#z = $$ref<number | undefined>(undefined)');
+  });
+
   it('refuses $inspect.trace(): Angular does not tell what made an effect run', () => {
     expect(() => transform(`import { $effect, $inspect } from '@re-runes/angular';\n$effect(() => { $inspect.trace('a'); });`, 'c.ts')).toThrow(/\$inspect\.trace is not available in Angular/);
   });

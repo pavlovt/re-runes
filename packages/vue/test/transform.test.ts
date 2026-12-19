@@ -51,6 +51,19 @@ describe('variables', () => {
     expect(out).toContain('[b.value, c.value]');
   });
 
+  it('makes a let $derived in <script setup> writable, so that a template can assign it', () => {
+    const code = `${IMPORT}let d = $derived(1 + 1);\nconst e = $derived(2 + 2);`;
+    const out = transform(code, 'X.vue', { component: true, script: { start: 0, end: code.length, lang: 'ts' } })!.code;
+    expect(out).toContain('const d = $$writableDerived(() => (1 + 1))');
+    expect(out).toContain('const e = $$computed(() => (2 + 2))');
+  });
+
+  it('marks an instance after each super(), also one in a branch, in code without semicolons', () => {
+    const out = run(`class B {}\nexport class C extends B {\n  n = $state(0)\n  constructor(f: boolean) {\n    if (f) super(); else super()\n  }\n}`);
+    expect(out).toContain('#n = $$ref(0); get n()');
+    expect(out).toContain('if (f) (super(), $$markRaw(this)); else (super(), $$markRaw(this))');
+  });
+
   it('turns an assigned $derived into a writable one', () => {
     const out = run(`let a = $state(1); let b = $derived(a + 1); b = 5; export const f = () => b;`);
     expect(out).toContain('$$writableDerived(');
@@ -96,15 +109,16 @@ describe('classes', () => {
 
   it('handles a field declared in the constructor', () => {
     const out = run(`export class C { n: number; constructor(n: number) { this.n = $state(n); } }`);
-    expect(out).toContain('this.#n = $$ref(n)');
-    expect(out).toContain('get n()');
+    // The declared type goes to the accessors and to the helper (audit TR-8).
+    expect(out).toContain('this.#n = $$ref<number>(n)');
+    expect(out).toContain('get n(): number');
   });
 
   it('handles a private field declared in the constructor', () => {
     const out = run(
       `export class C { #n: number; d: number; constructor(n: number) { this.#n = $state(n); this.d = $derived(this.#n * 2); } inc() { this.#n++; } }`,
     );
-    expect(out).toContain('this.#n = $$ref(n)'); // the declaring statement is not a `.value` write
+    expect(out).toContain('this.#n = $$ref<number>(n)'); // the declaring statement is not a `.value` write
     expect(out).toContain('this.#n.value * 2');
     expect(out).toContain('this.#n.value++');
     expect(out).not.toContain('$state');

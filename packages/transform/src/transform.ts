@@ -27,6 +27,8 @@ export interface TransformResult {
 
 type Handle = 'ref' | 'shallowRef' | 'computed' | 'writable';
 
+const STRING_ESCAPES: Record<string, string> = { '\\': '\\\\', "'": "\\'", '\n': '\\n', '\r': '\\r', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+
 const isObjectLiteral = (node: t.Node | undefined | null) => {
   const bare = node ? unwrapTypes(node) : null;
   return t.isObjectExpression(bare) || t.isArrayExpression(bare);
@@ -160,6 +162,7 @@ class Transform {
     this.findImports();
     if (this.imported.size === 0) return null;
     this.unwrapRuneTargets();
+    this.checkReferences();
     this.usedNames = collectNames(this.ast);
     traverse(this.ast, {
       CallExpression: (path) => this.call(path),
@@ -197,8 +200,13 @@ class Transform {
       const { start, end } = this.at(statement);
       if (keep.length === 0) this.s.remove(start, end);
       else {
-        const names = keep.map((s) => this.source(s)).join(', ');
-        this.replace(start, end, `import { ${names} } from '${this.target.package}';`);
+        // What is not a rune stays as it was: a default import (`import def, { $state }`) is still one.
+        const named = keep.filter((s) => t.isImportSpecifier(s)).map((s) => this.source(s));
+        const parts = [
+          ...keep.filter((s) => !t.isImportSpecifier(s)).map((s) => this.source(s)),
+          ...(named.length ? [`{ ${named.join(', ')} }`] : []),
+        ];
+        this.replace(start, end, `import ${parts.join(', ')} from '${this.target.package}';`);
       }
     }
   }
@@ -268,6 +276,40 @@ class Transform {
       },
     });
     if (unwrapped) program.scope.crawl();
+  }
+
+  /**
+   * A rune that is not called. `$state.snapshot` as a value (`items.map($state.snapshot)`) is the
+   * snapshot helper; any other would be left with its import removed, and fail when it runs.
+   */
+  private checkReferences(): void {
+    traverse(this.ast, {
+      Program: (program) => {
+        for (const local of this.imported.keys()) {
+          for (const reference of program.scope.getBinding(local)?.referencePaths ?? []) this.checkReference(reference, local);
+        }
+        program.skip();
+      },
+    });
+  }
+
+  private checkReference(reference: NodePath, local: string): void {
+    if (reference.findParent((p) => p.isTSType())) return;
+    let current = unwrapTypeParent(reference);
+    const parent = current.parentPath;
+    const member =
+      parent?.isMemberExpression() && parent.node.object === current.node && !parent.node.computed && t.isIdentifier(parent.node.property) ? parent : null;
+    if (member) current = unwrapTypeParent(member);
+    const call = current.parentPath;
+    if (call?.isCallExpression() && call.node.callee === current.node && runeName(call, this.imported)) return;
+    const rune = this.imported.get(local)!;
+    if (member && rune === '$state' && (member.node.property as t.Identifier).name === 'snapshot') {
+      const { start, end } = this.at(member.node);
+      this.replace(start, end, this.use('snapshot'));
+      return;
+    }
+    const name = member ? `${rune}.${(member.node.property as t.Identifier).name}` : rune;
+    this.fail(`${name} is a rune: it can only be called, as ${name}(…)`, reference.node);
   }
 
   private call(path: NodePath<t.CallExpression>): void {
@@ -361,7 +403,9 @@ class Transform {
       const line = this.code.slice(0, this.base + path.node.start!).split('\n').length;
       const file = this.filename.split(/[\\/]/).pop();
       const call = this.at(path.node);
-      this.s.appendLeft(call.end - 1, `'${`${file}:${line}`.replace(/[\\']/g, '\\$&')}'`);
+      // A file name can hold a newline: in a string it must be written out.
+      const label = `${file}:${line}`.replace(/[\\'\n\r\u2028\u2029]/g, (c) => STRING_ESCAPES[c]!);
+      this.s.appendLeft(call.end - 1, `'${label}'`);
     }
   }
 
@@ -374,30 +418,29 @@ class Transform {
   /** `$inspect(a, b)` is `$$inspect(() => [a, b])`; `.with(fn)` gets the function. */
   private inspect(path: NodePath<t.CallExpression>): void {
     const args = path.node.arguments;
+    const call = this.at(path.node);
     const callee = this.at(path.node.callee);
     this.replace(callee.start, callee.end, this.use('inspect'));
-    if (args.length === 0) {
-      this.s.appendLeft(callee.end + 1, '() => []');
-      return;
-    }
-    const first = this.at(args[0]!);
-    const last = this.at(args[args.length - 1]!);
-    this.s.appendLeft(first.start, '() => [');
-    this.s.appendLeft(last.end, ']');
     // `$inspect(a).with(fn)`: the logging is replaced by `fn`.
+    let fn: t.Node | null = null;
     const outer = path.parentPath;
-    if (outer.isMemberExpression() && outer.parentPath.isCallExpression() && t.isIdentifier(outer.node.property, { name: 'with' })) {
-      const call = outer.parentPath;
-      const fn = call.node.arguments[0];
-      if (!fn) this.fail('$inspect(…).with needs a function', call.node);
-      const memberEnd = this.at(outer.node).end;
-      const inspectEnd = this.at(path.node).end;
-      // $$inspect(() => [a], fn)
-      const fnSource = this.source(fn);
-      this.s.remove(inspectEnd, this.at(call.node).end);
-      this.s.appendLeft(inspectEnd - 1, `, ${fnSource}`);
-      void memberEnd;
+    if (outer.isMemberExpression() && outer.node.object === path.node && !outer.node.computed && t.isIdentifier(outer.node.property, { name: 'with' })) {
+      const withCall = outer.parentPath;
+      if (!withCall.isCallExpression() || withCall.node.callee !== outer.node) {
+        this.fail('$inspect(…).with must be called with a function: $inspect(…).with(fn)', outer.node);
+      }
+      fn = withCall.node.arguments[0] ?? null;
+      if (!fn || t.isSpreadElement(fn)) this.fail('$inspect(…).with needs a function', withCall.node);
     }
+    // The end of the arguments, or the closing parenthesis when there are none.
+    const end = args.length ? this.at(args[args.length - 1]!).end : call.end - 1;
+    if (args.length) this.s.appendLeft(this.at(args[0]!).start, '() => [');
+    if (fn) {
+      // `$$inspect(() => [a], fn)`. The function stays where it is, and only the text up to it is
+      // replaced (`).with(`, and a trailing comma): what was done inside it holds. Its lines stay.
+      const between = this.code.slice(end, this.at(fn).start);
+      this.replace(end, this.at(fn).start, (args.length ? '], ' : '() => [], ') + '\n'.repeat(between.split('\n').length - 1));
+    } else this.s.appendLeft(end, args.length ? ']' : '() => []');
   }
 
   private relocateWrappers(
@@ -407,35 +450,58 @@ class Transform {
     isDerivedBy: boolean,
   ): void {
     const [arg] = callNode.arguments;
+    const callAt = this.at(callNode);
     if (outerNode === callNode) {
       if (isDerivedExpr && arg) {
         const a = this.at(arg);
         this.s.appendLeft(a.start, '() => (');
         this.s.appendLeft(a.end, ')');
       }
+      // A helper takes a value, also when it is `undefined`.
+      if (!arg && !isDerivedExpr && !isDerivedBy) {
+        this.s.appendLeft(callAt.end - 1, 'undefined');
+        this.widenType(callNode);
+      }
       return;
     }
-    const callAt = this.at(callNode);
     const outerAt = this.at(outerNode);
-    const prefix = this.code.slice(outerAt.start, callAt.start);
-    const suffix = this.code.slice(callAt.end, outerAt.end);
-    if (prefix) this.s.remove(outerAt.start, callAt.start);
-    if (suffix) this.s.remove(callAt.end, outerAt.end);
+    const hasPrefix = outerAt.start < callAt.start;
+    const hasSuffix = callAt.end < outerAt.end;
     if (!arg) {
-      this.s.appendLeft(callAt.end - 1, `${prefix}undefined${suffix}`);
+      // `$state() as T`: the wrappers move into the call, around `undefined` (moved, as below).
+      const inside = callAt.end - 1;
+      if (hasPrefix) {
+        this.s.appendLeft(callAt.start, 'undefined');
+        this.s.move(outerAt.start, callAt.start, inside);
+      } else this.s.appendLeft(inside, 'undefined');
+      if (hasSuffix) this.s.move(callAt.end, outerAt.end, inside);
+      this.widenType(callNode);
       return;
     }
+    // The wrappers (`!`, `as T`) move into the call, around the argument. They are moved, not copied:
+    // a type can hold a `typeof` of a rune, which is edited later.
     const a = this.at(arg);
-    if (isDerivedExpr) {
-      this.s.appendLeft(a.start, `() => (${prefix}`);
-      this.s.appendLeft(a.end, `${suffix})`);
-    } else if (isDerivedBy) {
-      this.s.appendLeft(a.start, `() => (${prefix}(`);
-      this.s.appendLeft(a.end, `)()${suffix})`);
-    } else {
-      if (prefix) this.s.appendLeft(a.start, prefix);
-      if (suffix) this.s.appendLeft(a.end, suffix);
-    }
+    const wrappers: t.Node[] = [];
+    for (let node = outerNode; node !== callNode; node = (node as t.TSAsExpression).expression) wrappers.push(node);
+    const parens = isDerivedBy || ((hasPrefix || hasSuffix) && needsParens(arg, wrappers));
+    // In order: what opens the function, the moved prefix, the parenthesis; the argument; the
+    // parenthesis, the moved suffix, what closes the function.
+    this.s.appendLeft(a.start, isDerivedExpr || isDerivedBy ? '() => (' : '');
+    if (hasPrefix) this.s.move(outerAt.start, callAt.start, a.start);
+    this.s.appendRight(a.start, parens ? '(' : '');
+    this.s.appendLeft(a.end, isDerivedBy ? ')()' : parens ? ')' : '');
+    if (hasSuffix) this.s.move(callAt.end, outerAt.end, a.end);
+    this.s.appendRight(a.end, isDerivedExpr || isDerivedBy ? ')' : '');
+  }
+
+  /** `$state<T>()` holds `T | undefined`, as the declared type of the rune says: the argument that is added is `undefined`. */
+  private widenType(call: t.CallExpression): void {
+    const params = call.typeParameters?.params;
+    if (params?.length !== 1) return;
+    const type = this.at(params[0]!);
+    const group = t.isTSFunctionType(params[0]!) || t.isTSConditionalType(params[0]!) || t.isTSConstructorType(params[0]!);
+    if (group) this.s.appendRight(type.start, '(');
+    this.s.appendLeft(type.end, `${group ? ')' : ''} | undefined`);
   }
 
   private declare(
@@ -470,9 +536,10 @@ class Transform {
       handle = 'shallowRef';
     } else if (rune === '$derived' || rune === '$derived.by') {
       if (!arg) this.fail(`${rune} needs ${rune === '$derived' ? 'an expression' : 'a function'}`, path.node);
-      const name = assigned ? 'writableDerived' : 'computed';
-      this.replace(callee.start, callee.end, this.use(name));
-      handle = assigned ? 'writable' : 'computed';
+      // As with `$state`, a template can assign to a `let` of <script setup>.
+      const writable = assigned || (this.component && declaration.node.kind === 'let');
+      this.replace(callee.start, callee.end, this.use(writable ? 'writableDerived' : 'computed'));
+      handle = writable ? 'writable' : 'computed';
     }
     if (handle) {
       this.relocateWrappers(path.node, outerNode, rune === '$derived', rune === '$derived.by');
@@ -612,6 +679,12 @@ class Transform {
       }
     }
     if (fields.length === 0) return;
+    const seen = new Set<string>();
+    for (const field of fields) {
+      const key = (field.isPrivate ? '#' : '') + field.name;
+      if (seen.has(key)) this.fail(`${key} is given a rune twice, as a field and in the constructor, or twice in it: keep one`, field.call);
+      seen.add(key);
+    }
 
     const writes = this.writtenFields(path);
     let added = '';
@@ -623,17 +696,33 @@ class Transform {
       }
       const [arg] = call.arguments;
       const callee = this.at(call.callee);
-      const writable = rune.startsWith('$state') || writes.has(name);
+      const written = writes.has((field.isPrivate ? '#' : '') + name);
+      const writable = rune.startsWith('$state') || written;
       let helper: string;
       if (rune === '$state') helper = 'ref';
       else if (rune === '$state.raw') helper = 'shallowRef';
-      else helper = writes.has(name) ? 'writableDerived' : 'computed';
+      else helper = written ? 'writableDerived' : 'computed';
       // A declared type goes to the accessors, and to the helper as its type argument: what the
-      // private field holds is a handle, and a type-checked output (Angular) must still fit.
-      const ann = field.member && t.isTSTypeAnnotation(field.member.typeAnnotation) ? field.member.typeAnnotation : null;
+      // private field holds is a handle, and a type-checked output (Angular) must still fit. A field
+      // that only the constructor sets has it on a declaration of its own, which the accessors replace.
+      const declared =
+        field.member ??
+        body.body.find(
+          (m): m is t.ClassProperty | t.ClassPrivateProperty =>
+            (t.isClassProperty(m) || t.isClassPrivateProperty(m)) &&
+            !m.value &&
+            !m.static &&
+            (field.isPrivate
+              ? t.isClassPrivateProperty(m) && m.key.id.name === name
+              : t.isClassProperty(m) && t.isIdentifier(m.key) && m.key.name === name && !m.computed),
+        ) ??
+        null;
+      const ann = declared && t.isTSTypeAnnotation(declared.typeAnnotation) ? declared.typeAnnotation : null;
       const type = ann ? this.at(ann.typeAnnotation) : null;
-      const typeText = type ? this.code.slice(type.start, type.end) : '';
-      if (ann) {
+      let typeText = type ? this.code.slice(type.start, type.end) : '';
+      // `x?: number` is `number | undefined`.
+      if (typeText && declared?.optional) typeText = `${t.isTSFunctionType(ann!.typeAnnotation) || t.isTSConditionalType(ann!.typeAnnotation) || t.isTSConstructorType(ann!.typeAnnotation) ? `(${typeText})` : typeText} | undefined`;
+      if (ann && field.member) {
         const a = this.at(ann);
         this.s.remove(a.start, a.end);
       }
@@ -647,34 +736,53 @@ class Transform {
         // Declared in the constructor (`this.#x = $state(0)`), that statement is the one place
         // that is not, and the declaration `#x: T;` loses its type: it holds a handle.
         if (field.statement) {
-          const declared = body.body.find((m): m is t.ClassPrivateProperty => t.isClassPrivateProperty(m) && m.key.id.name === name && !m.value);
-          if (declared && t.isTSTypeAnnotation(declared.typeAnnotation)) {
-            const a = this.at(declared.typeAnnotation);
+          if (ann && declared && !field.member) {
+            const a = this.at(ann);
             this.s.remove(a.start, a.end);
           }
           this.privateUses(path, name, (field.statement.expression as t.AssignmentExpression).left);
         } else this.privateUses(path, name);
         continue;
       }
-      // A decorator of the field goes on the getter: the field itself becomes private, where it could not stay.
-      const decorators = (field.member?.decorators ?? []).map((d) => this.source(d) + ' ').join('');
-      const accessors =
-        ` ${decorators}get ${name}()${typeText ? ': ' + typeText : ''} { return this.#${name}.value; }` +
-        (writable ? ` set ${name}(v${typeText ? ': ' + typeText : ''}) { this.#${name}.value = v; }` : '');
+      // `override`, `private` and `protected` go to the accessors, as they were on the field.
+      const modified = declared as t.ClassProperty | null;
+      const mods = (modified?.accessibility && modified.accessibility !== 'public' ? `${modified.accessibility} ` : '') + (modified?.override ? 'override ' : '');
+      const typed = typeText ? `: ${typeText}` : '';
+      // On a field the modifiers stay where they are, in front of the getter.
+      const getter = `${field.member ? '' : mods}get ${name}()${typed} { return this.#${name}.value; }`;
+      const setter = writable ? ` ${mods}set ${name}(v${typed}) { this.#${name}.value = v; }` : '';
       if (field.member) {
         const member = this.at(field.member);
         const key = this.at(field.member.key);
-        // Modifiers such as `public` or `readonly` cannot go with a private name, and the decorators have moved.
-        if (key.start > member.start) this.s.remove(member.start, key.start);
+        // The decorators and the modifiers go with the getter. What the decorators hold may be edited
+        // (a rune they read), so they are moved there, and not copied. Modifiers cannot go with a
+        // private name, and `readonly` and `public` cannot go on an accessor: those are replaced by the ones that can.
+        const decorators = field.member.decorators ?? [];
+        const decoratorsEnd = decorators.length ? this.at(decorators[decorators.length - 1]!).end : member.start;
+        const modifiers = decorators.length && mods ? ` ${mods}` : decorators.length ? ' ' : mods;
+        if (decoratorsEnd < key.start) {
+          if (modifiers) this.replace(decoratorsEnd, key.start, modifiers);
+          else this.s.remove(decoratorsEnd, key.start);
+        }
         this.replace(key.start, key.end, `#${name}`);
-        this.s.appendLeft(member.end, accessors);
+        // `x?` and `x!` are for a declaration without a value.
+        const mark = /^\s*[?!]/.exec(this.code.slice(key.end, key.end + 16));
+        if (mark) this.s.remove(key.end, key.end + mark[0].length);
+        // Code without semicolons: the field may end without one.
+        const end = this.code[member.end - 1] === ';' ? '' : ';';
+        if (decorators.length > 0 || mods) {
+          // Not at `member.end`: what ends there may be a wrapper (`as T`) that was moved into the call.
+          this.s.appendRight(member.start, `${end} `);
+          this.s.move(member.start, key.start, member.end);
+          this.s.appendLeft(key.start, getter + setter);
+        } else this.s.appendRight(member.end, `${end} ${getter}${setter}`);
         // A type-only `name: T;` elsewhere in the class would hide the accessors.
         this.removeShadows(path, name, field.member);
       } else if (field.statement) {
         const left = field.statement.expression as t.AssignmentExpression;
         const property = this.at((left.left as t.MemberExpression).property);
         this.replace(property.start, property.end, `#${name}`);
-        added += ` #${name};${accessors}`;
+        added += ` #${name}; ${getter}${setter}`;
         this.removeShadows(path, name, null);
       }
     }
@@ -695,30 +803,48 @@ class Transform {
     return found;
   }
 
-  /** Names of the fields that the class assigns, as `this.name = …` or `this.name++`. */
+  /** Names of the fields that the class assigns, as `this.name = …`, `this.#name++` or `[this.name] = …`. A private one is `#name`. */
   private writtenFields(path: NodePath<t.Class>): Set<string> {
     const names = new Set<string>();
+    const written = (node: t.Node | null | undefined): void => {
+      if (!node) return;
+      const target = unwrapTypes(node);
+      if (t.isMemberExpression(target)) {
+        const { object, property } = target;
+        if (!t.isThisExpression(object) || target.computed) return;
+        if (t.isIdentifier(property)) names.add(property.name);
+        else if (t.isPrivateName(property)) names.add(`#${property.id.name}`);
+      } else if (t.isArrayPattern(target)) target.elements.forEach(written);
+      else if (t.isObjectPattern(target)) target.properties.forEach((prop) => written(t.isRestElement(prop) ? prop.argument : prop.value));
+      else if (t.isRestElement(target)) written(target.argument);
+      else if (t.isAssignmentPattern(target)) written(target.left);
+    };
     path.traverse({
+      // Another class, and a function with a `this` of its own, write to another object; an arrow function writes to this one.
+      Class: (p) => p.skip(),
+      Function: (p) => {
+        if (p.isArrowFunctionExpression() || ((p.isClassMethod() || p.isClassPrivateMethod()) && !p.node.static)) return;
+        p.skip();
+      },
+      // In a static member `this` is the class.
+      StaticBlock: (p) => p.skip(),
+      ClassProperty: (p) => {
+        if (p.node.static) p.skip();
+      },
+      ClassPrivateProperty: (p) => {
+        if (p.node.static) p.skip();
+      },
       AssignmentExpression: (p) => {
-        const left = unwrapTypes(p.node.left);
-        const right = unwrapTypes(p.node.right);
-        if (t.isMemberExpression(left) && t.isThisExpression(left.object) && t.isIdentifier(left.property) && !left.computed) {
-          // The constructor's `this.name = $derived(…)` is the declaration, not a write.
-          if (!(t.isCallExpression(right) && p.node.operator === '=' && this.isRuneCall(right))) names.add(left.property.name);
-        }
+        // The constructor's `this.name = $derived(…)` is the declaration, not a write. Any other call is one.
+        const right = unwrapTypeChild(p.get('right'));
+        if (p.node.operator === '=' && right.isCallExpression() && /^\$(state|state\.raw|derived|derived\.by)$/.test(runeName(right, this.imported) ?? '')) return;
+        written(p.node.left);
       },
-      UpdateExpression: (p) => {
-        const arg = unwrapTypes(p.node.argument);
-        if (t.isMemberExpression(arg) && t.isThisExpression(arg.object) && t.isIdentifier(arg.property) && !arg.computed) names.add(arg.property.name);
-      },
+      UpdateExpression: (p) => written(p.node.argument),
+      ForOfStatement: (p) => written(p.node.left),
+      ForInStatement: (p) => written(p.node.left),
     });
     return names;
-  }
-
-  private isRuneCall(call: t.CallExpression): boolean {
-    const callee = unwrapTypes(call.callee);
-    const base = t.isMemberExpression(callee) ? unwrapTypes(callee.object) : callee;
-    return t.isIdentifier(base) && this.imported.has(base.name);
   }
 
   private removeShadows(path: NodePath<t.Class>, name: string, except: t.ClassProperty | t.ClassPrivateProperty | null): void {
@@ -755,15 +881,41 @@ class Transform {
   /** Vue must not make a proxy of an instance: a proxy cannot reach its private fields. */
   private markRaw(path: NodePath<t.Class>): void {
     const body = path.node.body;
-    const mark = `${this.use('markRaw')}(this);`;
-    const ctor = body.body.find((m): m is t.ClassMethod => t.isClassMethod(m) && m.kind === 'constructor');
+    const mark = `${this.use('markRaw')}(this)`;
+    const ctor = path.get('body').get('body').find((m) => m.isClassMethod({ kind: 'constructor' }));
     if (ctor) {
-      const sup = ctor.body.body.find((s) => t.isExpressionStatement(s) && t.isCallExpression(s.expression) && t.isSuper(s.expression.callee));
-      if (sup) this.s.appendLeft(this.at(sup).end, ` ${mark}`);
-      else this.s.appendLeft(this.base + ctor.body.start! + 1, ` ${mark}`);
+      // `this` is there after each `super(...)`, and not before: the call may be in a branch or in an expression.
+      const supers: NodePath<t.CallExpression>[] = [];
+      ctor.traverse({
+        Class: (p) => p.skip(),
+        Function: (p) => {
+          if (!p.isArrowFunctionExpression()) p.skip();
+        },
+        CallExpression: (p) => {
+          if (t.isSuper(p.node.callee)) supers.push(p);
+        },
+      });
+      for (const call of supers) {
+        const statement = call.parentPath;
+        if (statement.isExpressionStatement() && (statement.parentPath.isBlockStatement() || statement.parentPath.isSwitchCase())) {
+          // The semicolon is the statement's, or ours (code without them).
+          const end = this.at(statement.node).end;
+          this.s.appendLeft(end, `${this.code[end - 1] === ';' ? '' : ';'} ${mark};`);
+        } else {
+          const { start, end } = this.at(call.node);
+          // A call that starts its statement must not join the line before: `console.log(k)\n(super(), …)`.
+          const owner = call.findParent((p) => p.isStatement());
+          const list = owner?.parentPath?.isBlockStatement() || owner?.parentPath?.isSwitchCase() || owner?.parentPath?.isProgram();
+          const before = this.code.slice(0, start).trimEnd().slice(-1);
+          const lead = owner && list && this.at(owner.node).start === start && before !== ';' && before !== '{' ? ';' : '';
+          this.s.appendLeft(start, `${lead}(`);
+          this.s.appendLeft(end, `, ${mark})`);
+        }
+      }
+      if (supers.length === 0) this.s.appendLeft(this.base + (ctor.node as t.ClassMethod).body.start! + 1, ` ${mark};`);
       return;
     }
-    const text = path.node.superClass ? `constructor(...args) { super(...args); ${mark} }` : `constructor() { ${mark} }`;
+    const text = path.node.superClass ? `constructor(...args) { super(...args); ${mark}; }` : `constructor() { ${mark}; }`;
     this.s.appendLeft(this.base + body.start! + 1, ` ${text}`);
   }
 
@@ -773,9 +925,48 @@ class Transform {
     const own = [...this.needs].filter((n) => !this.externalNames.has(n));
     const line = (names: string[], from: string) =>
       names.length ? `import { ${names.map((n) => `${n} as ${this.aliases.get(n)!}`).join(', ')} } from '${from}'; ` : '';
-    // On the first line of the script, so that the others keep their line numbers.
-    this.s.appendRight(this.base, line(external, this.target.external?.module ?? '') + line(own, this.target.runtime));
+    const imports = line(external, this.target.external?.module ?? '') + line(own, this.target.runtime);
+    // On the first line of the script, so that the others keep their line numbers: after a
+    // shebang and the directives (`'use client'`), which must stay first.
+    const { interpreter, directives } = this.ast.program;
+    const last = directives[directives.length - 1] ?? interpreter;
+    if (!last) {
+      this.s.appendRight(this.base, imports);
+    } else if (last === interpreter) {
+      const end = this.base + last.end!;
+      this.s.appendRight(end + (this.code.startsWith('\r\n', end) ? 2 : 1), imports);
+    } else {
+      const end = this.base + last.end!;
+      this.s.appendLeft(end, `${this.code[end - 1] === ';' ? '' : ';'} ${imports}`);
+    }
   }
+}
+
+/** Whether an argument that is moved under `!`, `as T` or `<T>` needs parentheses to keep its meaning. */
+function needsParens(arg: t.Node, wrappers: t.Node[]): boolean {
+  if (
+    t.isIdentifier(arg) ||
+    t.isLiteral(arg) ||
+    t.isThisExpression(arg) ||
+    t.isMemberExpression(arg) ||
+    t.isOptionalMemberExpression(arg) ||
+    t.isCallExpression(arg) ||
+    t.isOptionalCallExpression(arg) ||
+    t.isNewExpression(arg) ||
+    t.isArrayExpression(arg) ||
+    t.isObjectExpression(arg) ||
+    t.isFunctionExpression(arg) ||
+    t.isClassExpression(arg) ||
+    t.isTaggedTemplateExpression(arg) ||
+    t.isTSNonNullExpression(arg)
+  ) {
+    return false;
+  }
+  // `!` and `<T>` bind tighter than any operator. `as` and `satisfies` bind like the relational ones, so only a looser operator needs the parentheses.
+  const tight = wrappers.some((w) => t.isTSNonNullExpression(w) || t.isTSTypeAssertion(w));
+  if (tight) return true;
+  if (t.isUnaryExpression(arg) || t.isUpdateExpression(arg) || t.isAwaitExpression(arg)) return false;
+  return !(t.isBinaryExpression(arg) && !['==', '!=', '===', '!==', '&', '^', '|'].includes(arg.operator));
 }
 
 function isTypeWrapper(node: t.Node): boolean {

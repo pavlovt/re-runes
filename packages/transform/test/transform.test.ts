@@ -1,3 +1,5 @@
+import { parse } from '@babel/parser';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { RuneError, transform, type Target } from '../src/index.ts';
 
@@ -227,5 +229,384 @@ describe('edge cases of classes and imports', () => {
     expect(out).toContain('export type N = typeof n.value;');
     expect(out).toContain('export type A = typeof r.value.a;');
     expect(out).toContain('export type D = typeof d.value;');
+  });
+});
+
+// ---- the audit of 0.13.0: what the compiler takes from people (TR-1 to TR-9) ----
+
+/** The output must parse, with Babel and with the TypeScript parser, decorators included. */
+function parses(code: string): string {
+  parse(code, { sourceType: 'module', plugins: ['typescript', 'decorators-legacy'] });
+  const out = ts.transpileModule(code, { reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, experimentalDecorators: true } });
+  const errors = (out.diagnostics ?? []).map((d) => `TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
+  expect(errors).toEqual([]);
+  return code;
+}
+
+const RUNTIME = `declare module '@re-runes/one/internal' {
+  export interface Handle<T> { value: T }
+  export function ref<T>(initial: T): Handle<T>;
+  export function shallowRef<T>(initial: T): Handle<T>;
+  export function reactive<T extends object>(initial: T): T;
+  export function computed<T>(fn: () => T): { readonly value: T };
+  export function writableDerived<T>(fn: () => T): Handle<T>;
+  export function snapshot<T>(value: T): T;
+  export function inspect(read: () => unknown[], log?: (type: 'init' | 'update', ...values: unknown[]) => void): void;
+}`;
+
+/** What the TypeScript compiler says of the output under `strict` and `noImplicitOverride`, which `ng new` sets. */
+function typeErrors(code: string): string[] {
+  const files: Record<string, string> = { '/test/x.ts': code, '/test/runtime.d.ts': RUNTIME };
+  const options: ts.CompilerOptions = {
+    strict: true,
+    noImplicitOverride: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+  };
+  const host = ts.createCompilerHost(options);
+  const { getSourceFile, fileExists, readFile } = host;
+  host.getSourceFile = (name, ...rest) => (name in files ? ts.createSourceFile(name, files[name]!, rest[0]) : getSourceFile.call(host, name, ...rest));
+  host.fileExists = (name) => name in files || fileExists.call(host, name);
+  host.readFile = (name) => files[name] ?? readFile.call(host, name);
+  const program = ts.createProgram(['/test/x.ts', '/test/runtime.d.ts'], options, host);
+  return ts.getPreEmitDiagnostics(program).map((d) => `TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
+}
+
+const RAW: Target = { ...one, external: { module: 'fw', names: ['ref', 'markRaw'] }, markRaw: true };
+const IMPORT_ALL = `import { $state, $derived, $effect, $inspect } from '@re-runes/one';\n`;
+const all = (body: string, target: Target = one, options: { component?: boolean } = {}) =>
+  parses(transform(IMPORT_ALL + body, 'x.ts', { target, ...options })!.code);
+
+describe('code without semicolons (TR-1)', () => {
+  it('puts a semicolon before the accessors of a field that is followed by a field', () => {
+    const out = all(`export class C {\n  count = $state(0)\n  other = 1\n}`);
+    expect(out).toContain('#count = $$ref(0); get count()');
+  });
+
+  it('puts a semicolon before the accessors of a field that is followed by a method', () => {
+    const out = all(`export class C {\n  count = $state(0)\n  inc() { this.count++ }\n}`);
+    expect(out).toContain('#count = $$ref(0); get count()');
+  });
+
+  it('keeps the semicolon of a field that has one, once', () => {
+    const out = all(`export class C {\n  count = $state(0);\n}`);
+    expect(out).toContain('#count = $$ref(0); get count()');
+    expect(out).not.toContain(';;');
+  });
+
+  it('puts a semicolon before markRaw after a super() that has none', () => {
+    const out = all(`class B {}\nexport class C extends B {\n  count = $state(0)\n  constructor() {\n    super()\n    this.count = 1\n  }\n}`, RAW);
+    expect(out).toContain('super(); $$markRaw(this);');
+    const one = all(`class B {}\nexport class D extends B {\n  count = $state(0)\n  constructor() { super() }\n}`, RAW);
+    expect(one).toContain('super(); $$markRaw(this); }');
+  });
+});
+
+describe('code without semicolons, with a type wrapper on the value (TR-1)', () => {
+  it('puts the accessors after a field whose value has as T, !, or satisfies, with and without a decorator or modifier', () => {
+    const out = all(
+      `let tag = $state('x');\ntag = 'y';\nexport class C {\n  n = $state(1)\n  x = $state(0) as number\n  y = 1\n  d = $derived(this.n + 1)!\n  e = $state(2) satisfies number\n  private p = $state(0) as number\n  @Dec(tag) private q = $derived(this.n)!\n  @Dec(tag) r = $state(0) as number\n  inc() { this.x++ }\n}`,
+    );
+    expect(out).toContain('#x = $$ref(0 as number); get x()');
+    expect(out).toContain('#d = $$computed(() => ((this.n + 1)!)); get d()');
+    expect(out).toContain('#e = $$ref(2 satisfies number); get e()');
+    expect(out).toContain('#p = $$ref(0 as number); private get p()');
+    expect(out).toMatch(/#q = \$\$computed\(\(\) => \(this\.n!\)\); @Dec\(tag\.value\) private get q\(\)/);
+    expect(out).toContain('#r = $$ref(0 as number); @Dec(tag.value) get r()');
+    expect(out).toContain('y = 1');
+  });
+});
+
+describe('$inspect (TR-2)', () => {
+  it('keeps a function that reads state, and a $state.snapshot, in the callback of .with', () => {
+    const out = all(`let a = $state(0);\nlet b = $state(1);\na++;\nb++;\n$inspect(a).with((type, v) => console.log(type, v, b, $state.snapshot(a)));`);
+    expect(out).toContain('$$inspect(() => [a.value], (type, v) => console.log(type, v, b.value, $$snapshot(a.value)));');
+  });
+
+  it('takes a trailing comma in the arguments', () => {
+    const out = all(`let a = $state(0);\na++;\n$inspect(a,).with(console.log);`);
+    expect(out).toContain('$$inspect(() => [a.value], console.log);');
+  });
+
+  it('takes .with after a call with no arguments', () => {
+    const out = all(`$inspect().with(console.log);`);
+    expect(out).toContain('$$inspect(() => [], console.log);');
+  });
+
+  it('takes a space before the parenthesis', () => {
+    const out = all(`let a = $state(0);\na++;\n$inspect (a);`);
+    expect(out).toContain('$$inspect (() => [a.value]);');
+  });
+
+  it('takes a space before the parenthesis when there are no arguments', () => {
+    const out = all(`$inspect ();\n$inspect();`);
+    expect(out).toContain('$$inspect (() => []);');
+    expect(out).toContain('$$inspect(() => []);');
+  });
+
+  it('refuses .with that is not called, and leaves the call around it alone', () => {
+    expect(() => all(`let a = $state(0);\na++;\nfoo($inspect(a).with);`)).toThrow(RuneError);
+    expect(() => all(`let a = $state(0);\na++;\nfoo($inspect(a).with, 1);`)).toThrow(RuneError);
+  });
+
+  it('refuses .with with no function', () => {
+    expect(() => all(`$inspect(1).with();`)).toThrow(/needs a function/);
+  });
+});
+
+describe('a decorator that reads a rune (TR-3)', () => {
+  it('moves the decorator to the getter with what was done to it', () => {
+    const out = all(`let tag = $state('x');\ntag = 'y';\nexport class C {\n  @Dec(tag) count = $state(0);\n  @Dec(tag)\n  protected other = $state(1);\n}`);
+    expect(out).toContain('#count = $$ref(0); @Dec(tag.value) get count()');
+    expect(out).toMatch(/#other = \$\$ref\(1\); @Dec\(tag\.value\)\s+protected get other\(\)/);
+    expect(out).not.toContain('tag.value#');
+  });
+});
+
+describe('markRaw after every super() (TR-5)', () => {
+  it('follows a super() that is in a branch, and each of them', () => {
+    const out = all(`class B { constructor(x?: number) {} }\nexport class C extends B {\n  n = $state(0);\n  constructor(flag: boolean) {\n    if (flag) super(1); else super(2);\n  }\n}`, RAW);
+    expect(out).toContain('if (flag) (super(1), $$markRaw(this)); else (super(2), $$markRaw(this));');
+  });
+
+  it('follows a super() that is an expression, and one that is in an arrow function', () => {
+    const out = all(`class B { constructor(x?: number) {} }\nexport class C extends B {\n  n = $state(0);\n  constructor(flag: boolean) {\n    const init = () => super(3);\n    flag ? init() : super(1);\n  }\n}`, RAW);
+    expect(out).toContain('() => (super(3), $$markRaw(this))');
+    expect(out).toContain('(super(1), $$markRaw(this))');
+  });
+
+  it('leaves out a class and a function inside the constructor', () => {
+    const out = all(
+      `class B { constructor(x?: number) {} }\nexport class C extends B {\n  n = $state(0);\n  constructor() {\n    super();\n    const f = function () { return class Z extends B { constructor() { super(); } }; };\n    f();\n  }\n}`,
+      RAW,
+    );
+    expect(out.match(/\$\$markRaw\(this\)/g)).toHaveLength(1);
+    expect(out).toContain('super(); $$markRaw(this);');
+    expect(out).toContain('constructor() { super(); } }');
+  });
+
+  it('does not join the line before in code without semicolons: a switch case, and a statement that starts with it', () => {
+    const out = all(
+      `class B {}\nexport class C extends B {\n  n = $state(0)\n  constructor(k: number) {\n    console.log(k)\n    switch (k) {\n      case 1:\n        console.log(k)\n        super()\n        break\n      default:\n        console.log(k)\n        super(), console.log(k)\n    }\n  }\n}`,
+      RAW,
+    );
+    expect(out).toContain('super(); $$markRaw(this);');
+    expect(out).toContain('console.log(k)\n        ;(super(), $$markRaw(this)), console.log(k)');
+    const parsed = parse(out, { sourceType: 'module', plugins: ['typescript'] });
+    expect(parsed.errors ?? []).toEqual([]);
+  });
+
+  it('keeps what it did for a constructor with no super(), and for a class with no constructor', () => {
+    const own = all(`export class C {\n  n = $state(0);\n  constructor() { console.log(1); }\n}`, RAW);
+    expect(own).toContain('constructor() { $$markRaw(this); console.log(1); }');
+    const none = all(`class B {}\nexport class C extends B {\n  n = $state(0);\n}`, RAW);
+    expect(none).toContain('constructor(...args) { super(...args); $$markRaw(this); }');
+    const plain = all(`export class C {\n  n = $state(0);\n}`, RAW);
+    expect(plain).toContain('constructor() { $$markRaw(this); }');
+  });
+});
+
+describe('a type wrapper that is moved (TR-6)', () => {
+  it('keeps the precedence of the argument of $derived and $state', () => {
+    const out = all(`let a = $state(1);\nlet b = $state(2);\na++;\nb++;\nconst d = $derived(a + b)!;\nconst e = $derived(a ? 1 : 2) as number;\nlet x = $state(a ? 1 : 2) as number;\nx++;`);
+    expect(out).toContain('$$computed(() => ((a.value + b.value)!))');
+    expect(out).toContain('$$computed(() => ((a.value ? 1 : 2) as number))');
+    expect(out).toContain('$$ref((a.value ? 1 : 2) as number)');
+  });
+
+  it('keeps the precedence in a class field too, and of an argument that has its own parentheses', () => {
+    const out = all(`export class C {\n  n = $state(1);\n  d = $derived(this.n > 1 ? 1 : 2)!;\n  s = $state((1, 2)) as number;\n}`);
+    expect(out).toContain('#d = $$computed(() => ((this.n > 1 ? 1 : 2)!))');
+    expect(out).toContain('#s = $$ref(((1, 2) as number))');
+  });
+
+  it('does not add parentheses that it does not need', () => {
+    const out = all(`export class C {\n  n = $state(1);\n  d = $derived(this.n * 2) as number;\n  m = $state(this.n.toFixed())!;\n}`);
+    expect(out).toContain('#d = $$computed(() => (this.n * 2 as number))');
+    expect(out).toContain('#m = $$ref(this.n.toFixed()!)');
+  });
+
+  it('moves the wrapper of a call with no argument, and widens an explicit type', () => {
+    const out = all(`let b = $state(1);\nb++;\nlet c = $state() as typeof b | undefined;\nc = 1;\nexport class C {\n  f = $state() as typeof b | undefined;\n  g = <number | undefined>$state();\n}\nexport const r = () => [b, c];`);
+    expect(out).toContain('const c = $$ref(undefined as typeof b.value | undefined);');
+    expect(out).toContain('#f = $$ref(undefined as typeof b.value | undefined);');
+    expect(out).toContain('#g = $$ref(<number | undefined>undefined);');
+  });
+
+  it('keeps a type query in the wrapper pointing at the value', () => {
+    const out = all(`let b = $state(1);\nb++;\nlet c = $state(0) as typeof b;\nc++;\nexport const f = () => [b, c];`);
+    expect(out).toContain('$$ref(0 as typeof b.value)');
+  });
+});
+
+describe('let d = $derived(...) in <script setup> (TR-4)', () => {
+  it('is writable, as a let that holds $state is, and a const is not', () => {
+    const out = all(`let d = $derived(1 + 1);\nconst e = $derived(2 + 2);\nexport const f = () => [d, e];`, one, { component: true });
+    expect(out).toContain('const d = $$writableDerived(() => (1 + 1))');
+    expect(out).toContain('const e = $$computed(() => (2 + 2))');
+  });
+});
+
+describe('private and other derived fields that the class writes (TR-7)', () => {
+  const derived = (members: string) => all(`export class C {\n  n = $state(1);\n  d = $derived(this.n * 2);\n${members}\n}`);
+
+  it('makes a private #d writable when the class assigns this.#d', () => {
+    const out = all(`export class C {\n  n = $state(1);\n  #d = $derived(this.n * 2);\n  set() { this.#d = 5; }\n  get v() { return this.#d; }\n}`);
+    expect(out).toContain('#d = $$writableDerived(() => (this.n * 2))');
+    expect(out).toContain('this.#d.value = 5');
+    expect(out).toContain('return this.#d.value');
+  });
+
+  it('does not take a write of a public d for a private #d, nor the other way', () => {
+    const out = all(`export class C {\n  n = $state(1);\n  #d = $derived(this.n * 2);\n  d = 0;\n  e = $derived(this.n * 3);\n  #f = 0;\n  set() { this.d = 5; this.#f = 6; }\n}`);
+    expect(out).toContain('#d = $$computed(() => (this.n * 2))');
+    expect(out).toContain('#e = $$computed(() => (this.n * 3))');
+    const both = all(`export class C {\n  n = $state(1);\n  #d = $derived(this.n * 2);\n  e = $derived(this.n * 3);\n  set() { this.#d = 5; }\n}`);
+    expect(both).toContain('#d = $$writableDerived(() => (this.n * 2))');
+    expect(both).toContain('#e = $$computed(() => (this.n * 3))');
+  });
+
+  it('makes d writable when the class assigns this.d = $state.snapshot(x)', () => {
+    const out = derived(`  reset(x: number) { this.d = $state.snapshot(x); }`);
+    expect(out).toContain('#d = $$writableDerived');
+    expect(out).toContain('set d(v)');
+  });
+
+  it('does not take a write in a nested class or in a function with a this of its own', () => {
+    const out = derived(`  make() { return class { d = 1; set() { this.d = 2; } }; }\n  fn() { return function (this: { d: number }) { this.d = 3; }; }\n  obj() { return { m() { this.d = 4; } }; }`);
+    expect(out).toContain('#d = $$computed');
+    expect(out).not.toContain('set d(v)');
+  });
+
+  it('does take a write in an arrow function, and by ++', () => {
+    const out = derived(`  go() { return () => { this.d++; }; }`);
+    expect(out).toContain('#d = $$writableDerived');
+  });
+
+  it('takes a write by destructuring and in a for loop head', () => {
+    for (const write of [`({ a: this.d } = obj)`, `[this.d] = [1]`, `({ ...this.d } = obj)`, `[...this.d] = [1]`, `({ a: this.d = 1 } = obj)`, `for (this.d of [1]) {}`, `for (this.d in {}) {}`]) {
+      const out = derived(`  go(obj: any) { ${write}; }`);
+      expect(out, write).toContain('#d = $$writableDerived');
+    }
+  });
+});
+
+describe('modifiers and types of a field (TR-8)', () => {
+  const base = `class B {\n  get x(): number { return 0; }\n  set x(v: number) {}\n  protected get p(): number { return 0; }\n  protected set p(v: number) {}\n}\n`;
+
+  it('moves override, private and protected to the accessors, and the output type-checks', () => {
+    const out = all(
+      `${base}export class C extends B {\n  override x = $state(0);\n  protected override p = $state(2);\n  private y = $state(1);\n  public z = $state(3);\n  get sum() { return this.x + this.p + this.y + this.z; }\n}\nexport const bad = new C().y;`,
+    );
+    expect(out).toContain('#x = $$ref(0); override get x()');
+    expect(out).toContain('override set x(v)');
+    expect(out).toContain('protected override get p()');
+    expect(out).toContain('private get y()');
+    expect(out).toContain('private set y(v');
+    expect(out).toContain('get z()');
+    expect(out).not.toContain('public');
+    // Only the read of a private y is left: that is an error, so a private field stays private.
+    expect(typeErrors(out).map((e) => e.slice(0, 7))).toEqual(['TS2341 ']);
+  });
+
+  it('type-checks an optional field, which is a number or undefined', () => {
+    const out = all(`export class C {\n  a?: number = $state();\n  f?: () => void = $state();\n}\nconst c = new C();\nc.a = 1;\nc.a = undefined;\nc.f = () => {};\nexport const n: number | undefined = c.a;`);
+    expect(out).toContain('#a = $$ref<number | undefined>(undefined)');
+    expect(out).toContain('get a(): number | undefined');
+    expect(out).toContain('#f = $$ref<(() => void) | undefined>(undefined)');
+    expect(out).not.toMatch(/#\w[?!]/);
+    expect(typeErrors(out)).toEqual([]);
+  });
+
+  it('type-checks $state<T>() with no argument, for a variable and a field', () => {
+    const out = all(
+      `let a = $state<number>();\na = 1;\nexport const read = () => a;\nexport class C {\n  x = $state<string>();\n  y = $state.raw<() => void>();\n}\nconst c = new C();\nc.x = 'a';\nc.x = undefined;`,
+    );
+    expect(out).toContain('$$ref<number | undefined>(undefined)');
+    expect(out).toContain('#x = $$ref<string | undefined>(undefined)');
+    expect(out).toContain('$$shallowRef<(() => void) | undefined>(undefined)');
+    expect(typeErrors(out)).toEqual([]);
+  });
+
+  it('type-checks a definite field with a value', () => {
+    const out = all(`export class C {\n  b!: number = $state(0);\n}\nconst c = new C();\nc.b = 2;`);
+    expect(out).toContain('#b = $$ref<number>(0)');
+    expect(out).not.toMatch(/#\w[?!]/);
+    expect(typeErrors(out)).toEqual([]);
+  });
+
+  it('type-checks fields that the constructor sets, with a type of any kind, also a private one', () => {
+    const out = all(
+      `export class C {\n  c: number | string;\n  private d?: string;\n  #e: number[];\n  constructor() { this.c = $state(0); this.d = $state(); this.#e = $state([]); }\n  get all() { return [this.c, this.d, this.#e]; }\n}\nconst c = new C();\nc.c = 'x';`,
+    );
+    expect(out).toContain('this.#e = $$ref<number[]>([])');
+    expect(typeErrors(out)).toEqual([]);
+  });
+
+  it('keeps the type of a field that the constructor sets, on the accessors and the helper', () => {
+    const out = all(`export class C {\n  x: number;\n  private readonly y: string[];\n  constructor() { this.x = $state(0); this.y = $state([]); }\n}`);
+    expect(out).toContain('get x(): number');
+    expect(out).toContain('set x(v: number)');
+    expect(out).toContain('this.#x = $$ref<number>(0)');
+    expect(out).toContain('private get y(): string[]');
+    expect(out).toContain('this.#y = $$ref<string[]>([])');
+    expect(typeErrors(out)).toEqual([]);
+  });
+
+  it('is an error to hold the same field in a declaration and in the constructor', () => {
+    expect(() => all(`export class C {\n  x = $state(0);\n  constructor() { this.x = $state(1); }\n}`)).toThrow(/x.*(twice|both)/);
+    expect(() => all(`export class C {\n  constructor() { this.x = $state(1); this.x = $state(2); }\n}`)).toThrow(RuneError);
+  });
+
+  it('drops readonly, which cannot go on an accessor', () => {
+    const out = all(`export class C {\n  readonly x = $state(0);\n}`);
+    expect(out).not.toContain('readonly');
+    expect(typeErrors(out)).toEqual([]);
+  });
+});
+
+describe('edge cases of runes and files (TR-9)', () => {
+  it('rewrites $state.snapshot used as a value, and refuses any other rune that is not called', () => {
+    const out = all(`const items = $state([{ a: 1 }]);\nexport const c = items.map($state.snapshot);`);
+    expect(out).toContain('items.map($$snapshot)');
+    expect(out).toContain('snapshot as $$snapshot');
+    for (const body of [`export const s = $state;`, `export const r = [1].map($derived);`, `export const f = $state?.(0);`, `export const g = $state.raw;`, `export const h = $state.foo.bar(1);`]) {
+      expect(() => all(body), body).toThrow(RuneError);
+    }
+    expect(() => all(`export const f = (x: number) => $state.snapshot(x);`)).not.toThrow();
+  });
+
+  it('keeps a default import next to the runes', () => {
+    const only = all(`import def from '@re-runes/one';\nlet a = $state(0);\na++;\nconsole.log(def, a);`);
+    expect(only).toContain(`import def from '@re-runes/one';`);
+    const code = `import def, { $state, type Other } from '@re-runes/one';\nlet a = $state(0);\na++;\nconsole.log(def, a);`;
+    const out = parses(transform(code, 'x.ts', { target: one })!.code);
+    expect(out).toContain(`import def, { type Other } from '@re-runes/one';`);
+    const bare = parses(transform(`import def, { $state } from '@re-runes/one';\nlet a = $state(0);\na++;\nconsole.log(def, a);`, 'x.ts', { target: one })!.code);
+    expect(bare).toContain(`import def from '@re-runes/one';`);
+  });
+
+  it('keeps a shebang and directives first', () => {
+    const shebang = parses(transform(`#!/usr/bin/env node\n${IMPORT}let a = $state(0);\na++;`, 'x.ts', { target: one })!.code);
+    expect(shebang.startsWith('#!/usr/bin/env node\n')).toBe(true);
+    const client = parses(transform(`'use client';\n${IMPORT}let a = $state(0);\na++;`, 'x.ts', { target: one })!.code);
+    expect(client.startsWith(`'use client';`)).toBe(true);
+    const bare = parses(transform(`#!/usr/bin/env node\n'use strict'\n"use client"\n${IMPORT}let a = $state(0);\na++;`, 'x.ts', { target: one })!.code);
+    const program = parse(bare, { sourceType: 'module', plugins: ['typescript'] }).program;
+    expect(program.interpreter?.value).toBe('/usr/bin/env node');
+    expect(program.directives.map((d) => d.value.value)).toEqual(['use strict', 'use client']);
+    expect(program.body[0]?.type).toBe('ImportDeclaration');
+    // The lines stay where they were.
+    expect(bare.split('\n').length).toBe(`#!/usr/bin/env node\n'use strict'\n"use client"\n${IMPORT}let a = $state(0);\na++;`.split('\n').length);
+  });
+
+  it('escapes a newline in the file name of $inspect.trace()', () => {
+    const code = `import { $effect, $inspect } from '@re-runes/one';\n$effect(() => { $inspect.trace(); });`;
+    const out = parses(transform(code, 'a\nb\r\u2028c\u2029d.ts', { target: { ...one, trace: true } })!.code);
+    expect(out).toContain(`$$trace('a\\nb\\r\\u2028c\\u2029d.ts:2')`);
   });
 });
