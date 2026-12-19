@@ -312,7 +312,7 @@ An abort that the resource does not cause, such as a timeout of your own, is an 
 
 ## Server rendering
 
-A resource never fetches on the server, and while a component hydrates it shows what the server showed, so that the HTML matches. By default that is `initial` and `loading`: the browser fetches after the page is hydrated.
+A resource never fetches on the server, and while a component hydrates it shows what the server showed, so that the HTML matches. By default that is `initial` and `loading`: the browser fetches after the page is hydrated. The server is whatever has no `document`: in a web worker, or a Node unit test without a DOM (no jsdom or happy-dom), a resource never fetches either, and stays `loading`. Give the test a DOM, or call `load()`.
 
 To have the data in the HTML, **fetch it on the server and send it to the browser**:
 

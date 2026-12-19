@@ -50,6 +50,7 @@ In development, re-runes warns once for each state and key when a component read
 
 ## Server
 
+- **No `document` means the server.** The runtime tells the server from the browser by `typeof document === 'undefined'`, not by `window`. In a web worker, or a Node unit test without a DOM (no jsdom or happy-dom), a `resource` never fetches and stays `loading`, `persisted` and the browser values (`MediaQuery`, the window values) show their fallback and read no storage, and a search parameter cannot be set. Give the test a DOM, or run the code in the browser.
 - See [Server Components](server-components.md#module-state-is-shared-by-every-request) for the writes that are not caught.
 
 ## Browser values

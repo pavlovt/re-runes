@@ -535,7 +535,7 @@ After the milestones: a check of M27–M34 against the audit (7372880), the inva
 
 Server data as state: a fetch that follows state, with a cache, and the answer of the server hydrated without a second request. Criterion 1 of "Before 1.0" below.
 
-**Result (2026-12-18): done; nothing is published yet.**
+**Result (2026-12-18): done; published in 0.12.0 (tag `@re-runes/react@0.12.0`).**
 
 `resource()` in `@re-runes/core`, passed through by React, Vue and Angular, is a plain function, not a rune, that gives back an object. The value its first function returns is the cache key. `keepPrevious` defaults to `false`, so a filter never shows the data of another one. For the server, each instance has its own `load()` and `dehydrate()`, and a `hydrate` option in the browser, so a page rendered on the server carries its data and is not fetched again. There is no mutation helper: a write is a plain async function, followed by `set()` or `invalidate()`. What it leaves to TanStack Query: retries, paging, polling and mutation lifecycles, which work beside it. See docs/resource.md.
 
@@ -566,7 +566,7 @@ Five decisions. (1) R10: `Resource<T, Current>` has a second type parameter, and
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
 
 1. **`resource` is settled.** [PROPOSAL-resource.md](PROPOSAL-resource.md) is either shipped, with tests in core, React, Vue and Angular, or dropped. No new public API is still being designed.
-2. **No open bugs from the trials and audits.** [AUDIT.md](AUDIT.md), the audit of 2026-12-18 and the trial logs in `D:\work\re-runes-trials` have no open item that changes behavior. Anything left is written down as known and not planned.
+2. **No open bugs from the trials and audits.** [AUDIT.md](AUDIT.md), the audit of 2026-12-18 and the trial logs (kept outside this repository) have no open item that changes behavior. Anything left is written down as known and not planned.
 3. **The public API is listed and frozen.** One page lists what 1.0 promises: the rune syntax, what the transform emits and what it needs from the runtime, the exports of each package, and the options of the bundler plugins and the ESLint plugin. Anything not on the list is internal and may change.
 4. **A path from 0.x.** Each breaking change since 0.1 is in the changelog, and any rename or removal still pending is done before 1.0, not after it.
 5. **Used outside this repo.** At least one project that is not an example here has used it for a while on a real release (the trial ports count only if they ship), and what it found is fixed.
