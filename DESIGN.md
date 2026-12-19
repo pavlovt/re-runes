@@ -396,7 +396,7 @@ In the Next.js App Router the router owns the URL, and a Server Component gets i
 
 ### Decisions from M22 (Vue)
 
-A spike, in `spikes/vue`; `@re-runes/vue` follows it (M23). Verified with Vue 3.5.47 and Vite 8.4.2.
+A spike, in `spikes/vue` (removed from the tree after M23; see commit 10215e4 and earlier); `@re-runes/vue` follows it (M23). Verified with Vue 3.5.47 and Vite 8.4.2.
 
 **Vue's own reactivity** is used for the runes: Vue runs `setup` once and already has `ref`, `reactive`, `computed` and `watchEffect`, so none of the React runtime (snapshots, hook rules, render mode) is needed. `@re-runes/core`'s graph is not used for `$state`, `$derived` and `$effect` in Vue.
 
@@ -429,7 +429,7 @@ A spike, in `spikes/vue`; `@re-runes/vue` follows it (M23). Verified with Vue 3.
 
 ### Decisions from M24 (Angular)
 
-A spike, in `spikes/angular`; `@re-runes/angular` follows it (M25). Verified with Angular 22.3.1.
+A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e4 and earlier); `@re-runes/angular` follows it (M25). Verified with Angular 22.3.1.
 
 - **The way in is a wrapper builder, not a plugin.** Angular's application builder runs user esbuild plugins after its own compiler plugin, which reads `.ts` through TypeScript's program. The wrapper (around `buildApplication` and `executeDevServerBuilder`) patches `ts.sys.readFile` of the app's `typescript` and sets `NG_BUILD_PARALLEL_TS=0`, so that the compilation runs in the patched thread. Watch, HMR, SSR bundles and prerendering all read through it.
 - **Mistakes are reported by the wrapper.** An error thrown inside `readFile` makes TypeScript treat the file as missing, so a `RuneError` is kept, the file is read as written, and the build fails with the message.
