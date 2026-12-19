@@ -118,7 +118,7 @@
   "peerDependencies": {
     "@angular/build": "^22.0.0",
     "@angular/core": "^22.0.0",
-    "typescript": ">=5.9"
+    "typescript": ">=5.9 <7"
   },
   "dependencies": {
     "@re-runes/core": "0.12.0",
