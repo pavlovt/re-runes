@@ -26,32 +26,99 @@ interface Inspection<T extends unknown[]> {
   with(fn: (type: 'init' | 'update', ...values: T) => void): void;
 }
 
+/**
+ * State that the template follows. A rune field is not a signal: read and assign it by name (`this.count`, `count = count + 1`), with no `count()`, `.set()` or `.update()`.
+ *
+ * @example
+ * count = $state(0);
+ * increment() { this.count++; }
+ * @see https://pavlovt.github.io/projects/re-runes/docs/angular-coming-from-signals/
+ */
 export const $state = /* @__PURE__ */ Object.assign((() => uncompiled('$state')) as Declare, {
+  /**
+   * State that is not deep: change it by assigning a new value, since `rows.push(1)` shows nothing.
+   *
+   * @example
+   * rows = $state.raw<number[]>([]);
+   * add() { this.rows = [...this.rows, 1]; }
+   * @see https://pavlovt.github.io/projects/re-runes/docs/angular-coming-from-signals/
+   */
   raw: (() => uncompiled('$state.raw')) as Declare,
-  /** A plain, serializable copy. */
+  /**
+   * A plain, serializable copy, for `structuredClone`, a request body or the JSON of a class instance.
+   *
+   * @example
+   * const copy = $state.snapshot(todos);
+   * @see https://pavlovt.github.io/projects/re-runes/docs/angular-coming-from-signals/
+   */
   snapshot,
 });
 
+/**
+ * A value computed from state, always up to date; it is not a signal either, so read it by name.
+ *
+ * @example
+ * count = $derived(this.items.length);
+ * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#derived
+ */
 export const $derived = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$derived')) as <T>(value: T) => T,
-  { by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T },
+  {
+    /**
+     * Like `$derived`, for a computation that needs statements.
+     *
+     * @example
+     * total = $derived.by(() => this.items.reduce((sum, item) => sum + item.price, 0));
+     * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#derived
+     */
+    by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T,
+  },
 );
 
-/** Logs the values when they change. Only in development, and only in the browser. */
+/**
+ * Logs the values when they change. Only in development, and only in the browser.
+ * Give it the state itself, and it logs again when the state changes deeply.
+ *
+ * @example
+ * $inspect(todos);
+ * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/
+ */
 export const $inspect = /* @__PURE__ */ (() => uncompiled('$inspect')) as <T extends unknown[]>(...values: T) => Inspection<T>;
 
 /**
- * Runs after Angular has rendered, in the browser only. Call it where Angular allows an effect
- * (a constructor or a field initializer), or inside `$effect.root`.
+ * Runs after Angular has rendered, in the browser only.
+ * Write it in a constructor or a field initializer (not `ngOnInit`), or inside `$effect.root`.
+ *
+ * @example
+ * constructor() { $effect(() => { document.title = this.title; }); }
+ * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#effect
  */
 export const $effect = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$effect')) as (fn: EffectFn) => void,
   {
-    /** Runs before the component is checked. */
+    /**
+     * Like `$effect`, but runs before the component is checked, so it can measure the layout as it was.
+     *
+     * @example
+     * constructor() { $effect.pre(() => { if (this.list.length) this.atBottom = this.box.scrollTop + this.box.clientHeight >= this.box.scrollHeight; }); }
+     * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#effect
+     */
     pre: (() => uncompiled('$effect.pre')) as (fn: EffectFn) => void,
-    /** Effects that no component owns. Returns what stops them. */
+    /**
+     * Effects that no component owns, such as at module level; returns what stops them.
+     *
+     * @example
+     * const stop = $effect.root(() => { $effect(() => console.log(count)); });
+     * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#effect
+     */
     root: (() => uncompiled('$effect.root')) as (fn: EffectFn) => () => void,
-    /** Whether what is read here is followed: true in a `$derived`, an effect or a template. */
+    /**
+     * Whether what is read here is followed: true in a `$derived`, an effect or a template.
+     *
+     * @example
+     * const mode = $effect.tracking() ? 'followed' : 'read once';
+     * @see https://pavlovt.github.io/projects/re-runes/docs/angular-derived-and-effect/#effect
+     */
     tracking: (() => uncompiled('$effect.tracking')) as () => boolean,
   },
 );

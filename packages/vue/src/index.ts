@@ -30,18 +30,64 @@ interface Inspection<T extends unknown[]> {
   with(fn: (type: 'init' | 'update', ...values: T) => void): void;
 }
 
+/**
+ * State that the template follows: read it and assign to it like a variable.
+ * A `$state` variable has no `.value`, so give `watch` and composables a getter (`watch(() => count, …)`), not the variable.
+ *
+ * @example
+ * let count = $state(0);
+ * count++;
+ * @see https://pavlovt.github.io/projects/re-runes/docs/vue-coming-from-ref-reactive/
+ */
 export const $state = /* @__PURE__ */ Object.assign((() => uncompiled('$state')) as Declare, {
+  /**
+   * State that is not deep, a `shallowRef`: change it by assigning a new value, since `rows.push(1)` shows nothing.
+   *
+   * @example
+   * let rows = $state.raw<number[]>([]);
+   * rows = [...rows, 1];
+   * @see https://pavlovt.github.io/projects/re-runes/docs/vue-coming-from-ref-reactive/
+   */
   raw: (() => uncompiled('$state.raw')) as Declare,
-  /** A plain, serializable copy. */
+  /**
+   * A plain, serializable copy, for `structuredClone`, a request body or the JSON of a class instance.
+   *
+   * @example
+   * const copy = $state.snapshot(todos);
+   * @see https://pavlovt.github.io/projects/re-runes/docs/vue-coming-from-ref-reactive/
+   */
   snapshot,
 });
 
+/**
+ * A value computed from state, always up to date; there is no `.value` and no dependency list.
+ *
+ * @example
+ * const count = $derived(items.length);
+ * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#derived
+ */
 export const $derived = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$derived')) as <T>(value: T) => T,
-  { by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T },
+  {
+    /**
+     * Like `$derived`, for a computation that needs statements.
+     *
+     * @example
+     * const total = $derived.by(() => items.reduce((sum, item) => sum + item.price, 0));
+     * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#derived
+     */
+    by: (() => uncompiled('$derived.by')) as <T>(fn: () => T) => T,
+  },
 );
 
-/** Logs the values when they change. Only in development, and only in the browser. */
+/**
+ * Logs the values when they change. Only in development, and only in the browser.
+ * Give it the state itself, and it logs again when the state changes deeply.
+ *
+ * @example
+ * $inspect(todos);
+ * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#inspecttrace
+ */
 export const $inspect = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$inspect')) as <T extends unknown[]>(...values: T) => Inspection<T>,
   {
@@ -50,14 +96,40 @@ export const $inspect = /* @__PURE__ */ Object.assign(
   },
 );
 
+/**
+ * Runs once at the start and after every change to what it reads, for work outside Vue; it does not run on the server.
+ * It is not `watch`: it has no previous value.
+ *
+ * @example
+ * $effect(() => { document.title = title; });
+ * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#effect
+ */
 export const $effect = /* @__PURE__ */ Object.assign(
   (() => uncompiled('$effect')) as (fn: EffectFn) => void,
   {
-    /** Runs before the DOM changes. */
+    /**
+     * Like `$effect`, but runs before the DOM changes, so it can measure the layout as it was.
+     *
+     * @example
+     * $effect.pre(() => { if (list.length) atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight; });
+     * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#effect
+     */
     pre: (() => uncompiled('$effect.pre')) as (fn: EffectFn) => void,
-    /** Effects that no component owns. Returns what stops them. */
+    /**
+     * Effects that no component owns, such as at module level; returns what stops them.
+     *
+     * @example
+     * const stop = $effect.root(() => { $effect(() => console.log(count)); });
+     * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#effect
+     */
     root: (() => uncompiled('$effect.root')) as (fn: EffectFn) => () => void,
-    /** Whether what is read here is followed: true in a `$derived`, an effect or a template. */
+    /**
+     * Whether what is read here is followed: true in a `$derived`, an effect or a template.
+     *
+     * @example
+     * const mode = $effect.tracking() ? 'followed' : 'read once';
+     * @see https://pavlovt.github.io/projects/re-runes/docs/vue-derived-and-effect/#effect
+     */
     tracking: (() => uncompiled('$effect.tracking')) as () => boolean,
   },
 );

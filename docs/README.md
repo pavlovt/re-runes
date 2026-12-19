@@ -8,6 +8,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 
 ## React
 
+- [Rules for AI coding assistants (React)](ai-rules.md)
 - [Getting started with Next.js](getting-started-nextjs.md)
 - [Getting started with Vite](getting-started-vite.md)
 - [What are runes?](what-are-runes.md)
@@ -31,6 +32,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 
 ## Vue
 
+- [Rules for AI coding assistants (Vue)](vue-ai-rules.md)
 - [Getting started with Vue](vue-getting-started.md)
 - [Coming from `ref` and `reactive`](vue-coming-from-ref-reactive.md)
 - [`$derived` and `$effect`](vue-derived-and-effect.md)
@@ -41,6 +43,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 
 ## Angular
 
+- [Rules for AI coding assistants (Angular)](angular-ai-rules.md)
 - [Getting started with Angular](angular-getting-started.md)
 - [Coming from signals](angular-coming-from-signals.md)
 - [`$derived` and `$effect`](angular-derived-and-effect.md)

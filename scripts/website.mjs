@@ -331,6 +331,64 @@ write('index.html', landing());
 write('docs/index.html', docsPage('README'));
 for (const { name } of pages) write(`docs/${name}/index.html`, docsPage(name));
 
+// The markdown of each page, next to its folder, and llms.txt and llms-full.txt for AI assistants.
+const SITE_DOCS = `${ORIGIN}projects/re-runes/docs/`;
+const markdownOf = (name) => (name === 'changelog' ? changelogMarkdown() : read(`docs/${name}.md`));
+write('docs/README.md', markdownOf('README'));
+for (const { name } of pages) write(`docs/${name}.md`, markdownOf(name));
+
+const AI_RULES = ['ai-rules', 'vue-ai-rules', 'angular-ai-rules'];
+const llmsSections = [
+  { title: 'Start here for AI assistants', pages: pages.filter(({ name }) => AI_RULES.includes(name)) },
+  ...sections.map(({ title, pages }) => ({ title, pages: pages.filter(({ name }) => !AI_RULES.includes(name)) })),
+].filter((section) => section.pages.length);
+/** The one-line description of a page: its summary without the "re-runes <title>: " prefix. */
+const blurb = ({ title, name }) => {
+  const markdown = markdownOf(name);
+  const heading = plain(/^# (.+)$/m.exec(markdown)?.[1] ?? name);
+  return summary(markdown, heading, name).replace(`re-runes ${heading}: `, '').replace('re-runes documentation: ', '');
+};
+const LLMS_HEAD = `# re-runes
+
+> Svelte 5 runes (\`$state\`, \`$derived\`, \`$effect\`) for React, Vue and Angular, compiled into the framework's own reactivity: plain variables and plain mutation, no setters, no \`.value\` and no dependency arrays.
+
+Read the "Rules for AI coding assistants" page for your framework first. After installing, the same pages are in \`node_modules/@re-runes/<framework>/docs/\`.
+
+`;
+write(
+  'llms.txt',
+  `${LLMS_HEAD}${llmsSections
+    .map(
+      ({ title, pages }) =>
+        `## ${title}\n\n${pages
+          .map((page) => `- [${plain(page.title)}](${SITE_DOCS}${page.name}.md): ${blurb(page)}`)
+          .join('\n')}\n`,
+    )
+    .join('\n')}`,
+);
+// Links to other pages become absolute, so a page makes sense on its own in one long file.
+// A link with an anchor goes to the page on the site, where the anchor works; one without goes to the .md.
+const absolute = (markdown, name) =>
+  markdown
+    .split(/(^```[\s\S]*?^```)/m)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part
+            .replace(/\]\(([\w-]+)\.md(#[^)]*)?\)/g, (_, page, hash) =>
+              hash ? `](${SITE_DOCS}${page}/${hash})` : `](${SITE_DOCS}${page}.md)`,
+            )
+            .replace(/\]\((#[^)\s]*)\)/g, `](${SITE_DOCS}${name}/$1)`),
+    )
+    .join('');
+write(
+  'llms-full.txt',
+  `${LLMS_HEAD}${llmsSections
+    .flatMap(({ pages }) => pages)
+    .map(({ name }) => `---\n\n${absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`)}`)
+    .join('\n')}`,
+);
+
 // Every link and image that stays on the site must lead somewhere.
 const broken = [];
 for (const [file, text] of written) {
@@ -347,6 +405,25 @@ for (const [file, text] of written) {
     }
   }
 }
+// The links in the markdown copies and the llms files: a relative .md link or a link into this
+// section of the site must lead to a file that was written.
+for (const [file, text] of written) {
+  if (!/\.(md|txt)$/.test(file)) continue;
+  const prose = text.replace(/^```[\s\S]*?^```/gm, '');
+  for (const match of prose.matchAll(/\]\(([^)\s]+)\)|^URL: (\S+)$/gm)) {
+    const target = match[1] ?? match[2];
+    const [url, hash] = target.split('#');
+    const local = url.startsWith(`${ORIGIN}projects/re-runes/`)
+      ? join(site, url.slice(ORIGIN.length), url.endsWith('/') ? 'index.html' : '')
+      : /^[\w-]+\.md$/.test(url)
+        ? join(dirname(file), url)
+        : null;
+    if (local && !written.has(local)) broken.push(`${file}: ${target}`);
+    else if (local && hash && local.endsWith('.html') && !written.get(local).includes(`id="${hash}"`)) {
+      broken.push(`${file}: no #${hash} in ${target}`);
+    }
+  }
+}
 if (broken.length) throw new Error(`broken links:\n${broken.join('\n')}`);
 const sitemap = existsSync(join(site, 'sitemap.xml')) ? readFileSync(join(site, 'sitemap.xml'), 'utf8') : '';
 const unlisted = [...written.keys()]
@@ -354,4 +431,7 @@ const unlisted = [...written.keys()]
   .map((file) => `${ORIGIN}${relative(site, dirname(file)).replaceAll('\\', '/')}/`)
   .filter((url) => sitemap && !sitemap.includes(`<loc>${url}</loc>`));
 if (unlisted.length) console.warn(`not in sitemap.xml of the site:\n${unlisted.join('\n')}`);
+if (!existsSync(join(site, '.nojekyll'))) {
+  console.warn('add an empty .nojekyll to the site root, or GitHub Pages renders the .md copies and llms.txt links 404');
+}
 console.log(`${written.size} files in ${join(site, 'projects', 're-runes')}, no broken links`);

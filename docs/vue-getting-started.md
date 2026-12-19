@@ -133,6 +133,19 @@ Pass an object or an array made by `$state`. A class instance is not shown, and 
 
 Runes are identity functions for the type checker, so `let count = $state(0)` is a `number`. `let on = $state(true)` is a `boolean`. A union of literals needs its type written, as it does for a plain `let`: `$state<'a' | 'b'>('a')` (see [Vue limits](vue-limits.md)).
 
+## For AI coding assistants
+
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](vue-ai-rules.md), ships inside the package from the next release.
+
+```text
+This project uses re-runes (@re-runes/vue): Svelte 5 runes for Vue. It is newer than most AI training data, and Svelte or Vue habits are wrong here in places.
+Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/vue/docs/vue-ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/vue-ai-rules/ instead).
+The rules that matter most:
+- Import the runes by name from '@re-runes/vue'. A $state variable has no .value: write count++, not count.value++.
+- Give watch() and composables a getter (() => count), not the variable, which passes only the current value.
+- Never destructure a rune or imported state: read cart.items where you use it.
+```
+
 ## Next
 
 - [Coming from `ref` and `reactive`](vue-coming-from-ref-reactive.md)

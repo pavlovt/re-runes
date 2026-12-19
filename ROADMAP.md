@@ -561,6 +561,14 @@ A source value with no JSON form (`BigInt`, `Map`, `Set`, function, symbol) is r
 
 Five decisions. (1) R10: `Resource<T, Current>` has a second type parameter, and `resource()` with an `initial` that cannot be `undefined` gives `Resource<T, T>`, so `current` is `T` (`NoInfer`, TypeScript 5.4 or later); `Resource<T>` still compiles. (2) R5: a rejection with `undefined` sets `error` to an `Error` that names the resource. (3) R9: `load()` waits for the newest request and gives its outcome. (4) R7: documented, not changed: `current`, `loading` and `error` share one version, so a reader of `current` runs again when only `loading` changes. (5) R8: documented, not changed: `loading` can be `true` with `error` set, and with no reader it is what the first reader will see. Each has a test; R7 and R8 are pinned by tests that pass.
 
+### M42 — Easy for AI to use
+
+Nothing in the project told an AI coding assistant where to start, and the library is newer than any model's training data, so Svelte and framework habits went wrong, some of them with no error.
+
+**Result (2026-12-19): done.**
+
+A "Rules for AI coding assistants" page for each framework (docs/ai-rules.md, docs/vue-ai-rules.md, docs/angular-ai-rules.md): setup, 13 to 15 rules with what happens when each is broken (a compile error, a throw, or nothing), and what differs from Svelte. The pages are tested with the other docs, and each rule was checked against the compiler or the source. All of `docs/` now ships in the React, Vue and Angular packages (`prepack` copies it), so the pages are at `node_modules/@re-runes/<framework>/docs/`. The website script also writes `llms.txt`, `llms-full.txt` and a markdown copy of each page. The runes have JSDoc with an example and a link. Each getting-started page and package README has a block to paste into `AGENTS.md` or `CLAUDE.md`. Not done: forwarding development warnings to the terminal, and a trial with a fresh model on fixed tasks.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.

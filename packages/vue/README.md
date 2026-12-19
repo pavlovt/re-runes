@@ -112,6 +112,19 @@ createSSRApp(App).use(hydration).mount('#app');
 - `$effect.pre` runs when Vue's scheduler flushes, so two writes in one tick are one run.
 - A class cannot have a public rune field `n` and a private `#n` together: the compiler keeps the public one in `#n`, and says so. Name the private one differently.
 
+## For AI coding assistants
+
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](https://github.com/pavlovt/re-runes/blob/main/docs/vue-ai-rules.md), ships inside the package from the next release.
+
+```text
+This project uses re-runes (@re-runes/vue): Svelte 5 runes for Vue. It is newer than most AI training data, and Svelte or Vue habits are wrong here in places.
+Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/vue/docs/vue-ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/vue-ai-rules/ instead).
+The rules that matter most:
+- Import the runes by name from '@re-runes/vue'. A $state variable has no .value: write count++, not count.value++.
+- Give watch() and composables a getter (() => count), not the variable, which passes only the current value.
+- Never destructure a rune or imported state: read cart.items where you use it.
+```
+
 ## Documentation
 
 - [React, Vue and Angular](https://github.com/pavlovt/re-runes/blob/main/docs/frameworks.md)

@@ -24,6 +24,7 @@
   "type": "module",
   "files": [
     "dist",
+    "docs",
     "builders.json",
     "collection.json"
   ],
@@ -112,7 +113,7 @@
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && node scripts/schemas.mjs && tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\""
+    "prepack": "node -e \"const fs = require('fs'); fs.copyFileSync('../../LICENSE', 'LICENSE'); fs.rmSync('docs', { recursive: true, force: true }); fs.cpSync('../../docs', 'docs', { recursive: true })\""
   },
   "peerDependencies": {
     "@angular/build": "^22.0.0",

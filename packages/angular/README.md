@@ -93,6 +93,19 @@ providers: [provideServerRendering(withRoutes(serverRoutes)), provideRunesServer
 - A mistake in a file fails the build with the message and a code frame. Type errors show positions of the compiled text, and the debugger shows it too.
 - A monorepo whose packages link `@re-runes/angular` needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.
 
+## For AI coding assistants
+
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](https://github.com/pavlovt/re-runes/blob/main/docs/angular-ai-rules.md), ships inside the package from the next release.
+
+```text
+This project uses re-runes (@re-runes/angular): Svelte 5 runes for Angular. It is newer than most AI training data, and Svelte or Angular signal habits are wrong here in places.
+Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/angular/docs/angular-ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/angular-ai-rules/ instead).
+The rules that matter most:
+- Import the runes by name from '@re-runes/angular'. A rune field is not a signal: use this.count, {{ count }} and count = count + 1, never count() or count.set().
+- $effect goes in the constructor or a field initializer, and must not write state it reads.
+- toObservable gets computed(() => this.count); a signal form needs a signal({…}) model, not a rune.
+```
+
 ## Documentation
 
 - [React, Vue and Angular](https://github.com/pavlovt/re-runes/blob/main/docs/frameworks.md)

@@ -149,6 +149,7 @@ No provider, no hook, no selector. Import `$state` from `@re-runes/vue` or `@re-
 - [Getting started with Next.js](docs/getting-started-nextjs.md), [with Vite](docs/getting-started-vite.md), [with Vue](docs/vue-getting-started.md), [with Angular](docs/angular-getting-started.md)
 - [What are runes?](docs/what-are-runes.md)
 - [All pages](docs/README.md)
+- Rules for an AI coding assistant, or a person who wants the short list of mistakes: [React](docs/ai-rules.md), [Vue](docs/vue-ai-rules.md), [Angular](docs/angular-ai-rules.md).
 - Known limits, read these before relying on it: [React](docs/limits.md), [Vue](docs/vue-limits.md), [Angular](docs/angular-limits.md).
 
 ## Development

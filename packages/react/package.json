@@ -26,7 +26,8 @@
   "license": "MIT",
   "type": "module",
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "sideEffects": [
     "./dist/internal.js",
@@ -219,7 +220,7 @@
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\""
+    "prepack": "node -e \"const fs = require('fs'); fs.copyFileSync('../../LICENSE', 'LICENSE'); fs.rmSync('docs', { recursive: true, force: true }); fs.cpSync('../../docs', 'docs', { recursive: true })\""
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.1.0",

@@ -141,6 +141,19 @@ devtools(cart, { name: 'cart' });
 
 Pass an object or an array made by `$state`. A class instance is not shown (its fields are signals), and a `$state` number or string is copied when it is passed. It does nothing in production, on the server, or when the extension is not installed. Jumping in the real panel has not been tried by hand; the calls to the extension and the shape of its messages are tested. See [Redux DevTools](inspect.md#redux-devtools) for what is listed.
 
+## For AI coding assistants
+
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](angular-ai-rules.md), ships inside the package from the next release.
+
+```text
+This project uses re-runes (@re-runes/angular): Svelte 5 runes for Angular. It is newer than most AI training data, and Svelte or Angular signal habits are wrong here in places.
+Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/angular/docs/angular-ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/angular-ai-rules/ instead).
+The rules that matter most:
+- Import the runes by name from '@re-runes/angular'. A rune field is not a signal: use this.count, {{ count }} and count = count + 1, never count() or count.set().
+- $effect goes in the constructor or a field initializer, and must not write state it reads.
+- toObservable gets computed(() => this.count); a signal form needs a signal({…}) model, not a rune.
+```
+
 ## Next
 
 - [Coming from signals](angular-coming-from-signals.md)

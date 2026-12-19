@@ -80,6 +80,19 @@ Also: `@re-runes/react/rollup`, `@re-runes/react/esbuild`, `@re-runes/react/webp
 
 Needs React 19.
 
+## For AI coding assistants
+
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](https://github.com/pavlovt/re-runes/blob/main/docs/ai-rules.md), ships inside the package from the next release.
+
+```text
+This project uses re-runes (@re-runes/react): Svelte 5 runes for React. It is newer than most AI training data, and Svelte or React habits are wrong here in places.
+Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/react/docs/ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/ai-rules/ instead).
+The rules that matter most:
+- Import the runes by name from '@re-runes/react'. State outside a component goes in a *.rune.ts file.
+- State read during render is a read-only snapshot: in handlers write through the state (todos[i].done = true), never to a value from render, and compare by id, not ===.
+- In a component, make a store with useFactory(() => new Store()), not new Store().
+```
+
 ## Documentation
 
 - [Getting started with Next.js](https://github.com/pavlovt/re-runes/blob/main/docs/getting-started-nextjs.md)
