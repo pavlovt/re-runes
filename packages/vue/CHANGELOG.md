@@ -14,6 +14,8 @@
 
 ## 0.11.4
 
+_This version was never published to npm. Its changes are in 0.12.0._
+
 ### Patch Changes
 
 - Vue: `$state(true)` and `$state(false)` are a `boolean` for `vue-tsc`. Before, `let on = $state(false)` was the constant `false` in a template, and `@click="on = true"` was a type error in the editor; the fix was `$state<boolean>(false)`.

@@ -9,17 +9,17 @@ finding is dropped and noted in the milestone's commit message.
 
 | Finding | Verdict | Evidence |
 | :--- | :--- | :--- |
-| #1 `getSnapshot` identity (P0) | Confirmed in our code; React's side is plausible | `store.getSnapshot` is one stable arrow ([runes.ts](packages/react/src/react/runes.ts)), and `pending` is set after `useSyncExternalStore`. A `startTransition` test must show the tearing. |
+| #1 `getSnapshot` identity (P0) | Confirmed in our code; React's side is plausible | `store.getSnapshot` is one stable arrow ([runes.ts](../packages/react/src/react/runes.ts)), and `pending` is set after `useSyncExternalStore`. A `startTransition` test must show the tearing. |
 | #2 flat `rendering`/`hydrating` flags (P0) | Confirmed | `endRender()` in `withRunes`'s `catch` and the microtask reset are module-wide. |
 | #3 `CYCLE_LIMIT` bypass | Confirmed by reasoning | `effect()` runs a new node at once, so the child writes while `outer` is the parent; `wrote` is not passed up. |
-| #4.1 multi-root `#stood` | Confirmed | `#stood` is cleared only in the `start` callback, which runs on the first subscriber ([subscriber.ts:38-45](packages/core/src/subscriber.ts#L38-L45)). |
+| #4.1 multi-root `#stood` | Confirmed | `#stood` is cleared only in the `start` callback, which runs on the first subscriber ([subscriber.ts:38-45](../packages/core/src/subscriber.ts#L38-L45)). |
 | #4.2 server `watch()` crash | Partly wrong | `#storage()` already catches the `ReferenceError`. Whether `watch()` subscribes on the server needs a test. |
-| #5 `screenLeft`/`screenTop` every frame | Confirmed | `everyFrame` calls `update()` with no comparison ([window.ts:20-26](packages/core/src/window.ts#L20-L26)). |
-| #6 owner cleanup skipped | Confirmed | [owner.ts:59-62, 95-98](packages/core/src/owner.ts#L59-L62) |
+| #5 `screenLeft`/`screenTop` every frame | Confirmed | `everyFrame` calls `update()` with no comparison ([window.ts:20-26](../packages/core/src/window.ts#L20-L26)). |
+| #6 owner cleanup skipped | Confirmed | [owner.ts:59-62, 95-98](../packages/core/src/owner.ts#L59-L62) |
 | #11 `handles` busts the compiler cache | Real, but lower than P1 | Structural sharing keeps `cart.items` the same object, so only the read is recomputed. Downstream memoization holds. Measure it before redesigning. |
-| #13 `sameContents` and `RegExp` | Confirmed | A `RegExp` is not plain, so the function returns `false` ([effects.ts:74-97](packages/react/src/react/effects.ts#L74-L97)). |
-| #16 `BigInt` `n++` statement | Confirmed | A discarded update emits `get() + 1` with a numeric literal ([transform/index.ts:1388-1393](packages/react/src/transform/index.ts#L1388-L1393)). |
-| Oracle tests not in `npm test` | **Wrong** | `test/*.test.ts` in [vitest.config.ts](packages/core/vitest.config.ts) also matches `graph.oracle.test.ts`. |
+| #13 `sameContents` and `RegExp` | Confirmed | A `RegExp` is not plain, so the function returns `false` ([effects.ts:74-97](../packages/react/src/react/effects.ts#L74-L97)). |
+| #16 `BigInt` `n++` statement | Confirmed | A discarded update emits `get() + 1` with a numeric literal ([transform/index.ts:1388-1393](../packages/react/src/transform/index.ts#L1388-L1393)). |
+| Oracle tests not in `npm test` | **Wrong** | `test/*.test.ts` in [vitest.config.ts](../packages/core/vitest.config.ts) also matches `graph.oracle.test.ts`. |
 | `tsconfig` lacks `noUncheckedIndexedAccess` | **Wrong** | It is set in core and react. `exactOptionalPropertyTypes` is a style choice, not a bug: dropped. |
 | All others | Plausible, not yet checked | Each milestone checks them with a reproducing test first. |
 

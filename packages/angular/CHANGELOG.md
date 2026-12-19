@@ -14,6 +14,8 @@
 
 ## 0.11.4
 
+_This version was never published to npm. Its changes are in 0.12.0._
+
 ### Patch Changes
 
 - @re-runes/core@0.11.4

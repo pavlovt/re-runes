@@ -513,7 +513,7 @@ After M23, so that there are two frameworks to organize for. The docs now descri
 
 ## Phase 6 — fixes from the audit (2026-12-13)
 
-[AUDIT.md](AUDIT.md) is a technical audit of `@re-runes/core` and `@re-runes/react`; [AUDIT-PLAN.md](AUDIT-PLAN.md) checks each finding against the code and splits the fixes into milestones, with the detail of each. All are done, one commit or more each, with a patch version per change.
+[AUDIT.md](notes/AUDIT.md) is a technical audit of `@re-runes/core` and `@re-runes/react`; [AUDIT-PLAN.md](notes/AUDIT-PLAN.md) checks each finding against the code and splits the fixes into milestones, with the detail of each. All are done, one commit or more each, with a patch version per change.
 
 | Milestone | What | Commit | Date |
 | --- | --- | --- | --- |
@@ -573,8 +573,8 @@ A "Rules for AI coding assistants" page for each framework (docs/ai-rules.md, do
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
 
-1. **`resource` is settled.** [PROPOSAL-resource.md](PROPOSAL-resource.md) is either shipped, with tests in core, React, Vue and Angular, or dropped. No new public API is still being designed.
-2. **No open bugs from the trials and audits.** [AUDIT.md](AUDIT.md), the audit of 2026-12-18 and the trial logs (kept outside this repository) have no open item that changes behavior. Anything left is written down as known and not planned.
+1. **`resource` is settled.** [PROPOSAL-resource.md](notes/PROPOSAL-resource.md) is either shipped, with tests in core, React, Vue and Angular, or dropped. No new public API is still being designed.
+2. **No open bugs from the trials and audits.** [AUDIT.md](notes/AUDIT.md), the audit of 2026-12-18 and the trial logs (kept outside this repository) have no open item that changes behavior. Anything left is written down as known and not planned.
 3. **The public API is listed and frozen.** One page lists what 1.0 promises: the rune syntax, what the transform emits and what it needs from the runtime, the exports of each package, and the options of the bundler plugins and the ESLint plugin. Anything not on the list is internal and may change.
 4. **A path from 0.x.** Each breaking change since 0.1 is in the changelog, and any rename or removal still pending is done before 1.0, not after it.
 5. **Used outside this repo.** At least one project that is not an example here has used it for a while on a real release (the trial ports count only if they ship), and what it found is fixed.

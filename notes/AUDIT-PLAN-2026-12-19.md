@@ -32,7 +32,7 @@ Needs your decision first. The audit gives three choices, and this plan takes th
 - Core: with a fetcher alone, run the fetcher outside tracking, so that the effect follows nothing in any framework.
 - Development: warn when a fetcher alone reads state, naming the resource, and say "give it as the source".
 - Tests first: the four cases of R1 in core, and the short form in Vue and in Angular (R2).
-- Docs: [docs/resource.md](docs/resource.md) line 108 and the samples that rely on the old rule. A changeset that says it breaks, and how to move (the state goes into a source).
+- Docs: [docs/resource.md](../docs/resource.md) line 108 and the samples that rely on the old rule. A changeset that says it breaks, and how to move (the state goes into a source).
 - **Plan: Opus, high.** The open question is how development learns that the fetcher read state without changing what follows what. That is a question about `graph.ts`.
 - **Work: Sonnet, high.** It changes `resource.ts` and behaviour in React.
 - **Review: Opus, medium.** The diff is small.
