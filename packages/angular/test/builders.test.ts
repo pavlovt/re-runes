@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { install, mistakes } from '../src/builders/hook.ts';
 import { wrap } from '../src/builders/wrap.ts';
@@ -78,6 +79,64 @@ describe('the hook in a worker', () => {
     expect(compiled).toContain('#n = $$ref(1)');
     expect(refused).toContain('const reRunesMistake: never = "re-runes:');
     expect(refused).toContain('cannot be destructured');
+  });
+
+  // `node --max-old-space-size=4096 ng build`: the compiler's workers are made from the built hook, in a process
+  // that has the flags of `nodeFlags`. The script says what a worker got as its `execArgv`.
+  const preload = join(built, 'worker-hook.cjs');
+  const workerArgs = (nodeFlags: string[], options: string, installs = 1) => {
+    const script = write(
+      'make-worker.cjs',
+      `
+      const hook = ${JSON.stringify(join(built, 'transform-hook.cjs'))};
+      for (let i = 0; i < ${installs}; i++) {
+        // A second bundle has a copy of the hook of its own.
+        delete require.cache[hook];
+        require(hook).install(${JSON.stringify(root)});
+      }
+      const { Worker } = require('node:worker_threads');
+      const worker = new Worker('require("node:worker_threads").parentPort.postMessage(process.execArgv)', { eval: true, ${options} });
+      worker.on('message', (args) => { console.log(JSON.stringify(args)); });
+      worker.on('error', (error) => { console.log('error ' + error.message); });
+      `,
+    );
+    const out = execFileSync(process.execPath, [...nodeFlags, script], { cwd: root, encoding: 'utf8' }).trim();
+    return out.startsWith('error') ? out : (JSON.parse(out) as string[]);
+  };
+
+  it('makes a worker when node has options that a worker refuses', () => {
+    // Each of these is refused by `new Worker` on its own: they are what the hook has to leave out.
+    const v8 = ['--max-old-space-size=4096', '--max-semi-space-size=16', '--stack-size=900', '--expose-gc'];
+    for (const flag of v8) {
+      expect(() => new Worker('', { eval: true, execArgv: [flag] }), flag).toThrow(/ERR_WORKER_INVALID_EXEC_ARGV|invalid execArgv/);
+    }
+    // And these are not, so a worker keeps them. `install` from src has already patched `Worker` in this
+    // process, so these workers also get a preload path that does not exist: this only shows that
+    // `new Worker` does not throw at once.
+    const kept = ['--enable-source-maps', '--no-warnings', '--conditions=development'];
+    for (const flag of kept) {
+      const worker = new Worker('', { eval: true, execArgv: [flag] });
+      worker.on('error', () => {});
+      void worker.terminate();
+    }
+    expect(workerArgs([...v8, ...kept], '')).toEqual([...kept, '--require', preload]);
+  });
+
+  it('keeps the preload when a refused option has its value as the next argument', () => {
+    // `node --title foo`: `foo` has to go with `--title`, or the worker takes it for the end of the options and drops `--require`.
+    expect(workerArgs(['--title', 'foo', '--no-warnings'], '')).toEqual(['--no-warnings', '--require', preload]);
+    expect(workerArgs(['--title', 'foo'], '')).toEqual(['--require', preload]);
+  });
+
+  it('gives the preload once, when the hook is installed again or the caller has it', () => {
+    expect(workerArgs(['--enable-source-maps'], '', 2)).toEqual(['--enable-source-maps', '--require', preload]);
+    expect(workerArgs([], `execArgv: ['--require', ${JSON.stringify(preload)}]`)).toEqual(['--require', preload]);
+    expect(workerArgs([], `execArgv: ['--require=${preload}']`)).toEqual([`--require=${preload}`]);
+  });
+
+  it('passes the execArgv that the caller gave as it is, with the preload added', () => {
+    expect(workerArgs(['--max-old-space-size=4096'], `execArgv: ['--no-warnings']`)).toEqual(['--no-warnings', '--require', preload]);
+    expect(workerArgs(['--no-warnings'], `execArgv: []`)).toEqual(['--require', preload]);
   });
 });
 

@@ -23,10 +23,7 @@ import {
   snapshot as coreSnapshot,
   untrack as coreUntrack,
 } from '@re-runes/core';
-
-// Replaced by the bundler, as in Angular.
-declare const process: { env: { NODE_ENV?: string } };
-const DEV = typeof process === 'undefined' || process.env.NODE_ENV !== 'production';
+import { DEV } from './dev';
 
 const plain = (v: unknown): v is object => {
   if (v === null || typeof v !== 'object') return false;

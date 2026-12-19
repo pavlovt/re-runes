@@ -44,17 +44,44 @@ export function transformed(read: Read, onMistake?: (message: string) => string)
 export function install(workspaceRoot: string): void {
   if (installed) return;
   installed = true;
-  // Angular compiles in a worker thread (Piscina), which makes its own copy of `typescript`. A worker
-  // does not take `process.execArgv` or NODE_OPTIONS from this process, so each one that is made
-  // from now on is given `--require worker-hook.cjs` (a file next to this one, in `dist/builders`).
+  // Angular compiles in a worker thread (Piscina), which makes its own copy of `typescript` that cannot
+  // be patched from here. So each worker that is made from now on is given `--require worker-hook.cjs`
+  // (a file next to this one, in `dist/builders`), which patches it there. A worker that is given no
+  // `execArgv` inherits the one of this process, so that is what it is given, with the preload added.
+  // Node refuses a worker some of these (V8's options such as `--max-old-space-size`, from
+  // `node --max-old-space-size=4096 ng build`) with ERR_WORKER_INVALID_EXEC_ARGV, so those are left out.
+  // An `execArgv` that the caller gave is passed as it is, with the preload added.
   const workers = createRequire(__filename)('node:worker_threads') as { Worker: typeof import('node:worker_threads').Worker };
   const Original = workers.Worker;
   const preload = join(__dirname, 'worker-hook.cjs');
-  workers.Worker = class extends Original {
-    constructor(file: ConstructorParameters<typeof Original>[0], options: ConstructorParameters<typeof Original>[1] = {}) {
-      super(file, { ...options, execArgv: [...(options.execArgv ?? process.execArgv), '--require', preload] });
-    }
-  };
+  // Not added twice: this hook can be installed from two bundles, and the caller may have it already.
+  const preloaded = (args: string[]) =>
+    args.some((arg, i) => (arg === '--require' || arg === '-r') && args[i + 1] === preload) || args.includes(`--require=${preload}`)
+      ? args
+      : [...args, '--require', preload];
+  workers.Worker = new Proxy(Original, {
+    construct(target, args: ConstructorParameters<typeof Original>, newTarget) {
+      const [file, options = {}, ...rest] = args;
+      const make = (execArgv: string[]) => Reflect.construct(target, [file, { ...options, execArgv: preloaded(execArgv) }, ...rest], newTarget);
+      if (options.execArgv) return make(options.execArgv);
+      try {
+        return make(process.execArgv);
+      } catch (error) {
+        // Node says which ones: "Initiated Worker with invalid execArgv flags: --a, --b=1". It throws before the thread starts.
+        if ((error as { code?: string }).code !== 'ERR_WORKER_INVALID_EXEC_ARGV') throw error;
+        const refused = String((error as Error).message).replace(/^[^:]*: /, '').split(', ');
+        // `--title foo`: Node names only `--title`. A worker stops reading options at the first argument that is
+        // not one, so `foo` would end them and the preload after it would be ignored. `execArgv` has no script in it,
+        // so an argument after a refused option without `=` can only be its value.
+        const args = process.execArgv.filter((arg, i, all) => {
+          if (refused.includes(arg)) return false;
+          const before = all[i - 1];
+          return !(before !== undefined && refused.includes(before) && !before.includes('=') && !arg.startsWith('-'));
+        });
+        return make(args);
+      }
+    },
+  });
   const ts = createRequire(workspaceRoot + '/package.json')('typescript') as { sys: { readFile: Read } };
   ts.sys.readFile = transformed(ts.sys.readFile);
 }

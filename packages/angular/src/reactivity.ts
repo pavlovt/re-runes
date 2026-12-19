@@ -5,12 +5,9 @@ import { createWatch, REACTIVE_NODE, setActiveConsumer } from '@angular/core/pri
 import * as core from '@re-runes/core/reactivity';
 import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
+import { DEV } from './dev';
 
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
-
-// Replaced by the bundler, as in Angular.
-declare const process: { env: { NODE_ENV?: string } };
-const DEV = typeof process === 'undefined' || process.env.NODE_ENV !== 'production';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);
