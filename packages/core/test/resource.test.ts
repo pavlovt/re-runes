@@ -1,7 +1,7 @@
 // resource: a fetch that follows state, with loading and error, lazy and abortable.
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
-import { effect, getAbortSignal, signal } from '../src/graph';
+import { computed, effect, getAbortSignal, signal } from '../src/graph';
 import { inComponent } from '../src/guard';
 import { setHydrating } from '../src/hydration';
 import { proxy, proxyVersion, setRenderCheck } from '../src/proxy';
@@ -236,6 +236,24 @@ describe('resource', () => {
       expect(data.current).toBeUndefined();
       expect(data.error).toEqual(new Error('nope'));
       expect(data.loading).toBe(false);
+      stop();
+    });
+
+    test('a rejection with undefined is an Error that names the resource; any other value is the error as it is', async () => {
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher, { name: 'things' });
+      const { stop } = watching(() => data.current);
+      api.last().reject(undefined);
+      await settle();
+      expect(data.loading).toBe(false);
+      expect(data.error).toBeInstanceOf(Error);
+      expect((data.error as Error).message).toContain('things');
+      for (const raw of [null, 0, '', false]) {
+        void data.refetch();
+        api.last().reject(raw);
+        await settle();
+        expect(data.error).toBe(raw);
+      }
       stop();
     });
 
@@ -676,6 +694,30 @@ describe('resource', () => {
       expect(data.current).toBe('x');
     });
 
+    test('one version: a reader of current alone runs again when only loading changes; a computed of current does not', async () => {
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      let plain = 0;
+      let derived = 0;
+      const view = computed(() => data.current);
+      const a = effect(() => {
+        data.current;
+        plain++;
+      });
+      const b = effect(() => {
+        view.get();
+        derived++;
+      });
+      api.last().resolve('A');
+      await settle();
+      void data.refetch();
+      api.last().resolve('A');
+      await settle();
+      expect([plain, derived]).toEqual([4, 2]);
+      a();
+      b();
+    });
+
     test('the last one going leaves loading as it was, and aborts', async () => {
       const api = backend<number>();
       const data = resource(() => 1, api.fetcher);
@@ -1056,6 +1098,48 @@ describe('resource', () => {
       expect(failing.dehydrate()).toBeUndefined();
     });
 
+    test('a load that a later one replaced gives the newest answer', async () => {
+      vi.unstubAllGlobals();
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      const first = data.load();
+      const second = data.load();
+      expect(api.requests).toHaveLength(2);
+      api.requests[0]!.resolve('old');
+      await settle();
+      api.requests[1]!.resolve('new');
+      await expect(first).resolves.toBe('new');
+      await expect(second).resolves.toBe('new');
+
+      // The newest one failed: both give undefined.
+      const third = data.load();
+      const fourth = data.load();
+      api.requests[2]!.resolve('old');
+      await settle();
+      api.requests[3]!.reject(new Error('down'));
+      await expect(third).resolves.toBeUndefined();
+      await expect(fourth).resolves.toBeUndefined();
+    });
+
+    test('set while a load runs: the load gives the value that was set', async () => {
+      vi.unstubAllGlobals();
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      const loaded = data.load();
+      data.set('S');
+      api.requests[0]!.resolve('late');
+      await expect(loaded).resolves.toBe('S');
+    });
+
+    test('load still ends when clear cancels its request', async () => {
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      const loaded = data.load();
+      data.clear();
+      api.requests[0]!.resolve('late');
+      await expect(loaded).resolves.toBeUndefined();
+    });
+
     test('load on the client fetches too, and keeps the answer as a cache entry', async () => {
       const api = backend<string>();
       const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
@@ -1180,6 +1264,25 @@ describe('resource', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    test('loading and error together: after an error, loading is what the first reader sees', async () => {
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      const first = watching(() => [data.loading, data.error] as const);
+      api.last().reject('x');
+      await settle();
+      expect(first.seen.at(-1)).toEqual([false, 'x']);
+      void data.refetch();
+      expect(first.seen.at(-1)).toEqual([true, 'x']);
+      api.last().reject('y');
+      await settle();
+      first.stop();
+      await settle();
+      expect([data.loading, data.error]).toEqual([true, 'y']);
+      const second = watching(() => [data.loading, data.error] as const);
+      expect(second.seen).toEqual([[true, 'y']]);
+      second.stop();
     });
 
     test('set writes under the key that the source gives now', async () => {
@@ -1614,7 +1717,8 @@ describe('resource', () => {
       expectTypeOf(alone).toEqualTypeOf<Resource<number>>();
 
       const withInitial = resource(() => Promise.resolve('x'), { initial: 'y' });
-      expectTypeOf(withInitial).toEqualTypeOf<Resource<string>>();
+      expectTypeOf(withInitial).toEqualTypeOf<Resource<string, string>>();
+      expectTypeOf(withInitial.current).toEqualTypeOf<string>();
 
       resource(() => 1, () => Promise.resolve('x'), {
         initial: 'y',
@@ -1627,6 +1731,34 @@ describe('resource', () => {
 
       // @ts-expect-error: the source form needs a fetcher
       resource(() => 1);
+    });
+
+    test('current is T with initial, T | undefined without', () => {
+      const withSource = resource(() => 1, () => Promise.resolve('x'), { initial: 'y' });
+      expectTypeOf(withSource.current).toEqualTypeOf<string>();
+      const withoutInitial = resource(() => 1, () => Promise.resolve('x'));
+      expectTypeOf(withoutInitial.current).toEqualTypeOf<string | undefined>();
+      const alone = resource(() => Promise.resolve(1));
+      expectTypeOf(alone.current).toEqualTypeOf<number | undefined>();
+
+      // An `initial` that may be undefined does not make `current` definite.
+      const maybe = undefined as string[] | undefined;
+      const optional = resource(() => Promise.resolve([] as string[]), { initial: maybe });
+      expectTypeOf(optional).toEqualTypeOf<Resource<string[]>>();
+      expectTypeOf(optional.current).toEqualTypeOf<string[] | undefined>();
+
+      const typed = resource(() => Promise.resolve([] as string[]), { initial: [] as string[] });
+      expectTypeOf(typed.current).toEqualTypeOf<string[]>();
+      const plain = resource(() => Promise.resolve([] as string[]), { initial: [] });
+      expectTypeOf(plain.current).toEqualTypeOf<string[]>();
+
+      // A field typed `Resource<T>` still takes it.
+      const field: Resource<string> = withSource;
+      expect(field).toBe(withSource);
+
+      // @ts-expect-error: without `initial`, `current` can be undefined
+      const strict: Resource<string, string> = resource(() => Promise.resolve('x'));
+      expect(strict).toBeDefined();
     });
   });
 });

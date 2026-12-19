@@ -137,8 +137,12 @@ type Key = string | null | undefined;
  * back to an earlier source shows its data at once. A reader that goes away does
  * not clear `loading`: if the last reader leaves while a request runs, the
  * request is aborted and `loading` stays `true` until a reader starts it again.
+ *
+ * `current`, `loading` and `error` change one version: a reader of one of them runs
+ * again when another changes. `Current` is the type of `current`: `T` when `resource()`
+ * is given an `initial` that cannot be `undefined`, `T | undefined` otherwise.
  */
-export class Resource<T> {
+export class Resource<T, Current extends T | undefined = T | undefined> {
   readonly #source: (() => unknown) | undefined;
   readonly #fetcher: (...args: any[]) => Promise<T>;
   readonly #name: string;
@@ -239,17 +243,22 @@ export class Resource<T> {
   }
 
   /** The data of the current source value, or `initial` (`undefined` without it) if it has none. */
-  get current(): T | undefined {
+  get current(): Current {
     this.#state.watch();
     if (!this.#fallback()) {
       const other = this.#unfollowed();
-      return other ? other.current : this.#current;
+      return (other ? other.current : this.#current) as Current;
     }
     const seeded = this.#seeded();
-    return seeded ? seeded.value : this.#initial;
+    return (seeded ? seeded.value : this.#initial) as Current;
   }
 
-  /** A request is running, or one will start for a source value that has no fresh answer. */
+  /**
+   * A request is running, or one will start for a source value that has no fresh answer.
+   * It can be `true` with `error` set: a request runs again after one failed, and
+   * `error` stays until one succeeds. With no reader it is what the first reader's
+   * start will show.
+   */
   get loading(): boolean {
     this.#state.watch();
     if (this.#fallback()) return this.#fallbackLoading();
@@ -259,7 +268,10 @@ export class Resource<T> {
     return this.#stopEffect ? this.#loading : this.#projected();
   }
 
-  /** What the last request threw, until a later one succeeds or the source changes. */
+  /**
+   * What the last request threw, until a later one succeeds or the source changes.
+   * A rejection with `undefined` gives an `Error` that says so.
+   */
   get error(): unknown {
     this.#state.watch();
     return this.#fallback() || this.#unfollowed() ? undefined : this.#error;
@@ -279,7 +291,9 @@ export class Resource<T> {
    * fetches, and keeps the answer so that it shows in what is rendered next and
    * `dehydrate()` gives it. Await it in a loader or a Server Component before
    * rendering. It gives the data, or `undefined` if the source is idle or the
-   * request failed (see `error`); it never rejects.
+   * request failed (see `error`); it never rejects. If a later `load`, `refetch` or
+   * change of source replaced its request, it waits for the newest one and gives that
+   * outcome: its data, or `undefined` if it failed.
    *
    * On the server make the resource for the request (a Server Component, a loader):
    * one made at module level is shared by every request. A Server Component that
@@ -290,6 +304,8 @@ export class Resource<T> {
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
     await untrack(() => this.#sync('load'));
+    // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
+    while (this.#request) await this.#request.promise;
     if (typeof this.#key !== 'string' || this.#error !== undefined) return undefined;
     return this.#entries.get(this.#key)?.value;
   }
@@ -493,6 +509,11 @@ export class Resource<T> {
     }
   }
 
+  #undefinedError(): Error {
+    const which = this.#name === 'resource' ? 'a resource' : `the resource "${this.#name}"`;
+    return new Error(`re-runes: ${which} failed with undefined: its fetcher rejected with it, or its source threw it`);
+  }
+
   #isMissing(key: Key): boolean {
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
     return !entry || entry.stale || (!entry.once && Date.now() - entry.at >= this.#staleTime);
@@ -602,8 +623,8 @@ export class Resource<T> {
         if (token !== this.#token) return;
         this.#request = undefined;
         this.#write(() => {
-          // The entry keeps its data.
-          this.#error = error;
+          // The entry keeps its data. A rejection with `undefined` would read as no error.
+          this.#error = error === undefined ? this.#undefinedError() : error;
           this.#loading = false;
         });
       },
@@ -619,8 +640,17 @@ export class Resource<T> {
  */
 export function resource<T>(
   fetcher: (context: ResourceContext) => Promise<T>,
+  options: ResourceOptions<T> & { initial: NoInfer<T> },
+): Resource<T, T>;
+export function resource<T>(
+  fetcher: (context: ResourceContext) => Promise<T>,
   options?: ResourceOptions<T>,
 ): Resource<T>;
+export function resource<S, T>(
+  source: () => S,
+  fetcher: (source: Exclude<S, ResourceIdle>, context: ResourceContext) => Promise<T>,
+  options: ResourceOptions<T> & { initial: NoInfer<T> },
+): Resource<T, T>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, ResourceIdle>, context: ResourceContext) => Promise<T>,

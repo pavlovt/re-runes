@@ -547,6 +547,20 @@ A fetcher alone, `resource((ctx) => ...)`, used to follow the state it read befo
 
 Now it follows nothing, in every framework. Core runs the fetcher inside a new read probe (`probe()` in `graph.ts`, an observer that records reads and subscribes to nothing); in development a fetcher that read state logs one warning per resource, naming it and saying to give that state as the source. Vue and Angular wrap the fetcher with their own probe (a stopped effect, a consumer that only records), because core cannot see their state. `getAbortSignal()` in a fetcher alone is now an error: use the `signal` of the context. See AUDIT-2026-12-19.md, R1 and R2.
 
+### M40 — keys, `clear()` and data of a user
+
+The cache key was the source value as JSON, which gave different values one key, and production gave a value with no JSON form a key that every such value shared.
+
+**Result (2026-12-19): done.**
+
+A source value with no JSON form (`BigInt`, `Map`, `Set`, function, symbol) is refused in production as in development. `NaN`, `Infinity` and `undefined` in a source have keys of their own (`{ page: NaN }`, `{ page: null }` and `{ a: undefined }`, `{}` differ). New `clear()` drops every answer and the request that is running, and fetches again at once if something reads the resource; it also works while the last reader is leaving. docs/resource.md has a section on data that belongs to a user (the user's id in the source, `clear()` on sign-out), and the three shop examples do both. See AUDIT-2026-12-19.md, R3, R4 and R6.
+
+### M41 — the rest of the resource API
+
+**Result (2026-12-19): done.**
+
+Five decisions. (1) R10: `Resource<T, Current>` has a second type parameter, and `resource()` with an `initial` that cannot be `undefined` gives `Resource<T, T>`, so `current` is `T` (`NoInfer`, TypeScript 5.4 or later); `Resource<T>` still compiles. (2) R5: a rejection with `undefined` sets `error` to an `Error` that names the resource. (3) R9: `load()` waits for the newest request and gives its outcome. (4) R7: documented, not changed: `current`, `loading` and `error` share one version, so a reader of `current` runs again when only `loading` changes. (5) R8: documented, not changed: `loading` can be `true` with `error` set, and with no reader it is what the first reader will see. Each has a test; R7 and R8 are pinned by tests that pass.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.

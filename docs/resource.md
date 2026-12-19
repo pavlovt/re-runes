@@ -120,9 +120,9 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 
 | Member | What it is |
 |---|---|
-| `current` | The data of the current source value. Before the first answer, and for a value that has no answer yet, it is `initial` (`undefined` without it). It is held as it is, not made reactive: an object that the fetcher returned is not a proxy. |
-| `loading` | A request is running, or one will start because the answer is stale. |
-| `error` | What the last request threw, until a later one succeeds or the source changes. The data stays when a refetch fails. |
+| `current` | The data of the current source value. Before the first answer, and for a value that has no answer yet, it is `initial` (`undefined` without it). It is held as it is, not made reactive: an object that the fetcher returned is not a proxy. With `initial`, its type is `T`, not `T` or `undefined`, as long as the `initial` that you give cannot be `undefined`. A field typed `Resource<T>` keeps the `undefined`: write `Resource<T, T>`. |
+| `loading` | A request is running, or one will start because the answer is stale. It can be `true` with `error` set: a request runs again after one failed. With no reader, it is what the first reader will see. |
+| `error` | What the last request threw, until a later one succeeds or the source changes. The data stays when a refetch fails. A request that rejects with `undefined` gives an `Error` that says so, so `error` is set whenever a request failed. |
 | `refetch()` | Fetches again for the source as it is now. The promise ends with the answer, and never rejects. |
 | `invalidate()` | Marks every kept answer stale. If something reads the resource, the current one is fetched again at once. |
 | `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again at once. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
@@ -130,7 +130,7 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 | `load()` | Fetches on the server too: see [Server rendering](#server-rendering). |
 | `dehydrate()` | The answer as plain data for the page: see [Server rendering](#server-rendering). |
 
-The three reads are state like any other: a component, a `$derived` and an `$effect` that read them update when they change. A common check is `loading && !current`: the first load, with nothing to show yet. Once there is data, `loading` means "fetching again behind it".
+The three reads are state like any other: a component, a `$derived` and an `$effect` that read them update when they change. The three share one version: what reads only `current` runs again when `loading` or `error` changes, so a refetch runs it twice even when the data is the same. A `$derived` of `current` changes only when `current` does, so what reads that `$derived` does not run again. A common check is `loading && !current`: the first load, with nothing to show yet. Once there is data, `loading` means "fetching again behind it".
 
 ## Options
 
@@ -316,7 +316,7 @@ A resource never fetches on the server, and while a component hydrates it shows 
 
 To have the data in the HTML, **fetch it on the server and send it to the browser**:
 
-- `load()` fetches for the current source value, on the server too, keeps the answer, and gives the data. It gives `undefined` if the source is idle or the request failed, and never rejects. What is rendered after it shows the data, with `loading` false.
+- `load()` fetches for the current source value, on the server too, keeps the answer, and gives the data. It gives `undefined` if the source is idle or the request failed, and never rejects. What is rendered after it shows the data, with `loading` false. If a later `load()`, `refetch()` or change of source replaced its request, it waits for the newest one and gives its data, so a `refetch()` on a timer that is faster than the request keeps `load()` waiting: call it where nothing else refetches (a loader, a Server Component).
 - `dehydrate()` gives the answer as plain data, `{ key, data }`, which the page carries to the browser in the way the framework passes data.
 - The browser gives it back as the `hydrate` option.
 

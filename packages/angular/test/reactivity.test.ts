@@ -1,6 +1,6 @@
 import { ApplicationRef, computed, signal as signalOf, createEnvironmentInjector, EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   MediaQuery,
   ReactiveDate,
@@ -164,6 +164,17 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(view()).toBe('done:B');
     expect(asked).toEqual(['a', 'b']);
+  });
+
+  it('types: current is T with initial, T | undefined without', () => {
+    const withInitial = resource(() => 1, () => Promise.resolve('x'), { initial: 'y' });
+    expectTypeOf(withInitial.current).toEqualTypeOf<string>();
+    const without = resource(() => 1, () => Promise.resolve('x'));
+    expectTypeOf(without.current).toEqualTypeOf<string | undefined>();
+    const aloneInitial = resource(() => Promise.resolve(1), { initial: 0 });
+    expectTypeOf(aloneInitial.current).toEqualTypeOf<number>();
+    const alone = resource(() => Promise.resolve(1));
+    expectTypeOf(alone.current).toEqualTypeOf<number | undefined>();
   });
 
   it('clear is a method, not a read: it drops the data of a user', async () => {

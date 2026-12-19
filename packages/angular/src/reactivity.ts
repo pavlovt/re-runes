@@ -166,7 +166,7 @@ function followedArgs(args: unknown[]): [never, never, never] {
 }
 
 /** Server data followed by Angular: `current`, `loading` and `error` are reads, the methods are not. */
-export class Resource<T> extends core.Resource<T> {
+export class Resource<T, Current extends T | undefined = T | undefined> extends core.Resource<T, Current> {
   constructor(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>);
   constructor(
     source: () => unknown,
@@ -180,7 +180,16 @@ export class Resource<T> extends core.Resource<T> {
 }
 
 /** A fetch that follows state; see `resource` of `@re-runes/core/reactivity`. */
+export function resource<T>(
+  fetcher: (context: core.ResourceContext) => Promise<T>,
+  options: core.ResourceOptions<T> & { initial: NoInfer<T> },
+): core.Resource<T, T>;
 export function resource<T>(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>): core.Resource<T>;
+export function resource<S, T>(
+  source: () => S,
+  fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,
+  options: core.ResourceOptions<T> & { initial: NoInfer<T> },
+): core.Resource<T, T>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick, ref } from 'vue';
-import { expect, it, vi } from 'vitest';
+import { expect, expectTypeOf, it, vi } from 'vitest';
 import { resource } from '@re-runes/vue/reactivity';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -145,6 +145,17 @@ it('a source that throws is an error, not an exception in the write that caused 
   await nextTick();
   expect(w.get('#r').text()).toBe('-:bad source');
   w.unmount();
+});
+
+it('types: current is T with initial, T | undefined without', () => {
+  const withInitial = resource(() => 1, () => Promise.resolve('x'), { initial: 'y' });
+  expectTypeOf(withInitial.current).toEqualTypeOf<string>();
+  const without = resource(() => 1, () => Promise.resolve('x'));
+  expectTypeOf(without.current).toEqualTypeOf<string | undefined>();
+  const aloneInitial = resource(() => Promise.resolve(1), { initial: 0 });
+  expectTypeOf(aloneInitial.current).toEqualTypeOf<number>();
+  const alone = resource(() => Promise.resolve(1));
+  expectTypeOf(alone.current).toEqualTypeOf<number | undefined>();
 });
 
 it('clear is a method, not a read: it drops the data of a user', async () => {
