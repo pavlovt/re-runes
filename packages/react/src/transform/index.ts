@@ -774,7 +774,7 @@ class Transform {
     const at = value.parentPath!;
     const { node } = at;
     let key: t.Node;
-    let computed = false;
+    let computed: boolean;
     if (
       (t.isClassProperty(node) || t.isClassPrivateProperty(node) || t.isClassAccessorProperty(node)) &&
       value.key === 'value'

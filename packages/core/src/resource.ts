@@ -505,6 +505,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
         `re-runes: the source of ${this.#name} gave a value that cannot be turned into JSON, which is the ` +
           `cache key of its answer (${String(failure)}). Give a value of plain data, ` +
           'such as ids and strings, and have the fetcher look the rest up.',
+        { cause: failure },
       );
     }
   }

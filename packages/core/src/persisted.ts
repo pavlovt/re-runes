@@ -173,7 +173,9 @@ export class Persisted<T> {
       // for a missing key, and not over text that could not be read.
       try {
         this.#unread = this.#serialize(value);
-      } catch {}
+      } catch {
+        // Nothing to compare with: go on and replace.
+      }
     }
     this.#replace(proxy(value));
     return true;

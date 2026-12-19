@@ -41,6 +41,8 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run size
 
   # @re-runes/vue reads two things that Vue does not document (`dep.activeLink` for
   # `$effect.tracking()`, and `pauseTracking` of @vue/reactivity), and its peer range takes every

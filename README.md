@@ -173,6 +173,8 @@ npm test
 npm run typecheck
 ```
 
+`npm run lint` checks the sources, and `npm run size` checks the gzipped size of each package against its budget in `scripts/size.mjs` (run it after the build).
+
 The examples in `examples/next` and `examples/vite` have their own `npm test`, which runs them in a browser. [DESIGN.md](DESIGN.md) explains the decisions, [ROADMAP.md](ROADMAP.md) the plan.
 
 ## License

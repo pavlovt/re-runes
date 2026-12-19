@@ -20,6 +20,7 @@ export function devtools(state: object, options: DevtoolsOptions): () => void {
     throw new Error(
       're-runes: devtools(state) needs state: an object or array made by $state. ' +
         'A class instance is not shown (its fields are signals), and a $state number or string is copied when it is passed.',
+      { cause: error },
     );
   }
 }
