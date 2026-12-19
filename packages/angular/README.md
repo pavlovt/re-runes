@@ -66,7 +66,7 @@ No service, no provider. For state of one request or one part of the app, use a 
 
 ## Reactive built-ins
 
-`@re-runes/angular/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery` and `createSubscriber`. `@re-runes/angular/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
+`@re-runes/angular/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `resource`, `MediaQuery` and `createSubscriber`. `@re-runes/angular/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values. [`resource`](https://github.com/pavlovt/re-runes/blob/main/docs/resource.md) is server data as state: a fetch that follows state, with `loading`, `error` and a cache. A value follows the browser for as long as the component or service that made it lives, and for ever when it is made at module level.
 
 ## Server rendering
 

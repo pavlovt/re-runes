@@ -139,6 +139,7 @@ No provider, no hook, no selector. Import `$state` from `@re-runes/vue` or `@re-
 ## Also
 
 - `$inspect` for logging changes while developing.
+- [`resource`](docs/resource.md): server data as state. A fetch that follows state, with `loading` and `error`, a cache, aborting, and server-rendered data that is not fetched again, in all three frameworks.
 - [`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`](docs/reactivity.md) from `@re-runes/react/reactivity`, and the same in `@re-runes/vue/reactivity` and `@re-runes/angular/reactivity`.
 - [A store per request](docs/server-components.md#a-store-per-request) with `createContextStore` in React, and `provideRunesServer()` in Angular for the [request guard](docs/angular-server-rendering.md).
 - [An ESLint plugin](docs/eslint.md) for React, `@re-runes/react/eslint`.

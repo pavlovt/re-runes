@@ -46,6 +46,7 @@ No provider, no hook, no selector.
 ## Also
 
 - `$inspect` for logging changes while developing.
+- [`resource`](https://github.com/pavlovt/re-runes/blob/main/docs/resource.md) from `@re-runes/react/reactivity`: server data as state. A fetch that follows state, with `loading` and `error`, a cache, aborting, and server-rendered data that is not fetched again.
 - [`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`](https://github.com/pavlovt/re-runes/blob/main/docs/reactivity.md) from `@re-runes/react/reactivity`.
 - [A store per request](https://github.com/pavlovt/re-runes/blob/main/docs/server-components.md#a-store-per-request) with `createContextStore`.
 - [An ESLint plugin](https://github.com/pavlovt/re-runes/blob/main/docs/eslint.md), `@re-runes/react/eslint`.

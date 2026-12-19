@@ -1,6 +1,6 @@
 # @re-runes/core
 
-The runtime that [re-runes](https://github.com/pavlovt/re-runes) is built on: a small push-pull signal graph, the proxies behind `$state`, effects and their owners, and the reactive built-ins (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `persisted`, `searchParam`, `MediaQuery`, the window values) and the Redux DevTools bridge.
+The runtime that [re-runes](https://github.com/pavlovt/re-runes) is built on: a small push-pull signal graph, the proxies behind `$state`, effects and their owners, and the reactive built-ins (`ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `persisted`, `searchParam`, `resource`, `MediaQuery`, the window values) and the Redux DevTools bridge.
 
 It knows no framework. Most people want a framework package instead:
 

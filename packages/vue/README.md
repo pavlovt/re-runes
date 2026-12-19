@@ -85,7 +85,7 @@ export class Todo {
 
 ## Reactive built-ins
 
-`@re-runes/vue/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `MediaQuery` and `createSubscriber`. `@re-runes/vue/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values.
+`@re-runes/vue/reactivity` has `ReactiveMap`, `ReactiveSet`, `ReactiveDate`, `ReactiveURL`, `ReactiveURLSearchParams`, `persisted`, `searchParam`, `resource`, `MediaQuery` and `createSubscriber`. `@re-runes/vue/reactivity/window` has `innerWidth`, `scrollY`, `online` and the other window values. They work as in `@re-runes/react`, with `.current` for values. [`resource`](https://github.com/pavlovt/re-runes/blob/main/docs/resource.md) is server data as state: a fetch that follows state, with `loading`, `error` and a cache.
 
 `ReactiveMap` and `ReactiveSet` are Vue's own reactive collections. The rest are built on `@re-runes/core` and reach Vue through a bridge. A bridged value follows the browser (a listener on a `MediaQuery`) for as long as the component that made it lives, and for ever when it is made at module level.
 
