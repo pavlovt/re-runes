@@ -262,7 +262,7 @@
     "@babel/traverse": "^7.29.17",
     "@babel/types": "^7.29.17",
     "@re-runes/core": "0.13.0",
-    "unplugin": "^3.7.0"
+    "unplugin": "^3.8.0"
   },
   "peerDependenciesMeta": {
     "eslint": {
