@@ -158,7 +158,7 @@ export function shallowRef<T>(initial: T): Handle<T> {
   return new Handle(signal(initial), (v) => v);
 }
 
-export function reactive<T extends object>(initial: T): T {
+export function reactive<T>(initial: T): T {
   return deep(initial);
 }
 

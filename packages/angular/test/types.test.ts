@@ -53,4 +53,17 @@ describe('types of the generated code', () => {
       `),
     ).toEqual([]);
   });
+
+  it('a $state of a nullable object that is never assigned has no constraint error', () => {
+    expect(
+      errors(`
+        import { $state } from '@re-runes/angular';
+        interface Foo { a: number }
+        export function f() {
+          const x = $state<Foo | null>({ a: 1 });
+          return x;
+        }
+      `),
+    ).toEqual([]);
+  });
 });
