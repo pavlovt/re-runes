@@ -1,6 +1,6 @@
 // The runtime that generated code uses. Not for hand-written imports.
 
-import { pauseTracking, resetTracking } from '@vue/reactivity';
+import { computed as plainComputed, pauseTracking, resetTracking } from '@vue/reactivity';
 import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
 
 // Replaced by the bundler, as in Vue.
@@ -115,16 +115,27 @@ export function batch<T>(fn: () => T): T {
  * A `$derived` that is assigned: the assigned value stands until what it is computed from changes.
  * It is lazy and makes no watcher. Each run of the computation gives a new box, and an assigned
  * value is kept with the box that stood when it was assigned, so it counts only while that box is
- * still the current one.
+ * still the current one. The box holds the error when the computation throws, so that a write
+ * never throws it and a read does. The computed is the plain one of `@vue/reactivity`: Vue's own
+ * does not cache while a component is set up on the server, and each read would give a new box.
  */
 export function writableDerived<T>(fn: () => T): WritableComputedRef<T> {
-  const boxed = computed(() => ({ value: fn() }));
+  const boxed = plainComputed((): { value: T } | { error: unknown } => {
+    try {
+      return { value: fn() };
+    } catch (error) {
+      return { error };
+    }
+  });
   const assigned = shallowRef<{ box: object; value: T }>();
   return computed({
     get: () => {
-      const box = boxed.value;
+      // Read first, so that a reader follows a write also while the computation throws.
       const kept = assigned.value;
-      return kept && kept.box === box ? kept.value : box.value;
+      const box = boxed.value;
+      if (kept && kept.box === box) return kept.value;
+      if ('error' in box) throw box.error;
+      return box.value;
     },
     set: (value: T) => {
       // A write inside an effect must not make the effect follow the computation.

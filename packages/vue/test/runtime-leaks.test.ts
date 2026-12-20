@@ -84,6 +84,44 @@ describe('a $derived that is assigned (VUE-1)', () => {
   });
 });
 
+describe('a $derived that is assigned, whose function throws (VUE-1)', () => {
+  const make = () => {
+    const list = ref<{ name: string }[]>([]);
+    const derived = writableDerived(() => list.value[0]!.name);
+    return { list, derived };
+  };
+
+  it('throws the real error on a read, and not on a write', () => {
+    const { derived } = make();
+    expect(() => derived.value).toThrow(/reading 'name'/);
+    expect(() => (derived.value = 'x')).not.toThrow();
+    expect(derived.value).toBe('x');
+  });
+
+  it('shows a later write to its readers', async () => {
+    const { derived } = make();
+    const seen: string[] = [];
+    const stop = watchEffect(() => {
+      try {
+        seen.push(derived.value);
+      } catch {
+        seen.push('error');
+      }
+    });
+    derived.value = 'first';
+    await nextTick();
+    expect(seen).toEqual(['error', 'first']);
+    stop();
+  });
+
+  it('gives the value again when the inputs change', () => {
+    const { list, derived } = make();
+    expect(() => derived.value).toThrow();
+    list.value = [{ name: 'a' }];
+    expect(derived.value).toBe('a');
+  });
+});
+
 describe('a value that the bridge follows (VUE-2.2)', () => {
   it('makes at most one deep read per change, however often it is read', async () => {
     const state = proxy({ a: { b: 1 } });
@@ -135,6 +173,31 @@ describe('the searchParams of a ReactiveURL (VUE-3.2)', () => {
     expect([hrefRuns, paramsRuns]).toEqual([1, 1]);
     stopHref();
     stopParams();
+  });
+
+  it('does not start when it is first read after the component has gone', async () => {
+    let url!: ReactiveURL;
+    const Comp = defineComponent({
+      setup() {
+        url = new ReactiveURL('https://a.com/?x=1');
+        return () => h('div', url.href);
+      },
+    });
+    const wrapper = mount(Comp);
+    await tick();
+    wrapper.unmount();
+    await tick();
+    let runs = 0;
+    const stop = watchEffect(() => {
+      void url.searchParams.get('x');
+      runs++;
+    });
+    url.searchParams.set('x', '2');
+    await tick();
+    url.search = '?x=3';
+    await tick();
+    expect(runs).toBe(1);
+    stop();
   });
 
   it('still follows while the component lives', async () => {
