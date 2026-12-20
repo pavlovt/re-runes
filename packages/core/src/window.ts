@@ -59,6 +59,8 @@ export const online = value(() => window.navigator.onLine, on('online', 'offline
 export const devicePixelRatio = value(
   () => window.devicePixelRatio,
   (update) => {
+    // Not every environment has it, e.g. jsdom: the value is then read, but not followed.
+    if (typeof window.matchMedia !== 'function') return () => {};
     let list: MediaQueryList | null = null;
     const watch = () => {
       list?.removeEventListener('change', changed);

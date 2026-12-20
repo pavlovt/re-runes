@@ -33,6 +33,9 @@ const isEnvelope = (data: unknown): data is { version: number; value?: unknown }
   return (keys.length === 2 && 'value' in data) || keys.length === 1;
 };
 
+/** The live instances of this document, so that one that writes can tell the others. */
+const live = new Set<WeakRef<Persisted<unknown>>>();
+
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
  * deeply, as `$state`. Create it at module level, or in a component with
@@ -88,7 +91,10 @@ export class Persisted<T> {
       },
     );
     this.#state.hold(this.#value);
-    if (!onServer()) this.#load();
+    if (!onServer()) {
+      live.add(new WeakRef(this as unknown as Persisted<unknown>));
+      this.#load();
+    }
   }
 
   get current(): T {
@@ -235,6 +241,18 @@ export class Persisted<T> {
       this.#unread = undefined;
     } catch (error) {
       warn(`"${this.#id()}" could not be stored (${String(error)}).`);
+      return;
+    }
+    this.#tell(id);
+  }
+
+  /** Others of this document with the same storage and key hear it, as from a `storage` event. */
+  #tell(id: string): void {
+    const storage = this.#storage();
+    for (const ref of live) {
+      const other = ref.deref();
+      if (!other) live.delete(ref);
+      else if (other !== (this as unknown) && other.#loaded === id && other.#storage() === storage) other.#load();
     }
   }
 }

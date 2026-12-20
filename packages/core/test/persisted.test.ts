@@ -271,6 +271,68 @@ test('versioned persisted with undefined value reads back without version warnin
   warn.mockRestore();
 });
 
+test('two persisted with one key hear each other, as from a storage event', async () => {
+  const first = persisted('shared', { n: 0 });
+  const second = persisted('shared', { n: 0 });
+  const seen: number[] = [];
+  const stop = effect(() => void seen.push(second.current.n));
+
+  first.current.n = 5;
+  await tick();
+  expect(JSON.parse(window.localStorage.getItem('shared')!)).toEqual({ n: 5 });
+  expect(second.current.n).toBe(5);
+  expect(seen).toEqual([0, 5]);
+  // Separate objects, as their initial and options may differ.
+  expect(second).not.toBe(first);
+  stop();
+});
+
+test('neither of two persisted with one key overwrites the other\'s newer value', async () => {
+  const first = persisted('pair', { a: 0, b: 0 });
+  const second = persisted('pair', { a: 0, b: 0 });
+
+  first.current.a = 1;
+  await tick();
+  second.current.b = 2;
+  await tick();
+  expect(JSON.parse(window.localStorage.getItem('pair')!)).toEqual({ a: 1, b: 2 });
+  expect(first.current).toEqual({ a: 1, b: 2 });
+});
+
+test('a removed key reaches the other persisted with the same key', async () => {
+  const first = persisted<number | undefined>('gone', 4);
+  const second = persisted<number | undefined>('gone', 4);
+  first.current = 6;
+  await tick();
+  expect(second.current).toBe(6);
+  first.current = undefined;
+  await tick();
+  expect(window.localStorage.getItem('gone')).toBeNull();
+  expect(second.current).toBe(4);
+});
+
+test('two persisted with one key that change in the same turn end with the value that is flushed first', async () => {
+  const first = persisted('same-turn', 0);
+  const second = persisted('same-turn', 0);
+  first.current = 1;
+  second.current = 2;
+  await tick();
+  expect(window.localStorage.getItem('same-turn')).toBe('1');
+  expect(first.current).toBe(1);
+  expect(second.current).toBe(1);
+});
+
+test('persisted with another key or another storage do not hear each other', async () => {
+  const local = persisted('mixed', 0);
+  const session = persisted('mixed', 0, { storage: 'session' });
+  const other = persisted('mixed-other', 0);
+  local.current = 3;
+  await tick();
+  expect(session.current).toBe(0);
+  expect(other.current).toBe(0);
+  expect(window.sessionStorage.getItem('mixed')).toBeNull();
+});
+
 test('types', () => {
   expectTypeOf(persisted('n', 0)).toEqualTypeOf<Persisted<number>>();
   expectTypeOf(persisted('n', 0).current).toEqualTypeOf<number>();

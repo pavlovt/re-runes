@@ -136,3 +136,13 @@ test('a change to one parameter does not wake the others', () => {
   stopPage();
   stopSort();
 });
+
+test('sets the parameter on a page whose path begins with two slashes', () => {
+  window.history.replaceState(null, '', `${window.location.origin}//other/path?x=1#top`);
+  const page = searchParam('page', { default: 1, parse: Number });
+  page.current = 2;
+  expect(window.location.href).toBe(`${window.location.origin}//other/path?x=1&page=2#top`);
+  expect(page.current).toBe(2);
+  page.current = 1;
+  expect(window.location.href).toBe(`${window.location.origin}//other/path?x=1#top`);
+});

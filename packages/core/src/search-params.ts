@@ -93,7 +93,10 @@ export class SearchParam<T> extends ReactiveValue<T> {
     }
     const search = writeParam(window.location.search, this.#name, next, this.#options);
     if (search === window.location.search) return;
-    const url = `${window.location.pathname}${search}${window.location.hash}`;
+    // Not the path as text: one that begins with `//` would be read as a host.
+    const target = new URL(window.location.href);
+    target.search = search;
+    const url = target.href;
     if (this.#options.history === 'push') window.history.pushState(window.history.state, '', url);
     else window.history.replaceState(window.history.state, '', url);
     batch(() => void window.dispatchEvent(new Event(CHANGED)));
