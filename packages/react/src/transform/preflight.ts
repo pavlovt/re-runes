@@ -65,5 +65,9 @@ export function marksTheFile(statement: t.Statement): boolean {
 export function importsTheRuntime(statement: t.Statement): boolean {
   if (!t.isImportDeclaration(statement) || statement.importKind === 'type') return false;
   const source = statement.source.value;
-  return source === `${PACKAGE}/query` || source === `${PACKAGE}/devtools`;
+  if (source !== `${PACKAGE}/query` && source !== `${PACKAGE}/devtools`) return false;
+  return (
+    statement.specifiers.length === 0 ||
+    statement.specifiers.some((s) => !t.isImportSpecifier(s) || s.importKind !== 'type')
+  );
 }

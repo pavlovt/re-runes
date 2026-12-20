@@ -165,6 +165,8 @@ class Transform {
   private readonly fields: Field[] = [];
   /** Whether calling a function of this file may read module state. */
   private readonly readsState = new Map<Binding, boolean>();
+  /** How many times looking at a function met one that was already being looked at. */
+  private cycles = 0;
   private factoryHook: Binding | null = null;
   private readonly helpers = new Map<string, t.Identifier>();
   /** All bound, referenced, and global names across the file. */
@@ -738,11 +740,16 @@ class Transform {
   private requireRuneFile(
     node: t.Node,
     what = 'state declared outside a component or custom hook can be shared between files, so it',
+    elsewhere = '',
   ): void {
     if (RUNE_FILE.test(this.filename)) return;
     const file = this.filename.split(/[\\/]/).pop()!;
     const renamed = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
-    this.fail(`${what} must be in a *.rune file: rename ${file} to ${renamed}`, node);
+    // A test or story runner finds its files by name, so a renamed one would be lost.
+    const advice = /\.(test|spec|stories)\./.test(file)
+      ? 'move it into a separate *.rune.ts file and import it'
+      : `rename ${file} to ${renamed}`;
+    this.fail(`${what} must be in a *.rune file: ${advice}${elsewhere}`, node);
   }
 
   /**
@@ -777,7 +784,9 @@ class Transform {
         const callee = unwrapTypeParent(reference);
         if (callee.key !== 'callee') continue;
         const made = callee.parentPath;
-        if (!made?.isNewExpression() && !(made?.isCallExpression() && MODULE_VALUES.has(name))) continue;
+        const calls = made?.isCallExpression() || made?.isOptionalCallExpression();
+        if (!made?.isNewExpression() && !(calls && MODULE_VALUES.has(name))) continue;
+        const written = namespace ? `${binding.identifier.name}.${name}` : binding.identifier.name;
         const expr = unwrapTypeParent(made);
         const holder = expr.parentPath!;
         if (
@@ -794,17 +803,20 @@ class Transform {
               : 'the field';
           this.fail(
             `a ${name} in a plain field is not seen by components that hold the instance: write ` +
-              `${field} = $state(new ${name}(…))`,
+              `${field} = $state(new ${written}(…))`,
             made.node,
           );
         }
         if (this.unitAround(path)) continue;
         // These are made by a call, and only at the top level are they shared.
-        if (made.isCallExpression() && !atModuleLevel(made)) continue;
+        if (!made.isNewExpression() && !atModuleLevel(made)) continue;
         const article = /^[aeiou]/i.test(name) ? 'an' : 'a';
         this.requireRuneFile(
           reference.node,
           `${article} ${name} made outside a component or custom hook can be shared between files, so it`,
+          made.isNewExpression()
+            ? ', or make it inside a component or a hook'
+            : ', or make it inside a function, a component or a hook',
         );
       }
     }
@@ -1479,8 +1491,14 @@ class Transform {
     const known = this.readsState.get(binding);
     if (known !== undefined) return known;
     const fn = localFunction(binding);
-    if (!fn || seen.has(binding)) return false;
+    if (!fn) return false;
+    if (seen.has(binding)) {
+      // It is still being looked at, or was looked at: what it reads is not known here.
+      this.cycles++;
+      return false;
+    }
     const outermost = seen.size === 0;
+    const cycles = this.cycles;
     seen.add(binding);
     let reads = false;
     fn.traverse({
@@ -1493,9 +1511,9 @@ class Transform {
         if (reads) path.stop();
       },
     });
-    // A false answer reached while a function that calls this one is still being
-    // looked at may only be that cycle, so only the outermost call keeps one.
-    if (reads || outermost) this.readsState.set(binding, reads);
+    // A false answer reached by way of a function that is still being looked at may
+    // only be that cycle, so it is kept only by the outermost call, or if no cycle was met.
+    if (reads || outermost || this.cycles === cycles) this.readsState.set(binding, reads);
     return reads;
   }
 

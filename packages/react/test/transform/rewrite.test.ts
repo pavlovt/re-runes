@@ -412,3 +412,29 @@ describe('a rune file that imports only the query or devtools entry', () => {
     expect(transform(code, 'q.ts')).toBeNull();
   });
 });
+
+describe('a long chain of functions', () => {
+  test('is looked at once for each function, not once for each caller', async () => {
+    const babel: any = await import('@babel/traverse');
+    const NodePath = (babel.default?.NodePath ?? babel.NodePath) as { prototype: { traverse: (...a: unknown[]) => unknown } };
+    const n = 300;
+    const fns = Array.from({ length: n }, (_, i) =>
+      i === n - 1 ? `function f${i}() { return 1; }` : `function f${i}() { return f${i + 1}(); }`,
+    ).join('\n');
+    const components = Array.from({ length: n }, (_, i) => `export function C${i}() { return <p>{f${i}()}</p>; }`).join('\n');
+    const code = `${RUNES}export const keep = $state(0);\n${fns}\n${components}`;
+    const original = NodePath.prototype.traverse;
+    let walks = 0;
+    NodePath.prototype.traverse = function (this: unknown, ...args: unknown[]) {
+      walks++;
+      return original.apply(this, args);
+    };
+    try {
+      transform(code, 'a.rune.tsx');
+    } finally {
+      NodePath.prototype.traverse = original;
+    }
+    // One walk of each function is n. Looking at the chain again for each caller is n * n / 2.
+    expect(walks).toBeLessThan(n * 4);
+  });
+});

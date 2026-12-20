@@ -230,14 +230,48 @@ describe('reactive values made at the module level of a plain file', () => {
     expect(error!.frame).toContain(line);
   });
 
+  test.each([
+    ['theme.test.ts', 'theme.test.rune.ts'],
+    ['theme.spec.tsx', 'theme.spec.rune.tsx'],
+    ['button.stories.tsx', 'button.stories.rune.tsx'],
+  ])('%s is not told to be renamed, which would hide it from the test runner', (file, renamed) => {
+    const code = `${R}export const theme = persisted('theme', {});`;
+    expect(() => transform(code, file)).toThrow('move it into a separate *.rune.ts file and import it');
+    expect(() => transform(code, file)).not.toThrow(renamed);
+    expect(() => transform(code, file)).toThrow('inside a function, a component or a hook');
+  });
+
+  test('a new is told it can be made in a component or a hook, not in any function', () => {
+    const code = `${NS}export const m = new R.ReactiveMap();`;
+    expect(() => transform(code, 'm.ts')).toThrow('rename m.ts to m.rune.ts, or make it inside a component or a hook');
+  });
+
+  test('a rune in a test file is not told to rename it either', () => {
+    expect(() => transform(inModule('const a = $state(0);'), 'a.test.ts')).toThrow('move it into a separate *.rune.ts file');
+  });
+
+  test('the field advice names the class as it is written', () => {
+    const code = `${NS}${RUNES}export class A { done = $state(false); byId = new R.ReactiveMap(); }`;
+    expect(() => transform(code, 'a.rune.ts')).toThrow('byId = $state(new R.ReactiveMap(…))');
+  });
+
+  test.each([
+    ['an optional call', `${R}export const theme = persisted?.('theme', {});`, 'persisted?.'],
+    ['an optional namespace call', `${NS}export const theme = R.persisted?.('theme', {});`, 'R.persisted?.'],
+    ['an arrow called at once', `${R}export const theme = (() => persisted('theme', {}))();`, 'persisted('],
+    ['an async function called at once', `${R}export const theme = (async function () { return persisted('theme', {}); })();`, 'persisted('],
+  ])('%s at the module level', (_, code, at) => {
+    expect(() => transform(code, 'theme.ts')).toThrow('must be in a *.rune file');
+    expect(() => transform(code, 'theme.ts')).toThrow(at);
+  });
+
+  test('a function that is only made at the module level is still a function', () => {
+    expect(() => transform(`${R}export const make = (() => () => persisted('theme', {}))();`, 'theme.ts')).not.toThrow();
+  });
+
   test('the same code is allowed in a rune file', () => {
     expect(() => transform(`${R}export const theme = persisted('theme', {});`, 'theme.rune.ts')).not.toThrow();
     expect(() => transform(`${NS}export const m = new R.ReactiveMap();`, 'm.rune.ts')).not.toThrow();
-  });
-
-  test('a namespace new in a plain field of a rune class says to use $state', () => {
-    const code = `${NS}${RUNES}export class A { done = $state(false); byId = new R.ReactiveMap(); }`;
-    expect(() => transform(code, 'a.rune.ts')).toThrow('byId = $state(new ReactiveMap(…))');
   });
 
   test.each([

@@ -106,7 +106,12 @@ export function inTypePosition(path: NodePath): boolean {
  */
 export function atModuleLevel(path: NodePath): boolean {
   for (let p = path.parentPath; p; p = p.parentPath) {
-    if (p.isFunction()) return false;
+    if (p.isFunction()) {
+      // A function called where it stands runs with the module.
+      const call = p.parentPath;
+      if (p.key === 'callee' && call && (call.isCallExpression() || call.isOptionalCallExpression())) continue;
+      return false;
+    }
     if (
       (p.isClassProperty() || p.isClassPrivateProperty() || p.isClassAccessorProperty()) &&
       !p.node.static
