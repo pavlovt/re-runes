@@ -1,7 +1,7 @@
 // The runtime that generated code uses. Not for hand-written imports.
 
 import { pauseTracking, resetTracking } from '@vue/reactivity';
-import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watch, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
+import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
 
 // Replaced by the bundler, as in Vue.
 declare const process: { env: { NODE_ENV?: string } };
@@ -64,12 +64,24 @@ export function effectPre(fn: () => Cleanup): void {
 export function effectRoot(fn: () => Cleanup): () => void {
   const scope = effectScope(true);
   let cleanup: Cleanup;
-  scope.run(() => {
-    cleanup = fn();
-  });
-  return () => {
-    if (typeof cleanup === 'function') cleanup();
+  try {
+    scope.run(() => {
+      cleanup = fn();
+    });
+  } catch (error) {
+    // No stop function reaches the caller, so what `fn` made would run for ever.
     scope.stop();
+    throw error;
+  }
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      if (typeof cleanup === 'function') cleanup();
+    } finally {
+      scope.stop();
+    }
   };
 }
 
@@ -99,18 +111,29 @@ export function batch<T>(fn: () => T): T {
   return fn();
 }
 
-const UNSET = Symbol('unset');
-
-/** A `$derived` that is assigned: the assigned value stands until what it is computed from changes. */
+/**
+ * A `$derived` that is assigned: the assigned value stands until what it is computed from changes.
+ * It is lazy and makes no watcher. Each run of the computation gives a new box, and an assigned
+ * value is kept with the box that stood when it was assigned, so it counts only while that box is
+ * still the current one.
+ */
 export function writableDerived<T>(fn: () => T): WritableComputedRef<T> {
-  const derived = computed(fn);
-  const assigned = shallowRef<T | typeof UNSET>(UNSET);
-  // What the computation reads has changed: it wins again.
-  watch(derived, () => (assigned.value = UNSET), { flush: 'sync' });
+  const boxed = computed(() => ({ value: fn() }));
+  const assigned = shallowRef<{ box: object; value: T }>();
   return computed({
-    get: () => (assigned.value === UNSET ? derived.value : assigned.value),
+    get: () => {
+      const box = boxed.value;
+      const kept = assigned.value;
+      return kept && kept.box === box ? kept.value : box.value;
+    },
     set: (value: T) => {
-      assigned.value = value;
+      // A write inside an effect must not make the effect follow the computation.
+      pauseTracking();
+      try {
+        assigned.value = { box: boxed.value, value };
+      } finally {
+        resetTracking();
+      }
     },
   });
 }
@@ -126,13 +149,29 @@ export function snapshot<T>(value: T): T {
 }
 
 function copy(value: unknown, follow: boolean, seen: Map<object, unknown>): unknown {
-  const raw = follow ? value : toRaw(value);
+  let raw = follow ? value : toRaw(value);
+  // A ref gives what it holds. A ref that holds itself gives nothing.
+  for (const refs = new Set<unknown>(); isRef(raw); raw = follow ? raw.value : toRaw(raw.value)) {
+    if (refs.has(raw)) return undefined;
+    refs.add(raw);
+  }
   if (raw === null || typeof raw !== 'object') return raw;
   const object = raw as object & { toJSON?: () => unknown };
   if (seen.has(object)) return seen.get(object);
-  if (isRef(object)) return copy(object.value, follow, seen);
   if (object instanceof Date) return new Date(object.getTime());
-  if (typeof object.toJSON === 'function' && !Array.isArray(object)) return object.toJSON();
+  if (object instanceof RegExp) {
+    const out = new RegExp(object.source, object.flags);
+    out.lastIndex = object.lastIndex;
+    return out;
+  }
+  if (object instanceof DataView) return new DataView(object.buffer.slice(object.byteOffset, object.byteOffset + object.byteLength));
+  if (ArrayBuffer.isView(object)) return (object as Uint8Array).slice();
+  if (object instanceof ArrayBuffer) return object.slice(0);
+  if (typeof object.toJSON === 'function' && !Array.isArray(object)) {
+    const json = object.toJSON();
+    // What it gives can hold live state: copy that too.
+    if (json !== object) return copy(json, follow, seen);
+  }
   if (object instanceof Map) {
     const out = new Map();
     seen.set(object, out);
@@ -147,7 +186,12 @@ function copy(value: unknown, follow: boolean, seen: Map<object, unknown>): unkn
   }
   const out: Record<string, unknown> | unknown[] = Array.isArray(object) ? [] : {};
   seen.set(object, out);
-  for (const key of Object.keys(object)) (out as Record<string, unknown>)[key] = copy((object as Record<string, unknown>)[key], follow, seen);
+  for (const key of Object.keys(object)) {
+    const item = copy((object as Record<string, unknown>)[key], follow, seen);
+    // A plain assignment of `__proto__` would replace the prototype of the copy.
+    if (key === '__proto__') Object.defineProperty(out, key, { value: item, writable: true, enumerable: true, configurable: true });
+    else (out as Record<string, unknown>)[key] = item;
+  }
   return out;
 }
 

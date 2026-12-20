@@ -7,6 +7,9 @@ import { snapshot, untrack } from './internal';
 
 export type { DevtoolsOptions };
 
+// Replaced by the bundler, as in Vue.
+declare const process: { env: { NODE_ENV?: string } };
+
 /**
  * Sends the state to Redux DevTools after each change (changes made together are one), and
  * applies a jump in time or a reset from the extension back to it. `state` is an object or an
@@ -14,7 +17,7 @@ export type { DevtoolsOptions };
  * in a `*.rune.ts` file. Returns a function that stops it.
  */
 export function devtools(state: object, options: DevtoolsOptions): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (process.env.NODE_ENV === 'production' || typeof window === 'undefined') return () => {};
   if (!isReactive(state)) {
     throw new Error(
       're-runes: devtools(state) needs state: an object or array made by $state. ' +

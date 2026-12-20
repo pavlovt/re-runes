@@ -50,29 +50,47 @@ function finishLate(): void {
 }
 
 const bridges = new WeakMap<object, Map<PropertyKey, Bridge>>();
+/** An owner's own objects, such as the `searchParams` of a URL: they stop with it. */
+const parts = new WeakMap<object, Set<object>>();
+/** Owners whose scope has ended: a bridge made for one afterwards does not start. */
+const gone = new WeakSet<object>();
+
+function release(owner: object): void {
+  gone.add(owner);
+  for (const bridge of bridges.get(owner)?.values() ?? []) {
+    bridge.stop?.();
+    bridge.stop = undefined;
+    bridge.dead = true;
+  }
+  for (const part of parts.get(owner) ?? []) release(part);
+}
 
 /** Call where the owner is made. Its bridges stop with the component that made it. */
 export function bridgeOwner<T extends object>(owner: T): T {
-  if (getCurrentScope()) {
-    onScopeDispose(() => {
-      for (const bridge of bridges.get(owner)?.values() ?? []) {
-        bridge.stop?.();
-        bridge.stop = undefined;
-        bridge.dead = true;
-      }
-    });
-  }
+  if (getCurrentScope()) onScopeDispose(() => release(owner));
   return owner;
 }
 
-/** Runs `read`, which reads core state, so that the Vue effect that runs this follows it. */
-export function bridgeRead<T>(owner: object, key: PropertyKey, read: () => T): T {
+/** `part` is released with `owner`. */
+function adopt(owner: object, part: object): void {
+  let set = parts.get(owner);
+  if (!set) parts.set(owner, (set = new Set()));
+  set.add(part);
+  if (gone.has(owner)) gone.add(part);
+}
+
+/**
+ * Makes the Vue effect that runs this follow what `read` reads from core state. `read` runs in the
+ * core effect, once at the start and once for each change, not for each read here: a read of a
+ * large value would otherwise copy it every time.
+ */
+export function bridgeRead(owner: object, key: PropertyKey, read: () => unknown): void {
   // Nothing follows a value on the server, and starting to would listen to a `window` that is not there.
-  if (SERVER) return read();
+  if (SERVER) return;
   let byKey = bridges.get(owner);
   if (!byKey) bridges.set(owner, (byKey = new Map()));
   let bridge = byKey.get(key);
-  if (!bridge) byKey.set(key, (bridge = { version: shallowRef(0), read, stop: undefined, dead: false }));
+  if (!bridge) byKey.set(key, (bridge = { version: shallowRef(0), read, stop: undefined, dead: gone.has(owner) }));
   bridge.read = read;
   bridge.version.value; // Vue follows this
   if (isHydrating()) {
@@ -80,7 +98,6 @@ export function bridgeRead<T>(owner: object, key: PropertyKey, read: () => T): T
     if (!appHydrating) finishLate();
   }
   if (!bridge.stop && !bridge.dead) start(bridge);
-  return read();
 }
 
 function start(bridge: Bridge): void {
@@ -117,7 +134,10 @@ export function bridged<T extends object>(
       // `url.searchParams` is an object of its own, with its own reads.
       if (value instanceof URLSearchParams) {
         let made = sub.get(value);
-        if (!made) sub.set(value, (made = bridgedParams(value)));
+        if (!made) {
+          adopt(t, value);
+          sub.set(value, (made = bridgedParams(value)));
+        }
         return made;
       }
       return value;
