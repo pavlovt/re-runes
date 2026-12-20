@@ -54,6 +54,40 @@ describe('types of the generated code', () => {
     ).toEqual([]);
   });
 
+  it('$inspect(...).with takes a callback with fewer parameters than there are values', () => {
+    expect(
+      errors(`
+        import { $inspect } from '@re-runes/angular';
+        export class A {
+          n = 1;
+          s = 'a';
+          constructor() {
+            $inspect(this.n).with((type) => console.log(type));
+            $inspect(this.n).with(() => {});
+            $inspect(this.n, this.s).with((type, v: number) => console.log(type, v));
+            $inspect(this.n, this.s).with((type, v) => console.log(type, v));
+            const log = (type: 'init' | 'update') => console.log(type);
+            $inspect(this.n).with(log);
+          }
+        }
+      `),
+    ).toEqual([]);
+  });
+
+  it('$inspect(...).with refuses a callback of the wrong type', () => {
+    expect(
+      errors(`
+        import { $inspect } from '@re-runes/angular';
+        export class A {
+          n = 1;
+          constructor() {
+            $inspect(this.n).with((type, v: string) => console.log(type, v));
+          }
+        }
+      `),
+    ).toHaveLength(1);
+  });
+
   it('a $state of a nullable object that is never assigned has no constraint error', () => {
     expect(
       errors(`
