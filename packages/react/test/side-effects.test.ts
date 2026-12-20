@@ -75,8 +75,8 @@ describe('Vue keeps the server render check', () => {
       `import { computed } from '@re-runes/vue/guarded'; console.log(computed(() => 1).value);`,
       ['node'],
     );
-    // the registration is guarded by `if (SERVER)` since the Vue request guard
-    expect(code).toMatch(/^(if \(SERVER\) )?setServerRenderCheck\(/m);
+    // the registration sits in an `if (SERVER)` block since the Vue request guard
+    expect(code).toMatch(/^\s*setServerRenderCheck\(\(\) =>/m);
   });
 
   test('batch only, for the browser', async () => {
