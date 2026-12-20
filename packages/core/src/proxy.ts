@@ -15,8 +15,8 @@ import {
   untrack,
 } from './graph';
 import { checkWrite, created, inherit, isShared } from './guard';
-import { META, emptyLike, frozenFrom, isPlain, metaOf, stateOf, unview, type Meta } from './meta';
-export { isPlain, stateOf, unview } from './meta';
+import { META, emptyLike, frozenFrom, isPlain, metaOf, stateOf, unview, unwrap, type Meta } from './meta';
+export { META, isPlain, stateOf, unview, unwrap } from './meta';
 import { snapshot } from './snapshot';
 export { COPY, snapshot } from './snapshot';
 import { readHook, rendering, snapshotMode, withSnapshots, type ReadKey } from './render-mode';
@@ -83,7 +83,7 @@ function copy(source: object): object {
     const descriptor = Reflect.getOwnPropertyDescriptor(source, key)!;
     if ('value' in descriptor) {
       descriptor.writable = true;
-      descriptor.value = unview(descriptor.value);
+      descriptor.value = unwrap(descriptor.value);
     }
     descriptor.configurable = true;
     Reflect.defineProperty(target, key, descriptor);
@@ -287,7 +287,7 @@ const arrayMethods = new Map<unknown, Method>(
 
 /** The state `value` is a view or snapshot of, as the array being searched holds it. */
 function searchable(value: unknown): unknown {
-  const state = stateOf(value);
+  const state = unwrap(stateOf(value));
   return snapshotMode() ? frozenSnapshot(state) : state;
 }
 
@@ -345,7 +345,7 @@ function handlers(meta: Meta): ProxyHandler<object> {
       const oldValue = existed?.value;
       const oldLength = Array.isArray(target) ? target.length : 0;
       const kept =
-        'value' in descriptor ? { ...descriptor, value: unview(descriptor.value) } : descriptor;
+        'value' in descriptor ? { ...descriptor, value: unwrap(descriptor.value) } : descriptor;
 
       // Reject non-configurable, non-writable properties holding a proxy so `get` in
       // snapshotMode never violates the Proxy invariant by returning a snapshot.

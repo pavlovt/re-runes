@@ -42,6 +42,17 @@ export function unview(value: unknown): unknown {
 }
 
 /**
+ * The state itself, for a view of it: of an instance, or of a proxy (Angular's, which answers `META`).
+ * Proxies hold no views. An object that only has state as its prototype (it reads `META` through
+ * the chain) is not a view: its prototype is not the state's.
+ */
+export function unwrap(value: unknown): unknown {
+  const meta = metaOf(value);
+  if (!meta || Object.getPrototypeOf(value) !== Object.getPrototypeOf(meta.target)) return value;
+  return meta.fields ? meta.target : meta.self;
+}
+
+/**
  * The state itself, for a view or a snapshot of it from render, so that it can
  * be found by identity. Anything else is returned as is.
  */

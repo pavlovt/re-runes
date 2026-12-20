@@ -21,7 +21,10 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 
 ## Behaviour
 
-- **A change to a deep object re-runs every binding that read the object**, not only the ones that read what changed.
+- **A change to a deep object re-runs every binding that read that object or one that holds it**, not only the ones that read what changed.
+- **A method read from deep state is not bound to it.** `const { push } = list; push(2)`, `[1, 2].forEach(state.inc)`, `setTimeout(state.tick)` and `@Input() onSave = state.save` lose `this`. Call the method on the object, or bind it: `state.inc.bind(state)`.
+- **`list.map(x => x)` follows the list, and follows every item only when the callback reads their fields.** Mapping over a list of 10,000 items that reads fields in a hot path follows every item (about 1 µs each). Use `$state.snapshot(list)` or `$state.raw` there.
+- **`structuredClone` of deep state throws**, as it does for any proxy. Use `structuredClone($state.snapshot(x))` instead of `structuredClone(x)`.
 - **No `document` means the server.** The runtime tells the server from the browser by `typeof document === 'undefined'`, not by `window`. In a web worker, or a Node unit test without a DOM (no jsdom or happy-dom), a `resource` never fetches and stays `loading`, `persisted` and the browser values (`MediaQuery`, the window values) show their fallback and read no storage, and a search parameter cannot be set. Give the test a DOM, or run the code in the browser.
 - **The request guard covers a module that uses a rune or `@re-runes/angular/reactivity`.** A module that makes state only through functions of another file, and imports neither a rune nor `/reactivity`, is not marked as module code. If it is first loaded while a request renders, what it makes is taken for the state of that request and is not guarded. Make the state in a file that imports a rune (a `.rune.ts` file), or load such a module at start-up. State that is made after an `await` inside an async helper that the body calls is not guarded either (the waiting time is not module time): make it in the body.
 - **`$effect` runs in the browser only**, and in a constructor or a field initializer. A write to state that it reads makes it run again, and Angular reports an infinite change detection.

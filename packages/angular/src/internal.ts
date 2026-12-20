@@ -17,11 +17,12 @@ import { createWatch, getActiveConsumer, type Watch } from '@angular/core/primit
 import {
   checkWrite,
   created,
-  graphEffect,
+  META,
   proxy,
   proxyVersion,
   snapshot as coreSnapshot,
   untrack as coreUntrack,
+  unwrap,
 } from '@re-runes/core';
 import { DEV } from './dev';
 
@@ -40,57 +41,95 @@ export function lifetime(): DestroyRef | undefined {
   }
 }
 
-// ---- deep state: core's proxy, followed by Angular through one signal per root
+// ---- deep state: core's proxy, followed by Angular through one signal per object
 
+// Each core proxy that Angular has read has one view, and one signal that changes with anything
+// in or below it. The signal is told by a subscriber on core's version, which lives as long as the
+// object does: no owner stops it, so a view never goes stale, whoever made it or holds it.
 const views = new WeakMap<object, object>();
 
-/** A core proxy that Angular follows: a read goes through a signal that changes with anything in the root. */
-function follow<T extends object>(core: T, version: WritableSignal<number>): T {
-  const cached = views.get(core);
-  if (cached) return cached as T;
-  const view = new Proxy(core, {
-    get(target, key) {
-      version();
-      const value = Reflect.get(target, key, target);
-      if (typeof value === 'function') return value.bind(target);
-      return plain(value) && proxyVersion(value) ? follow(value, version) : value;
-    },
-    has(target, key) {
-      version();
-      return Reflect.has(target, key);
-    },
-    ownKeys(target) {
-      version();
-      return Reflect.ownKeys(target);
-    },
-    getOwnPropertyDescriptor(target, key) {
-      version();
-      return Reflect.getOwnPropertyDescriptor(target, key);
-    },
-    // Writes go to core's proxy as they are, with it as the receiver.
-    set: (target, key, value) => Reflect.set(target, key, value, target),
-    deleteProperty: (target, key) => Reflect.deleteProperty(target, key),
-    defineProperty: (target, key, descriptor) => Reflect.defineProperty(target, key, descriptor),
-  });
-  views.set(core, view);
-  return view;
-}
-
-/** Plain objects and arrays become deeply reactive; anything else is returned as it is. */
-export function deep<T>(value: T): T {
+/** The view of a core proxy, of a view (itself), or `value` as it is. */
+function view<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  const known = views.get(value);
+  if (known) return known as T;
   if (!plain(value)) return value;
-  const core = proxy(value) as object;
+  const core = unwrap(value) as object;
   const source = proxyVersion(core);
   if (!source) return value;
   const version = signal(0);
-  let first = true;
-  const stop = graphEffect(() => {
-    source.get();
-    if (first) first = false;
-    else untracked(() => version.update((n) => n + 1));
+  source.subscribe({ notify: () => untracked(() => version.update((n) => n + 1)) });
+  const handler: Traps = Object.create(traps);
+  handler.v = version;
+  handler.a = Array.isArray(core);
+  const out = new Proxy(core, handler);
+  views.set(core, out);
+  views.set(out, out);
+  return out as T;
+}
+
+type Fn = (this: unknown, ...args: unknown[]) => unknown;
+const methods = new Map<PropertyKey, Fn>();
+// Writers run on core's proxy, so that reading nothing Angular follows: an effect that pushes runs once.
+for (const name of ['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'] as const) {
+  methods.set(name, function (this: unknown, ...args: unknown[]) {
+    const core = unwrap(this) as unknown[];
+    const fn = args[0];
+    if (name === 'sort' && typeof fn === 'function') args[0] = (a: unknown, b: unknown) => fn(view(a), view(b));
+    const out = (core[name] as unknown as Fn).apply(core, args);
+    return Array.isArray(out) && !proxyVersion(out) ? out.map(view) : view(out);
   });
-  lifetime()?.onDestroy(stop);
-  return follow(core, version) as T;
+}
+// Found by identity on core's proxy, which holds no views.
+for (const name of ['includes', 'indexOf', 'lastIndexOf'] as const) {
+  methods.set(name, function (this: unknown, ...args: unknown[]) {
+    const core = unwrap(this) as unknown[];
+    (this as unknown[]).length; // followed
+    return (core[name] as unknown as Fn).apply(core, args);
+  });
+}
+
+/** The traps of every view; each view's handler is an object of its own, with this as its prototype. */
+interface Traps extends ProxyHandler<object> {
+  /** The signal that changes with anything in or below the object. */
+  v: WritableSignal<number>;
+  /** Whether it is an array. */
+  a: boolean;
+}
+
+const traps: ProxyHandler<object> = {
+  get(this: Traps, target, key, receiver) {
+    if (key === META) return Reflect.get(target, key);
+    // An index starts with a digit: it is not looked up.
+    const method = this.a && typeof key === 'string' && key.charCodeAt(0) > 57 && methods.get(key);
+    if (method) return method;
+    this.v();
+    // A getter runs with the view as `this`, so that what it reads and gives are views.
+    const value = Reflect.get(target, key, receiver);
+    // A function is given as it is: a method runs on the view, so that what it gives and calls back with are views.
+    return typeof value === 'function' ? value : view(value);
+  },
+  has(this: Traps, target, key) {
+    this.v();
+    return Reflect.has(target, key);
+  },
+  ownKeys(this: Traps, target) {
+    this.v();
+    return Reflect.ownKeys(target);
+  },
+  getOwnPropertyDescriptor(this: Traps, target, key) {
+    this.v();
+    return Reflect.getOwnPropertyDescriptor(target, key);
+  },
+  // Writes go to core's proxy as they are, with it as the receiver. It keeps no views.
+  set: (target, key, value) => Reflect.set(target, key, value, target),
+  deleteProperty: (target, key) => Reflect.deleteProperty(target, key),
+  defineProperty: (target, key, descriptor) => Reflect.defineProperty(target, key, descriptor),
+};
+
+/** Plain objects and arrays become deeply reactive; anything else is returned as it is. */
+export function deep<T>(value: T): T {
+  return plain(value) ? view(proxy(unwrap(value))) as T : value;
 }
 
 // ---- handles

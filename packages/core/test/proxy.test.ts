@@ -922,3 +922,30 @@ describe('proxy memory and pruning (M33)', () => {
     for (const stop of stops) stop();
   });
 });
+
+describe('a wrapper that answers META', () => {
+  // Angular hands out views: a Proxy around state that forwards META. State keeps the state itself.
+  const wrap = <T extends object>(value: T): T =>
+    new Proxy(value, { get: (target, key) => Reflect.get(target, key, target) });
+
+  test('is stored as the state it wraps, and is found by identity', () => {
+    const p = proxy({ n: 1 });
+    const wrapper = wrap(p);
+    const other = proxy<object[]>([]);
+    other.push(wrapper);
+    expect(other[0]).toBe(p);
+    expect(other.indexOf(wrapper)).toBe(0);
+    expect(other.includes(wrapper)).toBe(true);
+    const holder = proxy<{ item?: object }>({});
+    holder.item = wrapper;
+    expect(holder.item).toBe(p);
+  });
+
+  test('is not taken for the state when it only has it as its prototype', () => {
+    const s = proxy({ a: { n: 1 } });
+    const t = proxy<{ c?: object }>({});
+    const child = Object.create(s.a) as object;
+    t.c = child;
+    expect(t.c).toBe(child);
+  });
+});
