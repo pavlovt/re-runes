@@ -202,9 +202,11 @@ let root: Watch[] | undefined;
 
 function rootEffect(fn: () => Cleanup): void {
   const cleanups: (() => void)[] = [];
+  // Untracked: what a cleanup reads must not make the effect run again.
+  const clean = () => untracked(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
   const watch = createWatch(
     () => {
-      cleanups.splice(0).forEach((cleanup) => cleanup());
+      clean();
       run(fn, (cleanup) => cleanups.push(cleanup));
     },
     (w) => queueMicrotask(() => w.run()),
@@ -212,7 +214,7 @@ function rootEffect(fn: () => Cleanup): void {
   );
   const destroy = watch.destroy.bind(watch);
   watch.destroy = () => {
-    cleanups.splice(0).forEach((cleanup) => cleanup());
+    clean();
     destroy();
   };
   root!.push(watch);
