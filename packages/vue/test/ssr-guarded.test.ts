@@ -2,10 +2,13 @@
 // What the guard of a server build reaches: a write is refused while a request renders to module
 // state however it is got: through a read, an iterator, an array method, a getter. State that a
 // request made is its own, and the guarded objects still behave as Vue's.
-import { computed, createSSRApp, defineComponent, h, isReactive, toRaw, toRef } from 'vue';
+import { computed, createSSRApp, defineComponent, h, isReactive, renderList, reactive as vueReactive, toRaw, toRef } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { reactive, ref } from '@re-runes/vue/guarded';
+import { reactive, ref, shallowRef } from '@re-runes/vue/guarded';
+import LoopChild from './sources/LoopChild.vue';
+import LoopList from './sources/LoopList.vue';
+import { outcomes, shared as looped } from './sources/loop-store.rune';
 import { ReactiveMap, ReactiveSet } from '@re-runes/vue/reactivity';
 
 const refused = /module-level state was changed while rendering on the server/;
@@ -32,12 +35,8 @@ async function render(setup: () => void): Promise<'allowed' | 'refused' | Error>
 
 type Item = { n: number };
 // Not in the library that the project is typed against.
-type Users = Map<string, { name: string }> & {
-  getOrInsert(key: string, value: { name: string }): { name: string };
-  getOrInsertComputed(key: string, make: (key: string) => { name: string }): { name: string };
-};
+type GetOrInsert = { getOrInsert(key: string, value: Item): Item; getOrInsertComputed(key: string, make: (key: string) => Item): Item };
 type Newer = Item[] & { findLast(test: (item: Item) => boolean): Item | undefined; toSorted(): Item[] };
-const users = () => store.users as unknown as Users;
 const newer = () => store.list as unknown as Newer;
 const key = {};
 const make = () =>
@@ -64,17 +63,6 @@ const beforeEachState = () => {
   box = ref({ n: 0 });
 };
 beforeEach(beforeEachState);
-
-// Not in Node 22: the same as the spec has them.
-const proto = Map.prototype as unknown as Record<string, unknown>;
-proto['getOrInsert'] ??= function (this: Map<unknown, unknown>, k: unknown, v: unknown) {
-  if (!this.has(k)) this.set(k, v);
-  return this.get(k);
-};
-proto['getOrInsertComputed'] ??= function (this: Map<unknown, unknown>, k: unknown, f: (k: unknown) => unknown) {
-  if (!this.has(k)) this.set(k, f(k));
-  return this.get(k);
-};
 
 const writes: Record<string, () => unknown> = {
   'a plain field': () => store.plain.n++,
@@ -143,6 +131,12 @@ describe('what a request may not write while it renders', () => {
     expect(await render(() => void writes[name]!())).toBe('refused');
   });
 
+  it('deletes from a ReactiveSet outside a render', () => {
+    const item = [...rset][0]!;
+    expect(rset.delete(item)).toBe(true);
+    expect(rset.size).toBe(0);
+  });
+
   it('still lets it write the same state outside a render', () => {
     for (const name of Object.keys(writes)) {
       beforeEachState();
@@ -155,25 +149,136 @@ describe('what a request may not write while it renders', () => {
     expect(store.users.has('a')).toBe(false);
   });
 
-  it('refuses the ES2025 getOrInsert when it would write, and not when the key is there', async () => {
-    expect(await render(() => void users().getOrInsert('new', { name: 'n' }))).toBe('refused');
-    expect(store.users.has('new')).toBe(false);
-    expect(await render(() => void users().getOrInsertComputed('new', () => ({ name: 'n' })))).toBe('refused');
-    expect(await render(() => void (users().getOrInsert('id', { name: 'n' }).name = 'changed'))).toBe('refused');
-    let seen: unknown;
-    expect(await render(() => (seen = users().getOrInsert('id', { name: 'n' }).name))).toBe('allowed');
-    expect(seen).toBe('Ann');
+  it('refuses getOrInsert of a ReactiveMap when it would write, and not when the key is there', async () => {
+    const map = rmap as unknown as GetOrInsert;
+    expect(await render(() => void map.getOrInsert('new', { n: 9 }))).toBe('refused');
+    expect(rmap.has('new')).toBe(false);
+    expect(await render(() => void map.getOrInsertComputed('new', () => ({ n: 9 })))).toBe('refused');
+    expect(await render(() => void (map.getOrInsert('k', { n: 9 }).n = 5))).toBe('refused');
+    let seen = 0;
+    expect(await render(() => (seen = map.getOrInsert('k', { n: 9 }).n))).toBe('allowed');
+    expect(seen).toBe(1);
     let called = 0;
-    expect(await render(() => void users().getOrInsertComputed('id', () => (called++, { name: 'n' })))).toBe('allowed');
+    expect(await render(() => void map.getOrInsertComputed('k', () => (called++, { n: 9 })))).toBe('allowed');
     expect(called).toBe(0);
   });
 
-  it('lets getOrInsert work outside a render, as `Map` does', () => {
-    const added = users().getOrInsert('new', { name: 'n' });
-    expect(added.name).toBe('n');
-    expect(users().getOrInsert('new', { name: 'other' })).toBe(added);
-    expect(users().getOrInsertComputed('computed', (k) => ({ name: k })).name).toBe('computed');
-    expect(isReactive(store.users.get('new'))).toBe(true);
+  it('lets getOrInsert of a ReactiveMap work outside a render, as `Map` does, with no polyfill under it', () => {
+    const map = rmap as unknown as GetOrInsert;
+    const added = map.getOrInsert('new', { n: 7 });
+    expect(added.n).toBe(7);
+    expect(map.getOrInsert('new', { n: 8 })).toBe(added);
+    expect(map.getOrInsertComputed('computed', () => ({ n: 3 })).n).toBe(3);
+    expect(isReactive(rmap.get('new'))).toBe(true);
+  });
+});
+
+describe('functions as values and as keys', () => {
+  it('keeps a function that is pushed, found, and removed', () => {
+    const fn = () => 1;
+    const other = () => 2;
+    const handlers = reactive({ list: [] as Array<() => number> });
+    handlers.list.push(fn);
+    handlers.list.push(other);
+    expect(handlers.list.includes(fn)).toBe(true);
+    expect(handlers.list.indexOf(fn)).toBe(0);
+    expect(handlers.list.includes(handlers.list[0]!)).toBe(true);
+    expect(handlers.list[0]).toBe(fn);
+    handlers.list.splice(handlers.list.indexOf(fn), 1);
+    expect(toRaw(handlers.list).map((h) => h())).toEqual([2]);
+    expect(handlers.list[0]!()).toBe(2);
+  });
+
+  it('finds a class or a function as a key of a Map, a Set, a WeakMap and a ReactiveMap', () => {
+    class A {}
+    const fn = () => 1;
+    const state = reactive({ map: new Map<unknown, string>([[A, 'a']]), set: new Set<unknown>([fn]), weak: new WeakMap<object, string>([[A, 'w']]) });
+    expect(state.map.get(A)).toBe('a');
+    expect(state.map.has(A)).toBe(true);
+    expect(state.set.has(fn)).toBe(true);
+    expect(state.weak.get(A)).toBe('w');
+    expect(new ReactiveMap([[A, 'a']]).get(A)).toBe('a');
+    expect(new ReactiveSet([fn]).has(fn)).toBe(true);
+  });
+
+  it('still wraps the callback of the methods that take one, and checks the items it is given', async () => {
+    expect(await render(() => void store.list.forEach((item) => item.n++))).toBe('refused');
+    expect(await render(() => void store.list.map((item) => item.n))).toBe('allowed');
+  });
+});
+
+describe('a subclass of ReactiveMap or ReactiveSet', () => {
+  class Counter extends ReactiveMap<string, number> {
+    #hits = 0;
+    bump(key: string) {
+      this.#hits++;
+      this.set(key, 1);
+      return this.#hits;
+    }
+    inc(key: string) {
+      this.set(key, (this.get(key) ?? 0) + 1);
+    }
+  }
+  class Tags extends ReactiveSet<string> {
+    #added = 0;
+    addOne(tag: string) {
+      this.#added++;
+      this.add(tag);
+      return this.#added;
+    }
+  }
+
+  it('can use its private fields and its own methods', () => {
+    const counter = new Counter();
+    expect(counter.bump('a')).toBe(1);
+    expect(counter.bump('b')).toBe(2);
+    expect(counter.get('a')).toBe(1);
+    expect(counter instanceof Counter && counter instanceof ReactiveMap).toBe(true);
+    expect(new Tags().addOne('x')).toBe(1);
+  });
+
+  it('refuses a write by its own method while a request renders, when it was made before the request', async () => {
+    const counter = new Counter();
+    const tags = new Tags();
+    expect(await render(() => counter.inc('x'))).toBe('refused');
+    expect(await render(() => void counter.bump('x'))).toBe('refused');
+    expect(await render(() => void tags.addOne('x'))).toBe('refused');
+    expect(counter.size + tags.size).toBe(0);
+  });
+
+  it('lets a request write the one that it made itself', async () => {
+    let seen = 0;
+    expect(await render(() => (seen = new Counter().bump('a') + new Tags().addOne('b')))).toBe('allowed');
+    expect(seen).toBe(2);
+  });
+});
+
+describe('what a method gives back is not labelled with the state that it was read from', () => {
+  it('lets a request write its own reactive objects that went through map, flatMap, concat and reduce of module state', async () => {
+    const shared = reactive({ cols: ['a'], items: [{ n: 0 }] });
+    const result = await render(() => {
+      const mine = vueReactive({ a: { n: 0 } });
+      shared.cols.map((c) => mine[c as 'a'])[0]!.n++;
+      shared.cols.flatMap((c) => [mine[c as 'a']])[0]!.n++;
+      shared.cols.reduce((all, c) => (all.push(mine[c as 'a']), all), [] as Array<{ n: number }>)[0]!.n++;
+      shared.items.concat(vueReactive([{ n: 0 }])).at(-1)!.n++;
+    });
+    expect(result).toBe('allowed');
+  });
+
+  it('gives the accumulator of reduce back as it is, and still refuses the items of the module array', async () => {
+    const shared = reactive({ items: [{ n: 0 }] });
+    const acc: unknown[] = [];
+    expect(shared.items.reduce((all, item) => (all.push(item), all), acc)).toBe(acc);
+    expect(await render(() => void shared.items.reduce((sum, item) => (item.n++, sum), 0))).toBe('refused');
+    expect(await render(() => void (shared.items.concat([])[0]!.n += 1))).toBe('refused');
+  });
+});
+
+describe('shallowRef', () => {
+  it('gives a ref back as it is, as Vue does', () => {
+    const r = ref(1);
+    expect(shallowRef(r)).toBe(r);
   });
 });
 
@@ -232,5 +337,19 @@ describe('the guarded objects stay as Vue makes them', () => {
 describe('what the guard does not reach', () => {
   it('toRaw gives the object that Vue wraps, and a write to it is not checked', async () => {
     expect(await render(() => void toRaw(store.plain).n++)).toBe('allowed');
+  });
+});
+
+describe('a list in a template', () => {
+  it('refuses a write by a child to the item that a v-for of a .vue file gave it', async () => {
+    outcomes.length = 0;
+    await renderToString(createSSRApp(LoopList));
+    expect(outcomes).toEqual(['refused', 'refused']);
+  });
+
+  it('does not reach a render function that gives the items out with `renderList`', async () => {
+    outcomes.length = 0;
+    await renderToString(createSSRApp(defineComponent({ render: () => h('div', renderList(looped.list, (item) => h(LoopChild, { item }))) })));
+    expect(outcomes).toEqual(['allowed', 'allowed']);
   });
 });

@@ -114,3 +114,22 @@ describe.each([
     expect(seen).toBe(2);
   });
 });
+
+describe('the body of a module that first loads while a request renders', () => {
+  it('may write the state of start-up, which a render may not', async () => {
+    const core = await import('@re-runes/core');
+    await import('@re-runes/vue/guarded');
+    let loading = false;
+    core.setServerRenderCheck(() => loading || getCurrentInstance() !== null);
+    const { startup, startupMap } = await import('./sources/matrix-startup.rune');
+    loading = true;
+    await import('./sources/matrix-lazy.rune');
+    loading = false;
+    const { log } = await import('./sources/matrix-log');
+    expect(log).toEqual(['body: start-up state: allowed', 'body: start-up ReactiveMap: allowed', 'body: own state: allowed']);
+    expect(startup.n).toBe(1);
+    expect(startupMap.get('a')).toBe(1);
+    expect(await render(() => startup.n++)).toBe('refused');
+    expect(await render(() => startupMap.set('b', 1))).toBe('refused');
+  });
+});

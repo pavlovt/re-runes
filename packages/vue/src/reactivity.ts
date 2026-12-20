@@ -2,10 +2,10 @@
 // `ReactiveSet` are Vue's own. The others are built on `@re-runes/core` and reach Vue through
 // the bridge (see bridge.ts): they last as long as the component that made them, or for ever
 // when made at module level.
-import { effect as vueEffect, effectScope, reactive, watch } from 'vue';
+import { effect as vueEffect, effectScope, watch } from 'vue';
 import * as core from '@re-runes/core/reactivity';
-import { SERVER, snapshot } from '@re-runes/core';
-import { guard } from './guarded';
+import { snapshot } from '@re-runes/core';
+import { follows } from './follows';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 
 // Replaced by the bundler, as in Vue.
@@ -14,14 +14,22 @@ const DEV = process.env.NODE_ENV !== 'production';
 
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
-// On a server, a write to one that was made before the request is refused while the request renders.
-const follows = <T extends object>(state: T): T => (SERVER ? guard(reactive(state) as T) : (reactive(state) as T));
-
 /** A `Map` that Vue follows. */
 export class ReactiveMap<K, V> extends Map<K, V> {
   constructor(entries?: Iterable<readonly [K, V]> | null) {
     super(entries);
     return follows(this);
+  }
+
+  /** `Map.prototype.getOrInsert`, which Vue's proxy of a `Map` cannot run. */
+  getOrInsert(key: K, value: V): V {
+    if (!this.has(key)) this.set(key, value);
+    return this.get(key) as V;
+  }
+
+  getOrInsertComputed(key: K, make: (key: K) => V): V {
+    if (!this.has(key)) this.set(key, make(key));
+    return this.get(key) as V;
   }
 }
 

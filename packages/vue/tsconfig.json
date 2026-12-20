@@ -19,6 +19,7 @@
       "@re-runes/transform": ["../transform/src/index.ts"],
       "@re-runes/vue": ["./src/index.ts"],
       "@re-runes/vue/internal": ["./src/internal.ts"],
+      "@re-runes/vue/guarded": ["./src/guarded.ts"],
       "@re-runes/vue/reactivity": ["./src/reactivity.ts"],
       "@re-runes/vue/reactivity/window": ["./src/window.ts"]
     }

@@ -55,23 +55,24 @@ Keep state that depends on a user in `createContextStore` anyway: the guard find
 The guard is a check on the objects that re-runes makes. A write that does not pass through them is not seen:
 
 - `toRaw(state)` and `markRaw(...)` give the object that Vue wraps, and a write to it is not checked. The same for a `shallowRef` that is put inside state, and for a `reactive` that is imported from `vue`, not made by a rune: Vue's own objects are not guarded.
-- A `v-for` over an array of module state: Vue reads the array without its proxy, so the items reach the template as Vue's own reactive objects, and a child component that gets an item as a prop and writes it is not refused. (A `v-for` over a `Map` or an object is checked.) Copy what a request needs to change.
-- A plain `<script>` block of a `.vue` file is not compiled with runes (it is a compile error beside `<script setup>`), and a `.vue` file is not marked as module code: all the state of a `<script setup>` is made by the component, so it belongs to the request.
+- A render function that gives the items of an array of module state out with Vue's `renderList` (`h()` and `renderList`): Vue reads the array without its proxy, so a child that gets an item as a prop and writes it is not refused. A `v-for` in a template of a `.vue` file, built for the server, is checked: it goes through the proxy. Copy what a request needs to change.
+- A `.vue` file with only a plain `<script>` block is compiled, and the state that it makes at its top level is module state and guarded. But a `.vue` file is not marked as module code (a `<script setup>` makes its state per request), so a plain `<script>` that makes state and first loads while a request renders is not covered. Put such state in a `*.rune.ts` file.
 - A module that makes state only through functions of another file, and imports no rune and nothing from `@re-runes/vue/reactivity`, is not marked. If it is first loaded while a request renders, what it makes is taken for the state of that request. Make the state in a file that imports a rune, or load such a module at start-up.
-- State that is made after an `await` inside an async function that the module body calls is not guarded (the waiting time of that function is not module time): make it in the body.
+- State that is made after an `await` inside an async function that the module body calls is not marked as module state (the waiting time of that function is not module time). It is shared, and guarded, when the module loads at start-up. It is not when the module first loads while a request renders: there it counts as that request's state. Make it in the body.
 
 ```ts file=src/loaded.rune.ts
 import { $state } from '@re-runes/vue';
 
 async function load() {
   await fetch('/config.json');
-  const s = $state({ n: 1 }); // made outside the guard: it counts as the state of the request
+  const s = $state({ n: 1 }); // not marked as module state: it counts as the request's if one is rendering
   return s;
 }
-export const store = await load(); // shared by every request, and a write in a render is not refused
+export const store = await load(); // shared by every request, but not guarded if the module first loads during a request
 ```
 
-- Vue's own `Set` methods of ES2025 (`union`, `isSubsetOf`, and the rest) do not work on a reactive `Set`, with or without the guard. `Map.prototype.getOrInsert` and `getOrInsertComputed` work, and a write by them is refused when the key is missing.
+- Vue's own `Set` methods of ES2025 (`union`, `isSubsetOf`, and the rest) do not work on a reactive `Set`, with or without the guard. `getOrInsert` and `getOrInsertComputed` are methods of `ReactiveMap` (the same on the server and in the browser), and a write by them is refused when the key is missing. A plain `Map` in `$state` does not have them with Vue 3.5: the native methods cannot run on Vue's proxy, on the server or in the browser.
+- A `ReactiveMap` or `ReactiveSet` is guarded through the file that makes it: the plugin must have compiled that file for the server. One in code that the plugin does not compile (a package in `node_modules`) is not guarded.
 
 ## Nuxt
 
