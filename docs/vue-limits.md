@@ -1,6 +1,6 @@
 # Vue limits
 
-What `@re-runes/vue` does not do, or does differently from what you might expect. It is version 0.10, one of the two newest packages; the React package has had much more use.
+What `@re-runes/vue` does not do, or does differently from what you might expect. It and `@re-runes/angular` are newer than `@re-runes/react`, which has had much more use.
 
 ## Not available
 

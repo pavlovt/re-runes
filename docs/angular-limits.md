@@ -1,6 +1,6 @@
 # Angular limits
 
-What `@re-runes/angular` does not do, or does differently from what you might expect. It is version 0.10, together with `@re-runes/vue` the newest of the packages; the React package has had much more use.
+What `@re-runes/angular` does not do, or does differently from what you might expect. It and `@re-runes/vue` are newer than `@re-runes/react`, which has had much more use.
 
 ## The build
 
@@ -9,7 +9,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 - **A spec sees what a component is after the compiler**, so `readonly` on a rune field is fine in a spec, but a spec that mocks a field as a signal (`{ count: { set: spy } }`) has to follow a field that became `$state`.
 - **It patches TypeScript.** The builders patch `ts.sys.readFile` of your app's own `typescript` to run the compiler on what Angular reads. Angular compiles in a worker thread with a copy of `typescript` of its own, so each worker that is made after that is started with `--require worker-hook.cjs`, which makes the same patch when `typescript` is first loaded there; parallel compilation stays on. The webpack builders read through a system of their own, which is wrapped. A file with a mistake is a TypeScript error (`Type '"re-runes: …"' is not assignable to type 'never'`) in a build that compiles in a worker, with the message and the code frame in it.
 - **`ng add @angular/ssr`** cannot read a project whose builders have other names. Add `@angular/ssr` first, then `ng add @re-runes/angular`.
-- **A mistake in a file** fails the build with its message, location and code frame, not as a TypeScript error.
+- **A mistake in a file** fails the build with its message. In a build that compiles in a worker it shows as the TypeScript error described above; where the builder reads the file itself, it reports the mistake with its location and code frame.
 - **Type errors and the debugger show the compiled text.** The transform makes a source map, but no source map reaches TypeScript: the hook reads a file as a string, and TypeScript does not use the input source map of a file that its host reads (an inline `//# sourceMappingURL` in that string is not chained into the map that it emits, and stays in the output as a second comment). Edits are inline, so lines mostly match.
 - **A monorepo that links `@re-runes/angular`** (a symlink, not an install) needs `"preserveSymlinks": true` in the build options, so that there is one copy of `@angular/core`.
 
@@ -41,6 +41,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 - **A lazy route** (`loadComponent` with a component that uses runes): the lazy chunk is compiled. On the server, with `provideRunesServer()` and a real `renderApplication`, the state of a lazy route that is first loaded while a request renders is guarded, also with a top-level `await` (a test in `packages/angular`).
 - **Apps with `zone.js` and NgModules**: a large app, with components that use runes beside `signal()`.
 - **A real `ng add`** on two apps (one zoneless, one with `zone.js`).
+- **The speed on a very large app:** Super Productivity (a development build) takes 19.7 s with parallel compilation, 27 s without and 21 s without re-runes.
 
 ## Signal forms
 
@@ -49,4 +50,3 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 ## Not tried
 
 - The Angular language service and Nx.
-- The speed on a very large app: Super Productivity (a development build) takes 19.7 s with parallel compilation, 27 s without and 21 s without re-runes.
