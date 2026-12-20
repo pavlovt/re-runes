@@ -53,14 +53,28 @@ function rewrite(href, page) {
   return `${up}${name === 'README' ? '' : `${name}/`}${hash}` || './';
 }
 
+/** True for a link that runs code or carries a document, which a docs page never needs. */
+const unsafe = (href) =>
+  /^(javascript|vbscript|data):/i.test([...href].filter((char) => char.charCodeAt(0) > 32 && char.charCodeAt(0) !== 127).join(''));
+
 function render(markdown, page) {
+  const ids = new Map();
   const marked = new Marked({
     renderer: {
       code: ({ text, lang }) => highlight(`${text}\n`, lang ?? ''),
       heading({ tokens, depth, text }) {
-        return `<h${depth} id="${anchor(text)}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+        // The second heading with the same text gets -1, the third -2, as on GitHub, so ids stay unique.
+        const base = anchor(text);
+        const seen = ids.get(base) ?? 0;
+        ids.set(base, seen + 1);
+        if (seen) console.warn(`${page}: two headings make the id "${base}"; the later one is "${base}-${seen}"`);
+        return `<h${depth} id="${seen ? `${base}-${seen}` : base}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
       link({ href, tokens }) {
+        if (unsafe(href)) {
+          console.warn(`${page}: link to "${href}" left out; only its text is kept`);
+          return this.parser.parseInline(tokens);
+        }
         return `<a href="${escape(rewrite(href, page))}">${this.parser.parseInline(tokens)}</a>`;
       },
     },
@@ -152,6 +166,26 @@ const changelog = { title: 'Changelog', name: 'changelog' };
 sections.find((section) => section.title === 'Reference').pages.push(changelog);
 const pages = sections.flatMap((section) => section.pages);
 
+/** Semver order: 1.0.0-rc.1 is below 1.0.0, and numbers in a prerelease compare as numbers. */
+function compareVersions(a, b) {
+  const split = (version) => {
+    const [core, pre] = version.split('+')[0].split(/-(.*)/s);
+    return { core: core.split('.').map(Number), pre: pre === undefined ? null : pre.split('.') };
+  };
+  const [x, y] = [split(a), split(b)];
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i];
+  if (!x.pre || !y.pre) return (x.pre ? 0 : 1) - (y.pre ? 0 : 1);
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const [p, q] = [x.pre[i], y.pre[i]];
+    if (p === undefined || q === undefined) return p === undefined ? -1 : 1;
+    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+    if (pn && qn && p !== q) return p - q;
+    if (pn !== qn) return pn ? -1 : 1;
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return 0;
+}
+
 /** The entries of every package, newest version first; what has no text of its own is left out. */
 function changelogMarkdown() {
   const versions = new Map();
@@ -172,11 +206,7 @@ function changelogMarkdown() {
       }
     }
   }
-  const order = (version) => version.split('.').map(Number);
-  const newest = [...versions.keys()].sort((a, b) => {
-    const [x, y] = [order(a), order(b)];
-    return (y[0] - x[0]) || (y[1] - x[1]) || (y[2] - x[2]);
-  });
+  const newest = [...versions.keys()].sort((a, b) => compareVersions(b, a));
   const sections_ = newest.map(
     (version) =>
       `## ${version}\n\n${[...versions.get(version)]
