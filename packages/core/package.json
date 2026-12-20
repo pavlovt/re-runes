@@ -85,10 +85,10 @@
     "prepack": "node -e \"for (const f of ['LICENSE']) require('fs').copyFileSync('../../' + f, f)\""
   },
   "devDependencies": {
-    "@tanstack/oracles": "^0.0.4",
-    "fast-check": "^4.11.0",
-    "tsup": "^8.5.1",
-    "typescript": "~5.9",
-    "vitest": "^4.1.12"
+    "@tanstack/oracles": "^0.0.7",
+    "fast-check": "^5.0.1",
+    "tsup": "^9.0.0",
+    "typescript": "~7.0",
+    "vitest": "^5.1.2"
   }
 }
