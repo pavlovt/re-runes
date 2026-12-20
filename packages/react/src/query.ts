@@ -28,10 +28,11 @@ import {
   effect,
   effectRoot,
   hasOwner,
+  inModule,
   raw,
   snapshot,
 } from '@re-runes/core';
-import { isRendering } from './react/render';
+import { isRendering, isServerRenderDispatcher } from './react/render';
 import { serverRenderCheck } from './react/request';
 
 declare const process: { env: { NODE_ENV?: string } };
@@ -40,10 +41,12 @@ const DEV = process.env.NODE_ENV !== 'production';
 serverRenderCheck();
 
 let defaultClient: QueryClient | undefined;
+let warnedShared = false;
 
 /** The client for queries and mutations that do not name their own `client`. */
 export function setQueryClient(client: QueryClient | undefined): void {
   defaultClient = client;
+  warnedShared = false;
 }
 
 interface WithClient {
@@ -53,6 +56,14 @@ interface WithClient {
 
 function clientOf(options: WithClient): QueryClient {
   const client = options.client ?? defaultClient;
+  if (DEV && SERVER && !options.client && client && !warnedShared && isServerRenderDispatcher() && !inModule()) {
+    warnedShared = true;
+    console.warn(
+      're-runes: a server render read the client that setQueryClient() set. It is shared by every ' +
+        'request, so what one request puts in it can show in the page of another. On the server, ' +
+        'give `client` in the options of the query, from a client made for each request.',
+    );
+  }
   if (!client) {
     throw new Error(
       're-runes: this query has no QueryClient. Call setQueryClient(client) once, or give `client` ' +
@@ -104,6 +115,25 @@ function keepCurrent<T>(next: () => T, first: T, apply: (value: T) => void): voi
 }
 
 /**
+ * Keeps `set` up to date with `observer`. The result may have changed between the
+ * render that made the observer and this subscription, or while an <Activity> hid
+ * the component, and a mutation observer does not read it again when it is
+ * subscribed to, so it is read here.
+ */
+function subscribeAndRead<R>(
+  observer: { subscribe(listener: (result: R) => void): () => void; getCurrentResult(): R },
+  set: (result: R) => void,
+): () => void {
+  return untrack(() => {
+    const stop = observer.subscribe(set);
+    // Not while a component renders (a query made there is misused, and warned of):
+    // shared state may not be written then, and what changes arrives through `set`.
+    if (!isRendering()) set(observer.getCurrentResult());
+    return stop;
+  });
+}
+
+/**
  * A result held in state, and a plain object with a getter for each of its fields,
  * which is what components, `useFactory` and React Compiler know how to follow.
  * Fields in `own` are kept as they are.
@@ -130,7 +160,8 @@ function held<R extends object>(first: R, own: object) {
     // A result may come to have fields that the first one did not.
     set(next: R) {
       define(next);
-      result.set(next);
+      // Not written when it is the same, so that reading it again changes nothing.
+      if (!Object.is(untrack(() => result.get()), next)) result.set(next);
     },
   };
 }
@@ -172,7 +203,7 @@ export function createQuery<
   const { fields, set } = held(observer.getCurrentResult(), { observer });
 
   follow(() => {
-    effect(() => untrack(() => observer.subscribe(set)));
+    effect(() => subscribeAndRead(observer, set));
     keepCurrent(() => read.get(), first, ({ options }) => {
       observer.setOptions(options);
       set(observer.getCurrentResult());
@@ -269,7 +300,7 @@ export function createMutation<
   });
 
   follow(() => {
-    effect(() => untrack(() => observer.subscribe(set)));
+    effect(() => subscribeAndRead(observer, set));
     keepCurrent(
       () => read.get(),
       first,

@@ -16,7 +16,6 @@ export { moduleEnd, moduleResume, moduleStart, moduleWait } from '@re-runes/core
 
 interface Cell {
   version: number;
-  refresh?: () => void;
 }
 
 type Deps = Map<Cell, number>;
@@ -28,10 +27,7 @@ function track(cell: Cell): void {
 }
 
 function outdated(deps: Deps): boolean {
-  for (const [cell, seen] of deps) {
-    cell.refresh?.();
-    if (cell.version !== seen) return true;
-  }
+  for (const [cell, seen] of deps) if (cell.version !== seen) return true;
   return false;
 }
 
@@ -59,35 +55,37 @@ export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
 
 export const useRawRune = useStateRune;
 
+/**
+ * A `$derived` that is read once or twice in a render computes on each read: it
+ * cannot tell when a signal it read, or something deep in an object, was written,
+ * and a server render runs once. Only a value that was assigned to it is kept,
+ * until the local state it was computed from is written.
+ */
 function serverDerived<T>(fn: () => T): StateRune<T> {
-  let cached: { value: T; deps: Deps } | undefined;
-  const refresh = () => {
-    if (cached && !outdated(cached.deps)) return;
-    const deps: Deps = new Map();
-    const outer = active;
-    active = deps;
-    let value: T;
-    try {
-      value = fn();
-    } finally {
-      active = outer;
-    }
-    if (!cached || !Object.is(cached.value, value)) cell.version++;
-    cached = { value, deps };
-  };
-  const cell: Cell = { version: 0, refresh };
-  return {
-    get: () => {
-      refresh();
-      track(cell);
-      return cached!.value;
-    },
-    set: (next) => {
-      refresh();
-      if (!Object.is(cached!.value, next)) {
-        cached = { value: next, deps: cached!.deps };
-        cell.version++;
+  let written: { value: T; deps: Deps } | undefined;
+  const read = (): T => {
+    if (written) {
+      if (!outdated(written.deps)) {
+        // What it was computed from is what a reader of it depends on.
+        for (const [cell, seen] of written.deps) active?.set(cell, seen);
+        return written.value;
       }
+      written = undefined;
+    }
+    return fn();
+  };
+  return {
+    get: read,
+    set: (next) => {
+      const deps: Deps = new Map();
+      const outer = active;
+      active = deps;
+      try {
+        fn();
+      } finally {
+        active = outer;
+      }
+      written = { value: next, deps };
       return next;
     },
   };

@@ -748,7 +748,18 @@ const isPlainArray = (value: unknown): value is unknown[] => Array.isArray(value
 const holding = new WeakMap<object, boolean>();
 
 /** Whether a plain object or array has getters or state in it, at any depth. */
-function holdsState(value: object, seen = new Set<object>()): boolean {
+function holdsState(value: object): boolean {
+  const known = holding.get(value);
+  if (known !== undefined) return known;
+  const seen = new Set<object>();
+  const holds = visitHolds(value, seen);
+  // Only now is `false` known for all of them: an object that was cut short by a
+  // cycle that was still open may lead to state through the object that led to it.
+  if (!holds) for (const visited of seen) holding.set(visited, false);
+  return holds;
+}
+
+function visitHolds(value: object, seen: Set<object>): boolean {
   const known = holding.get(value);
   if (known !== undefined) return known;
   if (seen.has(value)) return false;
@@ -758,9 +769,9 @@ function holdsState(value: object, seen = new Set<object>()): boolean {
       descriptor.get !== undefined ||
       isProxy(descriptor.value) ||
       ((isPlainHolder(descriptor.value) || isPlainArray(descriptor.value)) &&
-        holdsState(descriptor.value, seen)),
+        visitHolds(descriptor.value, seen)),
   );
-  holding.set(value, holds);
+  if (holds) holding.set(value, true);
   return holds;
 }
 
@@ -993,6 +1004,8 @@ function useShown<T>(scope: RuneScope, live: T): T {
     if (isInstance(live)) return frozenSnapshot(live);
     return handleFor(scope, deep, version, -1, () => new Proxy(live as object, {})) as T;
   }
+  // The items of a plain array are followed as the values of an object are.
+  if (isPlainArray(live) && holdsState(live)) return useModuleRune(scope, live).get() as T;
   if (readsState(live) || hasMethods(live)) {
     const handle = useStandIn(scope, live);
     if (handle) return handle.get() as T;

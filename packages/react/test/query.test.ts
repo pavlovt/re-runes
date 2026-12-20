@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { useFactory } from '../src/index';
-import { createMutation, createQuery } from '../src/query';
+import { createMutation, createQuery, setQueryClient } from '../src/query';
 
 const queryFn = vi.fn(() => Promise.resolve('fetched'));
 
@@ -37,4 +37,39 @@ test('a mutation can be made on the server', () => {
 
 test('without a client it says how to give one', () => {
   expect(() => createQuery(() => ({ queryKey: ['a'], queryFn }))).toThrow(/setQueryClient\(client\)/);
+});
+
+test('a server render that reads the client of setQueryClient says that every request shares it', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const shared = new QueryClient();
+  shared.setQueryData(['me'], 'alice');
+  setQueryClient(shared);
+  function Me() {
+    const query = useFactory(() => createQuery(() => ({ queryKey: ['me'], queryFn })));
+    return createElement('p', null, query.data ?? 'loading');
+  }
+  expect(renderToString(createElement(Me))).toBe('<p>alice</p>');
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('setQueryClient'));
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('request'));
+  // Once for each client that is set.
+  renderToString(createElement(Me));
+  expect(warn).toHaveBeenCalledTimes(1);
+  setQueryClient(undefined);
+  warn.mockRestore();
+});
+
+test('a client in the options, or a query made outside a render, does not', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  setQueryClient(new QueryClient());
+  const own = new QueryClient();
+  function Own() {
+    const query = useFactory(() => createQuery(() => ({ client: own, queryKey: ['own'], queryFn })));
+    return createElement('p', null, query.status);
+  }
+  renderToString(createElement(Own));
+  createQuery(() => ({ queryKey: ['module'], queryFn }));
+  expect(warn).not.toHaveBeenCalled();
+  setQueryClient(undefined);
+  warn.mockRestore();
 });

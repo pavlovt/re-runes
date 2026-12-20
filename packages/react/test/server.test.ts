@@ -45,48 +45,58 @@ test('the public entry has the same names as the one for the browser', () => {
   expect(() => indexServer.$state(1)).toThrow('ran without being compiled');
 });
 
-test('$derived is computed once, when first read', () => {
+test('$derived computes on each read', () => {
   let runs = 0;
   const double = server.useDerivedRune(server.useRuneScope(), () => ++runs);
   expect(runs).toBe(0);
-  expect([double.get(), double.get(), runs]).toEqual([1, 1, 1]);
+  expect([double.get(), double.get(), runs]).toEqual([1, 2, 2]);
 });
 
-test('$derived drops its cache when local state in the same scope is written', () => {
+test('$derived follows local state that is written', () => {
   const scope = server.useRuneScope();
   const count = server.useStateRune(scope, 1);
   const tag = server.useRawRune(scope, 'a');
-  let runs = 0;
-  const summary = server.useDerivedRune(scope, () => {
-    runs++;
-    return `${count.get()}:${tag.get()}`;
-  });
+  const summary = server.useDerivedRune(scope, () => `${count.get()}:${tag.get()}`);
 
   expect(summary.get()).toBe('1:a');
-  expect(summary.get()).toBe('1:a');
-  expect(runs).toBe(1);
-
   count.set(2);
   expect(summary.get()).toBe('2:a');
-  expect(runs).toBe(2);
-
-  // Writing an equal value keeps the cached derived result.
-  count.set(2);
-  expect(summary.get()).toBe('2:a');
-  expect(runs).toBe(2);
-
   tag.set('b');
   expect(summary.get()).toBe('2:b');
-  expect(runs).toBe(3);
-
-  // Writing local state in a different component scope does not invalidate this one.
-  const other = server.useRuneScope();
-  server.useStateRune(other, 0).set(1);
-  expect(summary.get()).toBe('2:b');
-  expect(runs).toBe(3);
 });
 
-test('writable $derived drops its cache when local state is written and invalidates dependents', () => {
+test('$derived sees a deep write to state that is not local', () => {
+  const scope = server.useRuneScope();
+  const items = server.proxy([1]);
+  const length = server.useDerivedRune(scope, () => items.length);
+  const cart = server.proxy({ n: 2 });
+  const double = server.useDerivedRune(scope, () => cart.n * 2);
+  const plain = server.useStateRune(scope, [1]);
+  const size = server.useDerivedRune(scope, () => plain.get().length);
+
+  expect([length.get(), double.get(), size.get()]).toEqual([1, 4, 1]);
+  items.push(2);
+  cart.n = 5;
+  plain.get().push(2);
+  expect([length.get(), double.get(), size.get()]).toEqual([2, 10, 2]);
+});
+
+test('$derived reads a signal that was written between two reads', () => {
+  const scope = server.useRuneScope();
+  const count = server.state(1);
+  const double = server.useDerivedRune(scope, () => count.get() * 2);
+  expect(double.get()).toBe(2);
+  count.set(5);
+  expect(double.get()).toBe(10);
+});
+
+test('$effect.tracking() is false in a $derived on the server', () => {
+  const scope = server.useRuneScope();
+  const tracking = server.useDerivedRune(scope, () => server.isTracking());
+  expect(tracking.get()).toBe(false);
+});
+
+test('writable $derived keeps an assigned value until local state that it used is written', () => {
   const scope = server.useRuneScope();
   const count = server.useStateRune(scope, 1);
   const doubled = server.useWritableDerivedRune(scope, () => count.get() * 2, []);
