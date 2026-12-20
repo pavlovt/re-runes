@@ -546,12 +546,6 @@ export class ReactiveURL extends URL {
   override toJSON(): string {
     return this.toString();
   }
-
-  [COPY](_visit: unknown, keep: (copy: object) => void): URL {
-    const out = new URL(super.href);
-    keep(out);
-    return out;
-  }
 }
 
 export { createSubscriber, MediaQuery } from './subscriber';

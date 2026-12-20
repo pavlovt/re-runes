@@ -284,7 +284,7 @@ describe('window values', () => {
     connected.stop();
   });
 
-  test('devicePixelRatio is followed without matchMedia, as in jsdom', async () => {
+  test('devicePixelRatio is read without matchMedia, as in jsdom', async () => {
     fake.devicePixelRatio = 2;
     const { devicePixelRatio } = await import('../src/window');
     const { seen, stop } = watching(() => devicePixelRatio.current);

@@ -322,6 +322,41 @@ test('two persisted with one key that change in the same turn end with the value
   expect(second.current).toBe(1);
 });
 
+test('two persisted with one key and different formats write once and settle', async () => {
+  const real = Storage.prototype.setItem;
+  let calls = 0;
+  const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k, v) {
+    // A cap, so that a loop ends the test instead of the page.
+    if (++calls > 50) throw new Error('loop');
+    real.call(this, k, v);
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const plain = persisted('formats', { n: 0 });
+  const pretty = persisted('formats', { n: 0 }, { serialize: (value) => JSON.stringify(value, null, 2) });
+  plain.current.n = 1;
+  // Timers run only if the microtasks end.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(setItem).toHaveBeenCalledTimes(1);
+  expect(pretty.current.n).toBe(1);
+  expect(window.localStorage.getItem('formats')).toBe('{"n":1}');
+});
+
+test('a persisted whose key changed hears the new key and no longer the old one', async () => {
+  let key = 'one';
+  const moving = new Persisted(() => key, 0);
+  const old = persisted('one', 0);
+  const next = persisted('two', 0);
+  key = 'two';
+  moving.reload();
+  next.current = 8;
+  await tick();
+  expect(moving.current).toBe(8);
+  old.current = 9;
+  await tick();
+  expect(moving.current).toBe(8);
+  expect(window.localStorage.getItem('two')).toBe('8');
+});
+
 test('persisted with another key or another storage do not hear each other', async () => {
   const local = persisted('mixed', 0);
   const session = persisted('mixed', 0, { storage: 'session' });

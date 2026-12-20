@@ -33,8 +33,10 @@ const isEnvelope = (data: unknown): data is { version: number; value?: unknown }
   return (keys.length === 2 && 'value' in data) || keys.length === 1;
 };
 
-/** The live instances of this document, so that one that writes can tell the others. */
-const live = new Set<WeakRef<Persisted<unknown>>>();
+type Group = Set<WeakRef<Persisted<unknown>>>;
+
+/** The live instances of this document by storage and key, so that one that writes can tell the others. */
+const live = new WeakMap<Storage, Map<string, Group>>();
 
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
@@ -56,6 +58,9 @@ export class Persisted<T> {
    *  read: that text is kept in storage until the value changes. */
   #unread: string | null | undefined = undefined;
   #queued = false;
+  /** The instances with this storage and key, this one among them. */
+  #group: Group | undefined;
+  readonly #ref = new WeakRef(this as unknown as Persisted<unknown>);
   /** The fallback was shown in place of the stored value. */
   #stood = false;
   readonly #state;
@@ -91,10 +96,7 @@ export class Persisted<T> {
       },
     );
     this.#state.hold(this.#value);
-    if (!onServer()) {
-      live.add(new WeakRef(this as unknown as Persisted<unknown>));
-      this.#load();
-    }
+    if (!onServer()) this.#load();
   }
 
   get current(): T {
@@ -162,6 +164,7 @@ export class Persisted<T> {
     if (moved) {
       this.#text = null;
       this.#unread = undefined;
+      this.#join(id);
     }
     let text: string | null = null;
     try {
@@ -243,16 +246,35 @@ export class Persisted<T> {
       warn(`"${this.#id()}" could not be stored (${String(error)}).`);
       return;
     }
-    this.#tell(id);
+    this.#tell();
   }
 
-  /** Others of this document with the same storage and key hear it, as from a `storage` event. */
-  #tell(id: string): void {
+  /** Moves to the group of the storage and key that are read now. */
+  #join(id: string | undefined): void {
     const storage = this.#storage();
-    for (const ref of live) {
+    if (this.#group) {
+      this.#group.delete(this.#ref);
+      if (!this.#group.size) live.get(storage!)?.forEach((group, key, groups) => group === this.#group && groups.delete(key));
+    }
+    this.#group = undefined;
+    if (id === undefined || !storage) return;
+    let groups = live.get(storage);
+    if (!groups) live.set(storage, (groups = new Map()));
+    let group = groups.get(id);
+    if (!group) groups.set(id, (group = new Set()));
+    // Instances that were collected leave with the next one that comes.
+    for (const ref of group) if (!ref.deref()) group.delete(ref);
+    group.add(this.#ref);
+    this.#group = group;
+  }
+
+  /** The others with this storage and key hear it, as from a `storage` event. */
+  #tell(): void {
+    for (const ref of this.#group ?? []) {
       const other = ref.deref();
-      if (!other) live.delete(ref);
-      else if (other !== (this as unknown) && other.#loaded === id && other.#storage() === storage) other.#load();
+      if (!other || other === (this as unknown)) continue;
+      // What was read from storage is not written back, or two formats would answer each other for ever.
+      if (other.#load()) other.#queued = false;
     }
   }
 }

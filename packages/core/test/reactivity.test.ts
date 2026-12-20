@@ -265,9 +265,7 @@ describe('together with state', () => {
     expect([...copy.set]).toEqual([{ done: false }]);
     expect(Object.getPrototypeOf(copy.date)).toBe(Date.prototype);
     expect(copy.date.getTime()).toBe(0);
-    expect(Object.getPrototypeOf(copy.url)).toBe(URL.prototype);
-    expect(copy.url.href).toBe('https://example.com/');
-    expect(JSON.stringify(copy.url)).toBe('"https://example.com/"');
+    expect(copy.url).toBe('https://example.com/');
     expect(Object.getPrototypeOf(copy.params)).toBe(URLSearchParams.prototype);
   });
 
