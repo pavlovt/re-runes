@@ -227,7 +227,7 @@
     "prepack": "node -e \"const fs = require('fs'); fs.copyFileSync('../../LICENSE', 'LICENSE'); fs.rmSync('docs', { recursive: true, force: true }); fs.cpSync('../../docs', 'docs', { recursive: true })\""
   },
   "peerDependencies": {
-    "@tanstack/react-query": "^5.1.0",
+    "@tanstack/react-query": "^5.8.2",
     "eslint": "^9 || ^10",
     "next": "^15 || ^16",
     "react": "^19"
