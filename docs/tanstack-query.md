@@ -379,6 +379,8 @@ export function ServerTodos() {
 
 A query at module level is shared by every request on the server, as all [module state](server-components.md#module-state-is-shared-by-every-request) is. It renders its loading state there, so do not hydrate its data into the browser's client, or the first render in the browser differs. Module-level queries suit apps that render in the browser, such as the Vite example.
 
+The client has the same limit. The one that `setQueryClient` sets is shared by every request, so what one request puts in it can show in the page of another. On the server, make a client for each request and give it as `client` in the options, as above. In development, a server render that reads the shared client logs a warning that says so. `setQueryClient` is for apps that render in the browser.
+
 ### Staying close to TanStack Query
 
 The wrapper is thin on purpose, so that TanStack Query can change without breaking it:
