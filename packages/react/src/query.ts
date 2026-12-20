@@ -45,8 +45,8 @@ let warnedShared = false;
 
 /** The client for queries and mutations that do not name their own `client`. */
 export function setQueryClient(client: QueryClient | undefined): void {
+  if (client !== defaultClient) warnedShared = false;
   defaultClient = client;
-  warnedShared = false;
 }
 
 interface WithClient {
@@ -133,6 +133,15 @@ function subscribeAndRead<R>(
   });
 }
 
+function sameResult(a: object, b: object): boolean {
+  if (Object.is(a, b)) return true;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+  );
+}
+
 /**
  * A result held in state, and a plain object with a getter for each of its fields,
  * which is what components, `useFactory` and React Compiler know how to follow.
@@ -160,8 +169,9 @@ function held<R extends object>(first: R, own: object) {
     // A result may come to have fields that the first one did not.
     set(next: R) {
       define(next);
-      // Not written when it is the same, so that reading it again changes nothing.
-      if (!Object.is(untrack(() => result.get()), next)) result.set(next);
+      // Not written when it says the same, so that reading it again changes nothing:
+      // a mutation builds a new result object each time it is subscribed to.
+      if (!sameResult(untrack(() => result.get()), next)) result.set(next);
     },
   };
 }

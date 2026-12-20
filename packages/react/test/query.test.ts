@@ -52,9 +52,14 @@ test('a server render that reads the client of setQueryClient says that every re
   expect(warn).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('setQueryClient'));
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('request'));
-  // Once for each client that is set.
+  // Once for each client that is set, and not again for the same one.
+  renderToString(createElement(Me));
+  setQueryClient(shared);
   renderToString(createElement(Me));
   expect(warn).toHaveBeenCalledTimes(1);
+  setQueryClient(new QueryClient());
+  renderToString(createElement(Me));
+  expect(warn).toHaveBeenCalledTimes(2);
   setQueryClient(undefined);
   warn.mockRestore();
 });

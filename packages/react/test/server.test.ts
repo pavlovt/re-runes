@@ -6,6 +6,7 @@ import { isHydrating, proxy, state } from '@re-runes/core';
 import * as index from '../src/index';
 import * as indexServer from '../src/index.server';
 import * as client from '../src/internal';
+import { serverRenderCheck } from '../src/react/request';
 import * as server from '../src/internal.server';
 
 test('has everything that generated code can import', () => {
@@ -45,24 +46,45 @@ test('the public entry has the same names as the one for the browser', () => {
   expect(() => indexServer.$state(1)).toThrow('ran without being compiled');
 });
 
-test('$derived computes on each read', () => {
+test('$derived is computed once, when first read', () => {
   let runs = 0;
   const double = server.useDerivedRune(server.useRuneScope(), () => ++runs);
   expect(runs).toBe(0);
-  expect([double.get(), double.get(), runs]).toEqual([1, 2, 2]);
+  expect([double.get(), double.get(), runs]).toEqual([1, 1, 1]);
 });
 
-test('$derived follows local state that is written', () => {
+test('$derived drops its cache when local state in the same scope is written', () => {
   const scope = server.useRuneScope();
   const count = server.useStateRune(scope, 1);
   const tag = server.useRawRune(scope, 'a');
-  const summary = server.useDerivedRune(scope, () => `${count.get()}:${tag.get()}`);
+  let runs = 0;
+  const summary = server.useDerivedRune(scope, () => {
+    runs++;
+    return `${count.get()}:${tag.get()}`;
+  });
 
   expect(summary.get()).toBe('1:a');
+  expect(summary.get()).toBe('1:a');
+  expect(runs).toBe(1);
+
   count.set(2);
   expect(summary.get()).toBe('2:a');
+  expect(runs).toBe(2);
+
+  // Writing an equal value keeps the cached derived result.
+  count.set(2);
+  expect(summary.get()).toBe('2:a');
+  expect(runs).toBe(2);
+
   tag.set('b');
   expect(summary.get()).toBe('2:b');
+  expect(runs).toBe(3);
+
+  // Writing local state in a different component scope does not invalidate this one.
+  const other = server.useRuneScope();
+  server.useStateRune(other, 0).set(1);
+  expect(summary.get()).toBe('2:b');
+  expect(runs).toBe(3);
 });
 
 test('$derived sees a deep write to state that is not local', () => {
@@ -96,7 +118,7 @@ test('$effect.tracking() is false in a $derived on the server', () => {
   expect(tracking.get()).toBe(false);
 });
 
-test('writable $derived keeps an assigned value until local state that it used is written', () => {
+test('writable $derived drops its cache when local state is written and invalidates dependents', () => {
   const scope = server.useRuneScope();
   const count = server.useStateRune(scope, 1);
   const doubled = server.useWritableDerivedRune(scope, () => count.get() * 2, []);
@@ -223,4 +245,82 @@ test('P0 #2 (2d): SSR renderToString and renderToReadableStream on server never 
     count.set(2);
   }).not.toThrow();
   await stream.cancel();
+});
+
+// A Server Component reads a `$derived` where it likes, often in a loop over a list.
+test('$derived is computed once however often it is read, and gives the same value', () => {
+  const scope = server.useRuneScope();
+  const items = server.useStateRune(
+    scope,
+    Array.from({ length: 20_000 }, (_, i) => ({ price: i + 1 })),
+  );
+  let runs = 0;
+  const max = server.useDerivedRune(scope, () => {
+    runs++;
+    return Math.max(...items.get().map((item) => item.price));
+  });
+  let total = 0;
+  for (let i = 0; i < 20_000; i++) total += max.get();
+  expect(runs).toBe(1);
+  expect(total).toBe(20_000 * 20_000);
+});
+
+test('two reads of a $derived give the same object, number and promise', () => {
+  const scope = server.useRuneScope();
+  const items = server.useStateRune(scope, [3, 1, 2]);
+  const sorted = server.useDerivedRune(scope, () => [...items.get()].sort());
+  const id = server.useDerivedRune(scope, () => Math.random());
+  let loads = 0;
+  const loaded = server.useDerivedRune(scope, () => {
+    loads++;
+    return Promise.resolve(loads);
+  });
+  expect(sorted.get()).toBe(sorted.get());
+  expect(id.get()).toBe(id.get());
+  expect(loaded.get()).toBe(loaded.get());
+  expect(loads).toBe(1);
+});
+
+test('$derived sees a write to state that came from a factory, after an assignment too', () => {
+  const scope = server.useRuneScope();
+  const made = server.proxy({ n: 1 });
+  const double = server.useWritableDerivedRune(scope, () => made.n * 2, []);
+  const local = server.useStateRune(scope, [1]);
+  const size = server.useWritableDerivedRune(scope, () => local.get().length, []);
+
+  double.set(99);
+  expect(double.get()).toBe(99);
+  made.n = 5;
+  expect(double.get()).toBe(10);
+
+  // An assignment is not computed again on the way: fn ran once for each value.
+  let runs = 0;
+  const counted = server.useWritableDerivedRune(scope, () => (runs++, made.n), []);
+  counted.set(7);
+  expect(runs).toBe(1);
+
+  size.set(10);
+  local.get().push(2);
+  expect(size.get()).toBe(2);
+});
+
+test('a $derived read in a render never writes shared state', async () => {
+  const { setServerRenderCheck } = await import('@re-runes/core');
+  setServerRenderCheck(() => true);
+  try {
+    const scope = server.useRuneScope();
+    const count = server.useStateRune(scope, 1);
+    const items = server.useStateRune(scope, [1]);
+    const double = server.useWritableDerivedRune(scope, () => count.get() * 2 + items.get().length, []);
+    const label = server.useDerivedRune(scope, () => `v=${double.get()}`);
+    expect(label.get()).toBe('v=3');
+    expect(() => {
+      double.set(50);
+      count.set(2);
+      items.get().push(2);
+    }).not.toThrow();
+    expect(label.get()).toBe('v=6');
+  } finally {
+    serverRenderCheck();
+  }
 });

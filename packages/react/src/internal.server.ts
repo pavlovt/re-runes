@@ -2,32 +2,29 @@
 // renders once and React has no state hooks there, so state is a plain value.
 // Nothing here may use a React hook, or import ./react/runes.
 
-import { Signal, Source, type Cleanup, type EffectFn, Lazy } from '@re-runes/core';
+import {
+  Signal,
+  Source,
+  type Cleanup,
+  type EffectFn,
+  Lazy,
+  computed as coreComputed,
+  raw as coreRaw,
+  state as coreState,
+} from '@re-runes/core';
 import type { DerivedRune, RuneScope, StateRune } from './react/runes';
 import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
 export type { DerivedRune, RuneScope, StateRune };
-export { computed, isTracking } from '@re-runes/core';
+export { computed } from '@re-runes/core';
 export { derivedField, field, lazy, proxy, raw, rawField, snapshot, state } from '@re-runes/core';
 export { accessors, update, updatePre } from '@re-runes/core';
 export { moduleEnd, moduleResume, moduleStart, moduleWait } from '@re-runes/core';
 
-interface Cell {
-  version: number;
-}
-
-type Deps = Map<Cell, number>;
-
-let active: Deps | null = null;
-
-function track(cell: Cell): void {
-  active?.set(cell, cell.version);
-}
-
-function outdated(deps: Deps): boolean {
-  for (const [cell, seen] of deps) if (cell.version !== seen) return true;
+/** Nothing here runs again, so a `$derived` is not tracking, as the docs say. */
+export function isTracking(): boolean {
   return false;
 }
 
@@ -35,57 +32,33 @@ export function useRuneScope(): RuneScope {
   return { seen: new Map() };
 }
 
+// State made while a request renders is the request's own, so writing it is allowed.
+// It is a core signal, so that a `$derived` hears of a write however deep, as in the browser.
 export function useStateRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
-  let value = initial instanceof Lazy ? (initial.create() as T) : initial;
-  const cell: Cell = { version: 0 };
-  return {
-    get: () => {
-      track(cell);
-      return value;
-    },
-    set: (next) => {
-      if (!Object.is(value, next)) {
-        value = next;
-        cell.version++;
-      }
-      return next;
-    },
-  };
+  return coreState(initial instanceof Lazy ? (initial.create() as T) : initial);
 }
 
-export const useRawRune = useStateRune;
+export function useRawRune<T>(_scope: RuneScope, initial: T): StateRune<T> {
+  return coreRaw(initial instanceof Lazy ? (initial.create() as T) : initial);
+}
 
 /**
- * A `$derived` that is read once or twice in a render computes on each read: it
- * cannot tell when a signal it read, or something deep in an object, was written,
- * and a server render runs once. Only a value that was assigned to it is kept,
- * until the local state it was computed from is written.
+ * Computed once, and again when what it read changes, as in the browser. A value
+ * that was assigned to it is kept until that happens.
  */
 function serverDerived<T>(fn: () => T): StateRune<T> {
-  let written: { value: T; deps: Deps } | undefined;
-  const read = (): T => {
-    if (written) {
-      if (!outdated(written.deps)) {
-        // What it was computed from is what a reader of it depends on.
-        for (const [cell, seen] of written.deps) active?.set(cell, seen);
-        return written.value;
-      }
-      written = undefined;
-    }
-    return fn();
-  };
+  const live = coreComputed(fn);
+  const written = coreRaw<{ value: T; version: number } | undefined>(undefined);
+  const view = coreComputed(() => {
+    const value = live.get();
+    const own = written.get();
+    return own && own.version === live.version ? own.value : value;
+  });
   return {
-    get: read,
+    get: () => view.get(),
     set: (next) => {
-      const deps: Deps = new Map();
-      const outer = active;
-      active = deps;
-      try {
-        fn();
-      } finally {
-        active = outer;
-      }
-      written = { value: next, deps };
+      live.get();
+      written.set({ value: next, version: live.version });
       return next;
     },
   };

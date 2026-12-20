@@ -1,7 +1,7 @@
 // A mutation that settles before the component subscribes to it, or while it is
 // hidden, is still what the component shows.
 import { QueryClient } from '@tanstack/react-query';
-import { Activity, useLayoutEffect } from 'react';
+import { Activity, StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { act, render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
@@ -90,4 +90,67 @@ test('a mutation and a query that settle while an <Activity> is hidden show thei
     await later(50);
   });
   expect(screen.getByTestId('out').textContent).toBe('success success');
+});
+
+test('subscribing again to a mutation that did not change does not render again', async () => {
+  const client = new QueryClient();
+  let renders = 0;
+  let save: ReturnType<typeof createMutation<string, Error, void>>;
+  function Saves() {
+    save = useFactory(() =>
+      createMutation<string, Error, void>(() => ({ client, mutationFn: async () => 'ok' })),
+    );
+    renders++;
+    return <p data-testid="status">{save.status}</p>;
+  }
+  const App = ({ mode }: { mode: 'visible' | 'hidden' }) => (
+    <Activity mode={mode}>
+      <Saves />
+    </Activity>
+  );
+  const view = render(<App mode="visible" />);
+  await act(async () => {
+    save.mutate();
+    await later(20);
+  });
+  expect(screen.getByTestId('status').textContent).toBe('success');
+  view.rerender(<App mode="hidden" />);
+  await act(async () => {});
+  const before = renders;
+  view.rerender(<App mode="visible" />);
+  await act(async () => {
+    await later(20);
+  });
+  // One render for showing it again. The subscription adds none.
+  expect(renders - before).toBe(1);
+});
+
+test('mutate in a layout effect under StrictMode renders each status once, twice for StrictMode', async () => {
+  const client = new QueryClient();
+  let renders = 0;
+  const seen: string[] = [];
+  function Saves() {
+    const save = useFactory(() =>
+      createMutation<string, Error, void>(() => ({ client, mutationFn: async () => 'ok' })),
+    );
+    useLayoutEffect(() => {
+      save.mutate();
+    }, []);
+    renders++;
+    seen.push(save.status);
+    return <p data-testid="status">{save.status}</p>;
+  }
+  render(
+    <StrictMode>
+      <Saves />
+    </StrictMode>,
+  );
+  await act(async () => {
+    await later(50);
+  });
+  expect(screen.getByTestId('status').textContent).toBe('success');
+  // idle, pending and success, each rendered twice by StrictMode, and nothing for the
+  // subscriptions that StrictMode makes and stops again.
+  expect(seen).toEqual(['idle', 'idle', 'pending', 'pending', 'success', 'success']);
+  expect(renders).toBe(6);
 });

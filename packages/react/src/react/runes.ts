@@ -779,12 +779,17 @@ function visitHolds(value: object, seen: Set<object>): boolean {
  * A copy of `value` with the getters of it, and of the plain objects and arrays
  * in it, read: what render sees of it once frozen.
  */
-function expand(value: unknown, done = new Map<object, unknown>()): unknown {
+function expand(value: unknown, done = new Map<object, unknown>(), live?: Set<object>): unknown {
+  // With `live`, the state in it stays writable, as a new handle for each version.
+  if (live && isProxy(value)) {
+    live.add(value as object);
+    return new Proxy(value as object, {});
+  }
   if (!(isPlainHolder(value) || isPlainArray(value)) || !holdsState(value)) return value;
   if (done.has(value)) return done.get(value);
   const out: Fields = Array.isArray(value) ? ([] as unknown as Fields) : {};
   done.set(value, out);
-  for (const key of Object.keys(value)) out[key] = expand((value as Fields)[key], done);
+  for (const key of Object.keys(value)) out[key] = expand((value as Fields)[key], done, live);
   return out;
 }
 
@@ -795,6 +800,33 @@ function viewOf(live: object): Computed<Fields> {
   let view = views.get(live);
   if (!view) views.set(live, (view = renderView(() => expand(live) as Fields)));
   return view;
+}
+
+interface LiveView {
+  view: Computed<Fields>;
+  /** The state in it, as of the last time it was made. */
+  held: Set<object>;
+}
+const liveViews = new WeakMap<object, LiveView>();
+
+/**
+ * A copy of a plain array or object that holds state, with the state in it still
+ * writable, as `useShown` gives a proxy. Replaced when any of that state changes.
+ */
+function liveViewOf(live: object): LiveView {
+  let known = liveViews.get(live);
+  if (!known) {
+    const held = new Set<object>();
+    const view = computed(() => {
+      held.clear();
+      const out = expand(live, new Map(), held) as Fields;
+      // Reading what the state is makes this follow it.
+      withSnapshots(() => frozenView(out));
+      return out;
+    });
+    liveViews.set(live, (known = { view, held }));
+  }
+  return known;
 }
 
 /** A plain array that holds state: frozen in render, itself outside. */
@@ -1005,7 +1037,13 @@ function useShown<T>(scope: RuneScope, live: T): T {
     return handleFor(scope, deep, version, -1, () => new Proxy(live as object, {})) as T;
   }
   // The items of a plain array are followed as the values of an object are.
-  if (isPlainArray(live) && holdsState(live)) return useModuleRune(scope, live).get() as T;
+  if (isPlainArray(live) && holdsState(live)) {
+    const { view, held } = liveViewOf(live);
+    const version = register(scope, view);
+    // What the render reads of that state is followed by this component.
+    for (const item of held) register(scope, proxyVersion(item)!);
+    return handleFor(scope, view, version, -1, () => new ArrayHandle(live, view)).get() as T;
+  }
   if (readsState(live) || hasMethods(live)) {
     const handle = useStandIn(scope, live);
     if (handle) return handle.get() as T;

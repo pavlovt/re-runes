@@ -37,6 +37,50 @@ test('an array of state from useFactory re-renders for each item', async () => {
   expect(screen.getByTestId('list').textContent).toBe('0,11');
 });
 
+test('state from a tuple can be written in a handler, and renders once for it', async () => {
+  let renders = 0;
+  function Writes() {
+    const [state] = useFactory(() => [proxy({ n: 0 })] as const);
+    renders++;
+    return (
+      <button data-testid="write" onClick={() => void state.n++}>
+        {state.n}
+      </button>
+    );
+  }
+  render(<Writes />);
+  const before = renders;
+  await act(async () => screen.getByTestId('write').click());
+  expect(screen.getByTestId('write').textContent).toBe('1');
+  expect(renders - before).toBe(1);
+});
+
+test('the items of an array from useFactory can be written in a handler, and the array changed', async () => {
+  const failures: unknown[] = [];
+  function List() {
+    const list = useFactory(() => [proxy({ n: 0 })]);
+    return (
+      <button
+        data-testid="item"
+        onClick={() => {
+          try {
+            list[0]!.n++;
+            list.push(proxy({ n: 10 }));
+          } catch (error) {
+            failures.push(error);
+          }
+        }}
+      >
+        {list[0]!.n}
+      </button>
+    );
+  }
+  render(<List />);
+  await act(async () => screen.getByTestId('item').click());
+  expect(failures).toEqual([]);
+  expect(screen.getByTestId('item').textContent).toBe('1');
+});
+
 test('state that leads back to a cycle is still followed by every component that holds it', async () => {
   // A has state and a key that leads to B; B reaches state only through A.
   const shared = proxy({ n: 0 });
