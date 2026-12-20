@@ -32,7 +32,7 @@ export type Todo = { id: number; title: string; done: boolean };
 
 const get = async <T>(url: string): Promise<T> => (await fetch(url)).json();
 const send = async <T>(url: string, body: unknown): Promise<T> =>
-  (await fetch(url, { method: 'POST', body: JSON.stringify(body) })).json();
+  (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 export const fetchTodos = (status: 'all' | 'open') => get<Todo[]>(`/api/todos?status=${status}`);
 export const fetchTodo = (id: number) => get<Todo>(`/api/todos/${id}`);

@@ -40,12 +40,20 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const fetchTodos = (status: 'all' | 'open', signal?: AbortSignal) =>
-  request<Todo[]>(`/api/todos?status=${status}`, { signal });
-export const fetchTodo = (id: number, signal?: AbortSignal) => request<Todo>(`/api/todos/${id}`, { signal });
+  request<Todo[]>(`/api/todos?status=${encodeURIComponent(status)}`, { signal });
+export const fetchTodo = (id: number, signal?: AbortSignal) => request<Todo>(`/api/todos/${encodeURIComponent(id)}`, { signal });
 export const addTodo = (todo: { title: string }) =>
-  request<Todo>('/api/todos', { method: 'POST', body: JSON.stringify(todo) });
+  request<Todo>('/api/todos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(todo),
+  });
 export const updateTodo = (id: number, change: Partial<Todo>) =>
-  request<Todo>(`/api/todos/${id}`, { method: 'PATCH', body: JSON.stringify(change) });
+  request<Todo>(`/api/todos/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
 ```
 
 ```ts file=todos.rune.ts
@@ -186,7 +194,7 @@ export const session = $state({ userId: undefined as number | undefined });
 
 export const orders = resource(
   () => session.userId,
-  (userId, { signal }) => fetch(`/api/users/${userId}/orders`, { signal }).then((r) => r.json() as Promise<string[]>),
+  (userId, { signal }) => fetch(`/api/users/${encodeURIComponent(userId)}/orders`, { signal }).then((r) => r.json() as Promise<string[]>),
   { staleTime: 60_000, name: 'orders' },
 );
 
