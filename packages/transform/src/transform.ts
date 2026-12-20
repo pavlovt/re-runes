@@ -115,9 +115,9 @@ export function transform(code: string, filename: string, options: TransformOpti
 }
 
 /** The first `this.name` in `node`, for a name in `names`, outside the functions and classes in it, which have a `this` or a time of their own. */
-function thisRead(node: t.Node, names: Set<string>): t.MemberExpression | undefined {
+function thisRead(node: t.Node, names: Set<string>): t.Identifier | undefined {
   if (t.isFunction(node) || t.isClass(node)) return;
-  if (t.isMemberExpression(node) && t.isThisExpression(node.object) && !node.computed && names.has((node.property as t.Identifier).name)) return node;
+  if ((t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) && t.isThisExpression(node.object) && !node.computed && names.has((node.property as t.Identifier).name)) return node.property as t.Identifier;
   for (const key of t.VISITOR_KEYS[node.type]!) {
     for (const child of [(node as unknown as Record<string, t.Node | t.Node[] | null>)[key]].flat()) {
       const found = child && thisRead(child, names);
@@ -723,7 +723,7 @@ class Transform {
       // TypeScript sets a parameter property after the fields, so `$state(this.svc.x)` reads it too early.
       // Only what runs there is looked at: a function, and what `$derived` makes when it is first read, come later.
       const early = field.member && rune.startsWith('$state') ? thisRead(call, paramProps) : null;
-      if (early) this.fail(`${rune} reads this.${(early.property as t.Identifier).name}, a parameter property that is not set yet: use inject(), or set the field in the constructor`, early);
+      if (early) this.fail(`${rune} reads this.${early.name} before it is set: assign the field in the constructor, or inject() in Angular`, early);
       const [arg] = call.arguments;
       const callee = this.at(call.callee);
       const written = writes.has((field.isPrivate ? '#' : '') + name);

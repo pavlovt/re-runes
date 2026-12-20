@@ -33,6 +33,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 - **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
 - **Import the runes by name**: `import { $state } from …`, or renamed with `as`. Runes reached through `import * as` are not compiled, and say so when they run.
 - **A decorator on a rune field** (`@Input() value = $state(0)`) moves to the getter that the field becomes. `$state` in a constructor must be a plain `this.name = $state(…)`.
+- **A `$state` field that reads a constructor parameter property is a compile error.** `count = $state(this.svc.start)` with `constructor(private svc: Svc) {}` is refused, because whether it works depends on unrelated plain fields and on `useDefineForClassFields`: it throws a TypeError when the class is made if the setting is `false` and the class has no other field with a value, and the build fails (TS2729) if it is `true`. Set the field in the constructor body, `this.count = $state(this.svc.start)`, or get the service with `inject()`. A `$derived`, `$derived.by` and a function that read it are fine.
 
 ## Checked
 

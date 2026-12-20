@@ -63,7 +63,7 @@ describe('the Angular target', () => {
 
 describe('a constructor parameter property (NG-8)', () => {
   const head = `import { $state, $derived } from '@re-runes/angular';\nclass Svc { start = 5; }\nexport { Svc };\n`;
-  /** The compiled file, as TypeScript emits it with the field setting that Angular projects use, and run. */
+  /** The compiled file, as TypeScript emits it with either setting of useDefineForClassFields, which Angular projects use, and run. */
   const construct = async (body: string, define: boolean) => {
     const out = transform(head + body, 'c.ts')!.code;
     const js = ts.transpileModule(out, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, experimentalDecorators: true, useDefineForClassFields: define } }).outputText;
@@ -72,10 +72,10 @@ describe('a constructor parameter property (NG-8)', () => {
     return new m.exports.Cmp(new m.exports.Svc());
   };
 
-  it('is an error when a rune field reads it, as the field is set before the parameter property', () => {
+  it('refuses to compile a $state field that reads it', () => {
     const body = `export class Cmp { count = $state(this.svc.start); constructor(private svc: Svc) {} }\n`;
     expect(() => transform(head + body, 'c.ts')).toThrow(RuneError);
-    expect(() => transform(head + body, 'c.ts')).toThrow(/this\.svc.*parameter property.*inject\(\)/s);
+    expect(() => transform(head + body, 'c.ts')).toThrow(/reads this\.svc before it is set.*inject\(\)/s);
   });
 
   it('compiles and runs when the constructor sets the field', async () => {

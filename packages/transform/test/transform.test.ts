@@ -184,12 +184,13 @@ export type { total, R, S };`,
   });
 
   it('refuses a rune field that reads a parameter property while the fields are set (NG-8)', () => {
-    const fail = (body: string) => expect(() => run(body)).toThrow(/parameter property.*inject\(\).*constructor/s);
+    const fail = (body: string) => expect(() => run(body)).toThrow(/reads this\.svc before it is set.*constructor.*inject\(\)/s);
     for (const modifier of ['private', 'protected', 'public', 'readonly', 'private readonly']) {
       fail(`export class A { count = $state(this.svc.start); constructor(${modifier} svc: Svc) {} }`);
     }
     fail(`export class A { #n = $state(this.svc.start); constructor(private svc: Svc) {} }`);
     fail(`export class A { n = $state.raw({ s: this.svc }); constructor(private svc: Svc = new Svc()) {} }`);
+    fail(`export class A { n = $state(this?.svc.start); constructor(private svc: Svc) {} }`);
     // The error has a code frame at the read.
     expect(() => run(`export class A { count = $state(this.svc.start); constructor(private svc: Svc) {} }`)).toThrow(/x\.ts:\d+:\d+\n[\s\S]*\^/);
   });
