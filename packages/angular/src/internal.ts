@@ -285,12 +285,12 @@ export function snapshot<T>(value: T): T {
  * `$inspect(a, b)`: logs the values now and whenever they change. Only in development.
  * With `log` (from `.with(fn)`) it calls that instead of `console.log`.
  */
-export function inspect(read: () => unknown[], log?: (type: 'init' | 'update', ...values: unknown[]) => void): void {
+export function inspect<T extends unknown[]>(read: () => [...T], log?: (type: 'init' | 'update', ...values: T) => void): void {
   if (!DEV || typeof document === 'undefined') return;
   let type: 'init' | 'update' = 'init';
   effect(() => {
     // Followed all the way down: a change deep in an object logs too.
-    const values = read().map((v) => coreSnapshot(v));
+    const values = read().map((v) => coreSnapshot(v)) as T;
     const show = log ?? ((kind, ...rest) => console.log(kind, ...rest));
     untracked(() => show(type, ...values));
     type = 'update';
