@@ -193,3 +193,49 @@ describe('source maps', () => {
     expect(out.map.mappings.length).toBeGreaterThan(0);
   });
 });
+
+describe('the build for the server (the request guard)', () => {
+  const server = { ssr: true };
+  const MARKS = /import \{[^}]*\$\$moduleStart[^}]*\} from '@re-runes\/vue\/guarded'/;
+
+  it('marks the body of a module, and takes the markers and the state from the guarded module', () => {
+    const out = run(`export const o = $state({ n: 0 });\nexport const f = () => o.n;`, 'x.rune.ts', server);
+    expect(out).toMatch(MARKS);
+    expect(out).toMatch(/\$\$moduleEnd/);
+    expect(out).toContain(`from '@re-runes/vue/guarded'`);
+    expect(out).toMatch(/\$\$moduleStart\(\);/);
+    expect(out.trimEnd()).toMatch(/;\$\$moduleEnd\(\);$/);
+  });
+
+  it('marks a file that only imports from the reactivity module, as it makes state without a rune', () => {
+    const out = transform(`import { ReactiveMap } from '@re-runes/vue/reactivity';\nexport const m = new ReactiveMap();`, 'x.ts', { ssr: true })!.code;
+    expect(out).toMatch(MARKS);
+  });
+
+  it('waits outside the body at a top-level await', () => {
+    const out = run(`export const o = $state({});\nconst v = await Promise.resolve(1);`, 'x.rune.ts', server);
+    expect(out).toMatch(/\$\$moduleResume\(\s*await \$\$moduleWait\(\s*Promise\.resolve\(1\)\)\)/);
+  });
+
+  it('does not mark the browser build', () => {
+    const out = run(`export const o = $state({ n: 0 });`, 'x.rune.ts');
+    expect(out).not.toMatch(/module(Start|End|Wait|Resume)/);
+  });
+
+  it('does not mark the script of a component, whose state a request makes', () => {
+    const sfc = `<script setup lang="ts">\nimport { $state } from '@re-runes/vue';\nlet a = $state(1);\n</script>\n<template>{{ a }}</template>\n`;
+    const start = sfc.indexOf('\nimport') + 1;
+    const end = sfc.indexOf('</script>');
+    const out = transform(sfc, 'A.vue', { ssr: true, component: true, script: { start, end, lang: 'ts' } })!.code;
+    expect(out).not.toMatch(/module(Start|End|Wait|Resume)/);
+    expect(out).toContain(`from '@re-runes/vue/guarded'`);
+  });
+
+  it('does not mark a plain <script> block either', () => {
+    const sfc = `<script lang="ts">\nimport { $state } from '@re-runes/vue';\nexport const shared = $state({ n: 1 });\n</script>\n<template>x</template>\n`;
+    const start = sfc.indexOf('\nimport') + 1;
+    const end = sfc.indexOf('</script>');
+    const out = transform(sfc, 'A.vue', { ssr: true, script: { start, end, lang: 'ts' } })!.code;
+    expect(out).not.toMatch(/module(Start|End|Wait|Resume)/);
+  });
+});

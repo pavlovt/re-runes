@@ -16,18 +16,21 @@ export interface TransformOptions extends Omit<CompileOptions, 'target'> {
 }
 
 const NAMES = ['ref', 'reactive', 'shallowRef', 'computed', 'markRaw'];
-const target = (module: string): CompileOptions['target'] => ({
+// The server build also marks the body of each module, so that state made while a request first loads a module is shared.
+const MARKS = ['moduleStart', 'moduleEnd', 'moduleWait', 'moduleResume'];
+const target = (module: string, names: string[], moduleMarkers: boolean): CompileOptions['target'] => ({
   package: PACKAGE,
   runtime: INTERNAL,
   framework: 'Vue',
-  external: { module, names: NAMES },
+  external: { module, names },
+  moduleMarkers,
   // Vue would make a proxy of an instance, which cannot reach its private fields.
   markRaw: true,
   tracking: true,
   trace: true,
 });
-const client = target('vue');
-const server = target(GUARDED);
+const client = target('vue', NAMES, false);
+const server = target(GUARDED, [...NAMES, ...MARKS], true);
 
 /** Transforms a `.vue` file, or a `*.rune.*` and other script. Null when the file has nothing to transform. */
 export function transform(code: string, filename: string, { ssr, ...options }: TransformOptions = {}): TransformResult | null {

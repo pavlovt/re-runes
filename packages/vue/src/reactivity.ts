@@ -4,7 +4,8 @@
 // when made at module level.
 import { effect as vueEffect, effectScope, reactive, watch } from 'vue';
 import * as core from '@re-runes/core/reactivity';
-import { snapshot } from '@re-runes/core';
+import { SERVER, snapshot } from '@re-runes/core';
+import { guard } from './guarded';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 
 // Replaced by the bundler, as in Vue.
@@ -13,11 +14,14 @@ const DEV = process.env.NODE_ENV !== 'production';
 
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
+// On a server, a write to one that was made before the request is refused while the request renders.
+const follows = <T extends object>(state: T): T => (SERVER ? guard(reactive(state) as T) : (reactive(state) as T));
+
 /** A `Map` that Vue follows. */
 export class ReactiveMap<K, V> extends Map<K, V> {
   constructor(entries?: Iterable<readonly [K, V]> | null) {
     super(entries);
-    return reactive(this) as this;
+    return follows(this);
   }
 }
 
@@ -25,7 +29,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
 export class ReactiveSet<T> extends Set<T> {
   constructor(values?: Iterable<T> | null) {
     super(values);
-    return reactive(this) as this;
+    return follows(this);
   }
 }
 
