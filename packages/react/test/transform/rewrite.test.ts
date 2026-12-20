@@ -328,3 +328,87 @@ describe('the body of a rune file runs outside any render', () => {
     expect(transform(once, 's.rune.ts')).toBeNull();
   });
 });
+
+describe('a component that reads a same-file instance through a function', () => {
+  const MAP = `import { ReactiveMap } from '@re-runes/react/reactivity';\n`;
+  const NS = `import * as R from '@re-runes/react/reactivity';\n`;
+  const component = 'export function Comp() { return <p>{size()}</p>; }';
+
+  test.each([
+    [
+      'a ReactiveMap',
+      `${MAP}const m = new ReactiveMap();\nfunction size() { return m.size; }\n${component}`,
+    ],
+    [
+      'a ReactiveMap through a namespace',
+      `${NS}const m = new R.ReactiveMap();\nfunction size() { return m.size; }\n${component}`,
+    ],
+    [
+      'an arrow function',
+      `${MAP}const m = new ReactiveMap();\nconst size = () => m.size;\n${component}`,
+    ],
+    [
+      'a class with a $state field',
+      `${RUNES}class Store { n = $state(0); }\nconst m = new Store();\nfunction size() { return m.n; }\n${component}`,
+    ],
+    [
+      'a type-wrapped instance',
+      `${MAP}const m = new ReactiveMap() as ReactiveMap<string, number>;\nfunction size() { return m.size; }\n${component}`,
+    ],
+    [
+      'a second function in between',
+      `${MAP}const m = new ReactiveMap();\nfunction raw() { return m.size; }\nfunction size() { return raw() + 1; }\n${component}`,
+    ],
+  ])('is rewritten for %s', (_, code) => {
+    const out = rewrite(code, 'a.rune.tsx');
+    expect(out).toContain('useModuleFunction');
+  });
+
+  test('a function that does not touch the instance is left alone', () => {
+    const code = `${MAP}const m = new ReactiveMap();\nfunction size() { return 1; }\nexport const keep = m;\n${component}`;
+    expect(rewrite(code, 'a.rune.tsx')).not.toContain('useModuleFunction');
+  });
+
+  test('a built-in such as Map is not state', () => {
+    const code = `${MAP}const m = new Map();\nfunction size() { return m.size; }\nexport const keep = ReactiveMap;\n${component}`;
+    expect(rewrite(code, 'a.rune.tsx')).not.toContain('useModuleFunction');
+  });
+
+  test('a function reading an instance made in a function is left alone', () => {
+    const code = `${MAP}function size() { const m = new ReactiveMap(); return m.size; }\nexport const keep = ReactiveMap;\n${component}`;
+    expect(rewrite(code, 'a.rune.tsx')).not.toContain('useModuleFunction');
+  });
+});
+
+describe('functions that call each other and read module state', () => {
+  const code = `${RUNES}let count = $state(0);
+function a() { b(); return count; }
+function b() { return a(); }
+export function First() { return <p>{a()}</p>; }
+export function Second() { return <p>{b()}</p>; }`;
+
+  test('both components are rewritten, whatever order the functions are in', () => {
+    const out = rewrite(code, 'a.rune.tsx');
+    expect(out.match(/useModuleFunction\(\$\$scope, a\)/g)).toHaveLength(1);
+    expect(out).toContain('useModuleFunction($$scope, b)');
+  });
+
+  test('a cycle without state is left alone', () => {
+    const plain = code.replace('return count;', 'return 1;') + '\nexport const keep = () => count;';
+    expect(rewrite(plain, 'a.rune.tsx')).not.toContain('useModuleFunction');
+  });
+});
+
+describe('a rune file that imports only the query or devtools entry', () => {
+  test.each(['query', 'devtools'])('is marked as module code with %s', (entry) => {
+    const code = `import { make } from '@re-runes/react/${entry}';\nexport const q = make();`;
+    const out = rewrite(code, 'q.rune.ts');
+    expect(out).toContain('$$moduleStart();');
+    expect(out).toContain('$$moduleEnd();');
+  });
+
+  test('a plain file with that import is left alone', () => {
+    const code = `import { make } from '@re-runes/react/query';\nexport const q = make();`;
+    expect(transform(code, 'q.ts')).toBeNull();
+  });
+});

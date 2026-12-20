@@ -1,6 +1,6 @@
 # Shared modules
 
-State that several components use lives outside them, in a **rune file**: a file whose name ends in `.rune.ts`, `.rune.js`, `.rune.tsx` or `.rune.jsx`. Runes outside a component or hook are allowed only there.
+State that several components use lives outside them, in a **rune file**: a file whose name ends in `.rune.ts`, `.rune.js`, `.rune.tsx` or `.rune.jsx`. Runes outside a component or hook are allowed only there. So is anything the file makes at its top level that components can share: a `persisted`, `resource`, `searchParam` or `entryState`, or a `new ReactiveMap()` and the other reactive classes. In a plain file those are a compile error that tells you to rename it to `.rune.ts`. Inside a function, a component or a hook they are fine in any file.
 
 ```ts file=cart.rune.ts
 import { $derived, $state } from '@re-runes/react';

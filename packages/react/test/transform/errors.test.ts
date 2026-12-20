@@ -195,3 +195,70 @@ export function useCounter() { const b = $state(2); return b; }`;
     expect(() => parse(out, { sourceType: 'module', plugins: ['jsx', 'typescript'] })).not.toThrow();
   });
 });
+
+describe('reactive values made at the module level of a plain file', () => {
+  const R = "import { persisted, resource, searchParam, entryState, ReactiveMap } from '@re-runes/react/reactivity';\n";
+  const NS = "import * as R from '@re-runes/react/reactivity';\n";
+
+  test.each([
+    ['persisted', `${R}export const theme = persisted('theme', { mode: 'light' });`, 'persisted(', 'a persisted'],
+    ['resource', `${R}export const user = resource(() => 1, (n) => n);`, 'resource(', 'a resource'],
+    ['searchParam', `${R}export const page = searchParam('page');`, 'searchParam(', 'a searchParam'],
+    ['entryState', `${R}export const open = entryState('open', false);`, 'entryState(', 'an entryState'],
+    ['a persisted with type arguments', `${R}export const theme = persisted<{ mode: string }>('theme', { mode: 'light' });`, 'persisted<', 'a persisted'],
+    ['a persisted in a type assertion', `${R}export const theme = persisted('theme', {}) as any;`, "persisted('theme'", 'a persisted'],
+    ['a namespace new', `${NS}export const m = new R.ReactiveMap();`, 'new R.ReactiveMap()', 'a ReactiveMap'],
+    ['a namespace new of another class', `${NS}export const m = new R.ReactiveSet();`, 'new R.ReactiveSet()', 'a ReactiveSet'],
+    ['a namespace call', `${NS}export const theme = R.persisted('theme', {});`, 'R.persisted(', 'a persisted'],
+    ['a renamed import', "import { persisted as keep } from '@re-runes/react/reactivity';\nexport const t = keep('t', {});", "keep('t'", 'a persisted'],
+    ['inside a block at the module level', `${R}if (true) { var theme = persisted('theme', {}); }`, 'persisted(', 'a persisted'],
+    ['a persisted in a plain .tsx', `${R}export const theme = persisted('theme', {});\nexport function A() { return <p />; }`, 'persisted(', 'a persisted', 'theme.tsx'],
+    ['a static field', `${R}export class A { static theme = persisted('theme', {}); }`, 'persisted(', 'a persisted'],
+  ] as Case[])('%s', (_, code, at, what, file = 'theme.ts') => {
+    const rename = file.replace(/(\.[cm]?[jt]sx?)$/, '.rune$1');
+    let error: RuneError | undefined;
+    try {
+      transform(code, file);
+    } catch (e) {
+      error = e as RuneError;
+    }
+    expect(error).toBeInstanceOf(RuneError);
+    expect(error!.message).toContain(`${what} made outside a component or custom hook can be shared`);
+    expect(error!.message).toContain(`must be in a *.rune file: rename ${file} to ${rename}`);
+    expect(error!.message).toContain(`${file}:`);
+    const line = code.split('\n').find((l) => l.includes(at))!;
+    expect(error!.frame).toContain(line);
+  });
+
+  test('the same code is allowed in a rune file', () => {
+    expect(() => transform(`${R}export const theme = persisted('theme', {});`, 'theme.rune.ts')).not.toThrow();
+    expect(() => transform(`${NS}export const m = new R.ReactiveMap();`, 'm.rune.ts')).not.toThrow();
+  });
+
+  test('a namespace new in a plain field of a rune class says to use $state', () => {
+    const code = `${NS}${RUNES}export class A { done = $state(false); byId = new R.ReactiveMap(); }`;
+    expect(() => transform(code, 'a.rune.ts')).toThrow('byId = $state(new ReactiveMap(…))');
+  });
+
+  test.each([
+    ['inside a function', `${R}export function load() { return persisted('theme', {}); }`, 'theme.ts'],
+    ['inside an arrow function', `${R}export const load = () => resource(() => 1, (n) => n);`, 'theme.ts'],
+    ['inside a hook', `${R}export function useTheme() { return persisted('theme', {}); }`, 'theme.ts'],
+    ['inside a component', `${R}export function A() { const p = searchParam('page'); return <p>{p.current}</p>; }`, 'a.tsx'],
+    ['inside a class method', `${R}export class A { go() { return entryState('open', false); } }`, 'a.ts'],
+    ['inside an instance field', `${R}export class A { theme = persisted('theme', {}); }`, 'a.ts'],
+    ['a namespace call inside a function', `${NS}export function load() { return R.persisted('theme', {}); }`, 'theme.ts'],
+    ['a type-only import', "import type { persisted } from '@re-runes/react/reactivity';\nexport type T = typeof persisted;", 'theme.ts'],
+    ['a type-only specifier', "import { type persisted } from '@re-runes/react/reactivity';\nexport type T = typeof persisted;", 'theme.ts'],
+    ['the name from another package', "import { persisted } from 'some-other-package';\nexport const theme = persisted('theme', {});", 'theme.ts'],
+    ['the name from a relative file', "import { persisted } from './persisted';\nexport const theme = persisted('theme', {});", 'theme.ts'],
+    ['a local function of the same name', `import { ReactiveMap } from '@re-runes/react/reactivity';\nfunction persisted(k: string) { return k; }\nexport const theme = persisted('theme');\nexport const keep = ReactiveMap;`, 'theme.ts'],
+    ['a shadowing parameter', `${R}export const f = (persisted: (k: string) => string) => persisted('a');\nexport const keep = ReactiveMap;`, 'theme.ts'],
+    ['a plain file that does not import re-runes', "const persisted = (k: string) => k;\nexport const theme = persisted('theme');", 'theme.ts'],
+    ['an import that is not called', `${R}export const make = persisted;\nexport const keep = ReactiveMap;`, 'theme.ts'],
+    ['a namespace member that is not called', `${NS}export const make = R.persisted;`, 'theme.ts'],
+    ['a namespace of another package', "import * as R from 'other';\nexport const m = new R.ReactiveMap();\nexport const t = R.persisted('t');", 'theme.ts'],
+  ] as [string, string, string][])('%s is allowed in a plain file', (_, code, file) => {
+    expect(() => transform(code, file)).not.toThrow();
+  });
+});

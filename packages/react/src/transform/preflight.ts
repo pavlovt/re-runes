@@ -57,3 +57,13 @@ export function marksTheFile(statement: t.Statement): boolean {
     statement.specifiers.some((s) => !t.isImportSpecifier(s) || s.importKind !== 'type')
   );
 }
+
+/**
+ * An import of `@re-runes/react/query` or `/devtools`. It makes no rune, but a rune
+ * file that has only that still runs outside any render and is marked so.
+ */
+export function importsTheRuntime(statement: t.Statement): boolean {
+  if (!t.isImportDeclaration(statement) || statement.importKind === 'type') return false;
+  const source = statement.source.value;
+  return source === `${PACKAGE}/query` || source === `${PACKAGE}/devtools`;
+}

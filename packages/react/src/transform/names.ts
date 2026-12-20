@@ -8,6 +8,13 @@ export const INTERNAL = '@re-runes/react/internal';
 export const REACTIVITY = '@re-runes/react/reactivity';
 /** Shared state made by the package itself, read like that of a rune file. */
 export const WINDOW = '@re-runes/react/reactivity/window';
+/** What `@re-runes/react/reactivity` makes by a call, not by `new`: state that is shared at the top level. */
+export const MODULE_VALUES: ReadonlySet<string> = new Set([
+  'persisted',
+  'resource',
+  'searchParam',
+  'entryState',
+]);
 /** An import of a file that holds shared state. */
 export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */

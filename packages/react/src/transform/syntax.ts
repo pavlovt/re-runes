@@ -100,6 +100,23 @@ export function inTypePosition(path: NodePath): boolean {
   return path.findParent((p) => p.isTSType()) !== null;
 }
 
+/**
+ * Whether this runs when the module does: not inside a function, nor in the
+ * field of a class that is made later. A static field and a static block do.
+ */
+export function atModuleLevel(path: NodePath): boolean {
+  for (let p = path.parentPath; p; p = p.parentPath) {
+    if (p.isFunction()) return false;
+    if (
+      (p.isClassProperty() || p.isClassPrivateProperty() || p.isClassAccessorProperty()) &&
+      !p.node.static
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function isExportReference(path: NodePath): boolean {
   return path.isExportDeclaration() || (path.parentPath?.isExportSpecifier() ?? false);
 }

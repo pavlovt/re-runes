@@ -14,6 +14,7 @@ import {
   HOOK_NAME,
   HTTP_METHODS,
   INTERNAL,
+  MODULE_VALUES,
   PACKAGE,
   REACT_PACKAGE,
   REACTIVITY,
@@ -37,6 +38,7 @@ import {
   isExportReference,
   isExported,
   isReactClass,
+  atModuleLevel,
   isPlainlyConstant,
   callsSomething,
   memberName,
@@ -60,7 +62,7 @@ import {
   isAccessor,
   normalizeAccessorKey,
 } from './syntax.ts';
-import { refuseReExports, marksTheFile } from './preflight.ts';
+import { refuseReExports, marksTheFile, importsTheRuntime } from './preflight.ts';
 
 export { RuneError };
 export { RUNE_FILE, RUNE_IMPORT } from './names.ts';
@@ -125,7 +127,9 @@ export function transform(
   const transformed = body.some((s) => t.isImportDeclaration(s) && s.source.value === INTERNAL);
   if (transformed) return null;
   refuseReExports(body, code, filename);
-  if (!marked && !body.some(marksTheFile)) return null;
+  if (!marked && !body.some(marksTheFile) && !(RUNE_FILE.test(filename) && body.some(importsTheRuntime))) {
+    return null;
+  }
 
   const run = new Transform(ast, code, filename, shared);
   if (!run.apply()) return null;
@@ -743,19 +747,41 @@ class Transform {
 
   /**
    * A reactive built-in made outside a component or hook is state that may be
-   * shared, so like other such state it has to be in a *.rune file.
+   * shared, so like other such state it has to be in a *.rune file. So is a
+   * persisted, resource, search parameter or entry state made at the top level.
    */
   private checkReactive(): void {
     for (const binding of Object.values(this.program.scope.bindings)) {
       if (binding.kind !== 'module') continue;
       if ((binding.path.parent as t.ImportDeclaration).source.value !== REACTIVITY) continue;
+      const specifier = binding.path.node;
+      const namespace = t.isImportNamespaceSpecifier(specifier);
+      const imported = t.isImportSpecifier(specifier)
+        ? t.isIdentifier(specifier.imported)
+          ? specifier.imported.name
+          : specifier.imported.value
+        : binding.identifier.name;
       for (const path of binding.referencePaths) {
-        const callee = unwrapTypeParent(path);
-        if (callee.key !== 'callee' || !callee.parentPath?.isNewExpression()) continue;
-        const name = binding.identifier.name;
-        const expr = unwrapTypeParent(callee.parentPath);
+        // `R.ReactiveMap` is checked like `ReactiveMap`.
+        let name = imported;
+        let reference: NodePath = path;
+        if (namespace) {
+          const member = path.parentPath;
+          if (!member?.isMemberExpression() || path.key !== 'object') continue;
+          const property = member.node.property;
+          if (!member.node.computed && t.isIdentifier(property)) name = property.name;
+          else if (member.node.computed && t.isStringLiteral(property)) name = property.value;
+          else continue;
+          reference = member;
+        }
+        const callee = unwrapTypeParent(reference);
+        if (callee.key !== 'callee') continue;
+        const made = callee.parentPath;
+        if (!made?.isNewExpression() && !(made?.isCallExpression() && MODULE_VALUES.has(name))) continue;
+        const expr = unwrapTypeParent(made);
         const holder = expr.parentPath!;
         if (
+          made.isNewExpression() &&
           (holder.isClassProperty() || holder.isClassPrivateProperty()) &&
           expr.key === 'value' &&
           !holder.node.static &&
@@ -769,13 +795,16 @@ class Transform {
           this.fail(
             `a ${name} in a plain field is not seen by components that hold the instance: write ` +
               `${field} = $state(new ${name}(…))`,
-            callee.parentPath.node,
+            made.node,
           );
         }
         if (this.unitAround(path)) continue;
+        // These are made by a call, and only at the top level are they shared.
+        if (made.isCallExpression() && !atModuleLevel(made)) continue;
+        const article = /^[aeiou]/i.test(name) ? 'an' : 'a';
         this.requireRuneFile(
-          path.node,
-          `a ${name} made outside a component or custom hook can be shared between files, so it`,
+          reference.node,
+          `${article} ${name} made outside a component or custom hook can be shared between files, so it`,
         );
       }
     }
@@ -1451,6 +1480,7 @@ class Transform {
     if (known !== undefined) return known;
     const fn = localFunction(binding);
     if (!fn || seen.has(binding)) return false;
+    const outermost = seen.size === 0;
     seen.add(binding);
     let reads = false;
     fn.traverse({
@@ -1458,13 +1488,29 @@ class Transform {
         if (reads || !path.isReferencedIdentifier()) return;
         const used = path.scope.getBinding(path.node.name);
         if (!used || used.scope !== this.program.scope || used === binding) return;
-        if (this.runes.has(used) || this.isStateImport(used)) reads = true;
+        if (this.runes.has(used) || this.isStateImport(used) || this.isInstance(used)) reads = true;
         else if (localFunction(used) && this.callReadsState(used, seen)) reads = true;
         if (reads) path.stop();
       },
     });
-    this.readsState.set(binding, reads);
+    // A false answer reached while a function that calls this one is still being
+    // looked at may only be that cycle, so only the outermost call keeps one.
+    if (reads || outermost) this.readsState.set(binding, reads);
     return reads;
+  }
+
+  /**
+   * A binding of a rune file made with `new` at the top level, of a class that is
+   * imported or declared here: it may hold state, so a function reading it may too.
+   */
+  private isInstance(binding: Binding): boolean {
+    if (!RUNE_FILE.test(this.filename) || !binding.path.isVariableDeclarator()) return false;
+    if (!t.isIdentifier(binding.path.node.id)) return false;
+    const init = unwrapTypes(binding.path.node.init ?? t.nullLiteral());
+    if (!t.isNewExpression(init)) return false;
+    // A built-in such as Map or Date has no binding.
+    const callee = t.isMemberExpression(init.callee) ? init.callee.object : init.callee;
+    return t.isIdentifier(callee) && binding.path.scope.hasBinding(callee.name, true);
   }
 
   private routedName(unit: Unit, binding: Binding): string {
