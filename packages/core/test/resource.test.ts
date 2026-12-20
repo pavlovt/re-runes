@@ -1,4 +1,5 @@
 // resource: a fetch that follows state, with loading and error, lazy and abortable.
+import vm from 'node:vm';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { computed, effect, getAbortSignal, signal } from '../src/graph';
@@ -29,6 +30,13 @@ function backend<A = void>() {
       requests.push({ arg, signal: context!.signal, resolve, reject });
     });
   return { requests, fetcher, last: () => requests[requests.length - 1]! };
+}
+
+/** The cache key of a source value, as `dehydrate()` shows it for an answer that was written. */
+function keyOfSource(value: unknown, make: typeof resource = resource): string {
+  const data = make(() => value, backend<unknown>().fetcher);
+  data.set('');
+  return data.dehydrate()!.key;
 }
 
 /** Lets the answers that were given reach the resource. */
@@ -876,6 +884,35 @@ describe('resource', () => {
       stop();
     });
 
+    test('max: NaN is not a limit, the default of 50 stays', async () => {
+      const api = backend<number>();
+      const id = signal(0);
+      const data = resource(() => id.get(), api.fetcher, { max: NaN, staleTime: Infinity });
+      const { seen, stop } = watching(() => [data.current, data.loading] as const);
+      for (let i = 0; i < 52; i++) {
+        id.set(i);
+        api.last().resolve(String(i));
+        await flush();
+      }
+      // 0 and 1 were dropped, as with 50; 2 is kept.
+      id.set(2);
+      expect(seen.at(-1)).toEqual(['2', false]);
+      id.set(0);
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      stop();
+    });
+
+    test('a NaN answer written again is not a change', async () => {
+      const data = resource(() => 1, async () => NaN);
+      const { seen, stop } = watching(() => [data.current, data.loading] as const);
+      await flush();
+      expect(seen.at(-1)).toEqual([NaN, false]);
+      const runs = seen.length;
+      data.set(NaN);
+      expect(seen).toHaveLength(runs);
+      stop();
+    });
+
     test('max: the least recently used source values are dropped first', async () => {
       const api = backend<string>();
       const id = signal('a');
@@ -1165,6 +1202,34 @@ describe('resource', () => {
       expect(idle.dehydrate()).toBeUndefined();
     });
 
+    test('dehydrate gives nothing for an answer that is only initial: the server never fetched', () => {
+      vi.unstubAllGlobals();
+      const server = resource(() => ({ page: 1 }), backend<unknown>().fetcher, { initial: 'seed' });
+      expect(server.dehydrate()).toBeUndefined();
+      const hydrate = server.dehydrate();
+      // After a set it does.
+      server.set('set');
+      expect(server.dehydrate()).toEqual({ key: '{"page":1}', data: 'set' });
+
+      // The client of a server that never fetched makes its first request.
+      vi.stubGlobal('document', {});
+      const api = backend<unknown>();
+      const client = resource(() => ({ page: 1 }), api.fetcher, { initial: 'seed', hydrate });
+      const { stop } = watching(() => [client.current, client.loading] as const);
+      expect(api.requests).toHaveLength(1);
+      stop();
+    });
+
+    test('dehydrate gives an answer that load fetched, even when initial is given', async () => {
+      vi.unstubAllGlobals();
+      const api = backend<unknown>();
+      const server = resource(() => 1, api.fetcher, { initial: 'seed' });
+      const loaded = server.load();
+      api.last().resolve('one');
+      await loaded;
+      expect(server.dehydrate()).toEqual({ key: '1', data: 'one' });
+    });
+
     test('hydrate: shown while hydrating, and no request at the first start, even with staleTime 0', async () => {
       const api = backend<number>();
       const id = signal(7);
@@ -1314,6 +1379,55 @@ describe('resource', () => {
       expect(() => resource(() => ({ id: Symbol('a') }), api.fetcher, { name: 'syms' })).toThrow(/syms.*symbol/s);
     });
 
+    test('a RegExp, URLSearchParams, Error or other object with nothing to write cannot be a source value', () => {
+      const api = backend<unknown>();
+      expect(() => resource(() => ({ q: /a/ }), api.fetcher, { name: 'res' })).toThrow(/res.*RegExp.*regex\.source/s);
+      expect(() => resource(() => new URLSearchParams('a=1'), api.fetcher, { name: 'params' })).toThrow(/params.*URLSearchParams.*toString/s);
+      expect(() => resource(() => ({ q: new Error('x') }), api.fetcher, { name: 'errs' })).toThrow(/errs.*Error/s);
+      expect(() => resource(() => new ArrayBuffer(2), api.fetcher, { name: 'bufs' })).toThrow(/bufs.*an ArrayBuffer/s);
+      expect(() => resource(() => new WeakSet(), api.fetcher, { name: 'weak' })).toThrow(/weak.*a WeakSet/s);
+      class Hidden {
+        #id = 1;
+        id() {
+          return this.#id;
+        }
+      }
+      expect(() => resource(() => new Hidden(), api.fetcher, { name: 'hidden' })).toThrow(/hidden.*Hidden/s);
+    });
+
+    test('what has data to write is still a source value', () => {
+      class Point {
+        constructor(
+          public x: number,
+          public y: number,
+        ) {}
+      }
+      class Json {
+        toJSON() {
+          return 'json';
+        }
+      }
+      const nullProto = Object.assign(Object.create(null) as object, { a: 1 });
+      expect(keyOfSource(new Point(1, 2))).toBe('{"x":1,"y":2}');
+      expect(keyOfSource(new Point(1, 2))).not.toBe(keyOfSource(new Point(1, 3)));
+      expect(keyOfSource(new Json())).toBe('"json"');
+      expect(keyOfSource(nullProto)).toBe('{"a":1}');
+      expect(keyOfSource(new Date(0))).toBe('"1970-01-01T00:00:00.000Z"');
+      expect(keyOfSource(new URL('https://a.com/'))).toBe('"https://a.com/"');
+      expect(keyOfSource({})).toBe('{}');
+      expect(keyOfSource([])).toBe('[]');
+      expect(keyOfSource(new Uint8Array([1, 2]))).not.toBe(keyOfSource(new Uint8Array([1, 3])));
+    });
+
+    test('plain data from another realm is a source value like any other', () => {
+      const other = vm.runInNewContext('({ a: {}, b: [], c: [1, { d: 2 }] })') as unknown;
+      expect(keyOfSource(other)).toBe(keyOfSource({ a: {}, b: [], c: [1, { d: 2 }] }));
+      expect(keyOfSource(vm.runInNewContext('[1, {}]'))).toBe('[1,{}]');
+      expect(keyOfSource(vm.runInNewContext('Object.create(null)'))).toBe('{}');
+      // A RegExp of another realm is still refused.
+      expect(() => keyOfSource(vm.runInNewContext('({ q: /a/ })'))).toThrow(/RegExp|no data of its own/);
+    });
+
     test('in production they are refused as well, not given a key that others share', async () => {
       // `DEV` is read when the module loads: load it again with NODE_ENV set.
       vi.resetModules();
@@ -1325,6 +1439,9 @@ describe('resource', () => {
         expect(() => production(() => new Set([1]), api.fetcher, { name: 'sets' })).toThrow(/sets.*Set/s);
         expect(() => production(() => ({ run: () => 1 }), api.fetcher, { name: 'fns' })).toThrow(/fns.*function/s);
         expect(() => production(() => ({ n: 1n }), api.fetcher, { name: 'big' })).toThrow(/big.*cannot be turned into JSON/s);
+        expect(() => production(() => ({ q: /a/ }), api.fetcher, { name: 'res' })).toThrow(/res.*RegExp/s);
+        expect(() => production(() => new URLSearchParams('a=1'), api.fetcher, { name: 'params' })).toThrow(/params.*URLSearchParams/s);
+        expect(() => production(() => ({ q: new Error('x') }), api.fetcher, { name: 'errs' })).toThrow(/errs.*Error/s);
         const circular: Record<string, unknown> = {};
         circular.self = circular;
         expect(() => production(() => circular, api.fetcher, { name: 'loop' })).toThrow(/loop.*cannot be turned into JSON/s);
@@ -1370,7 +1487,7 @@ describe('resource', () => {
     });
 
     test('keys of plain data are the same as before', () => {
-      const keyOf = (value: unknown) => resource(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+      const keyOf = (value: unknown) => keyOfSource(value);
       expect(keyOf('a')).toBe('"a"');
       expect(keyOf(1)).toBe('1');
       expect(keyOf({ b: [1, null, 'x'], a: true })).toBe('{"a":true,"b":[1,null,"x"]}');
@@ -1410,10 +1527,32 @@ describe('resource', () => {
 
       // A source that is idle (a top-level `undefined`, `null` or `false`) has no key.
       const source = json.filter((value) => value !== undefined && value !== null && value !== false);
-      const keyOf = (value: Json) => resource(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+      const keyOf = (value: Json) => keyOfSource(value);
 
       test('two source values share a key only if they are the same data', () => {
         fc.assert(fc.property(source, source, (a, b) => (keyOf(a) === keyOf(b)) === same(a, b)), { numRuns: 1000 });
+      });
+
+      // Values that JSON writes as `{}`: they are refused, wherever they sit in the data.
+      const empty = fc.constantFrom<() => unknown>(
+        () => /a/,
+        () => /b/g,
+        () => new URLSearchParams('a=1'),
+        () => new URLSearchParams(),
+        () => new Error('x'),
+        () => new TypeError('y'),
+        () => new (class { #x = 1; x() { return this.#x; } })(),
+        () => new ArrayBuffer(2),
+      );
+      const withEmpty = fc.tuple(empty, fc.oneof(fc.constant('top'), fc.constant('inside'), fc.constant('list'))).map(([make, where]) => {
+        const value = make();
+        return where === 'top' ? value : where === 'inside' ? { q: value } : [1, value];
+      });
+
+      test('a value that JSON would write as {} is refused', () => {
+        fc.assert(fc.property(withEmpty, (value) => {
+            expect(() => keyOfSource(value)).toThrow(/cannot be turned into JSON/);
+          }), { numRuns: 100 });
       });
 
       test('the same in production', async () => {
@@ -1421,8 +1560,11 @@ describe('resource', () => {
         vi.stubEnv('NODE_ENV', 'production');
         try {
           const { resource: production } = await import('../src/reactivity');
-          const productionKey = (value: Json) => production(() => value, backend<unknown>().fetcher, { initial: '' }).dehydrate()!.key;
+          const productionKey = (value: Json) => keyOfSource(value, production);
           fc.assert(fc.property(source, source, (a, b) => (productionKey(a) === productionKey(b)) === same(a, b)), { numRuns: 1000 });
+          fc.assert(fc.property(withEmpty, (value) => {
+              expect(() => productionKey(value as Json)).toThrow(/cannot be turned into JSON/);
+            }), { numRuns: 100 });
         } finally {
           vi.unstubAllEnvs();
           vi.resetModules();

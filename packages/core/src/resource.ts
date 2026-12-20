@@ -22,7 +22,8 @@ export interface ResourceOptions<T> {
    * `current` before the first answer, for a source value that has no cached
    * answer, and on the server and while hydrating. It also counts as the answer
    * for the first source value, as fresh as a new one, so that data that the server
-   * gave is not fetched again within `staleTime`.
+   * gave is not fetched again within `staleTime`. `dehydrate()` does not carry it: it
+   * is not an answer of the server.
    */
   initial?: T;
   /**
@@ -79,6 +80,21 @@ const INFINITY = { '\0': 'Infinity' };
 const MINUS_INFINITY = { '\0': '-Infinity' };
 const UNDEFINED = { '\0': 'undefined' };
 
+// A plain object, also one from another realm (an iframe, `vm`), whose `Object.prototype`
+// is not ours: its `constructor` is a function named `Object` and it has no prototype.
+const isPlainObject = (value: object): boolean => {
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype === Object.prototype || prototype === null) return true;
+  return (
+    Object.getPrototypeOf(prototype) === null &&
+    Object.hasOwn(prototype, 'constructor') &&
+    typeof prototype.constructor === 'function' &&
+    prototype.constructor.name === 'Object'
+  );
+};
+
+const withArticle = (name: string): string => `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}`;
+
 /**
  * The cache key of a source value: its plain copy as JSON, with the keys in order.
  * Values that JSON writes the same (`NaN` and `null`, `{ a: undefined }` and `{}`) get
@@ -92,6 +108,16 @@ const sortKeys = (_: string, value: unknown): unknown => {
   // JSON would drop what these hold, and different values would share a key.
   if (value instanceof Map || value instanceof Set || typeof value === 'function' || typeof value === 'symbol') {
     throw new TypeError(`a ${value instanceof Map || value instanceof Set ? value.constructor.name : typeof value} has no JSON form`);
+  }
+  if (value instanceof RegExp) throw new TypeError('a RegExp has no JSON form: give `regex.source` and `regex.flags`');
+  if (typeof URLSearchParams !== 'undefined' && value instanceof URLSearchParams) {
+    throw new TypeError('a URLSearchParams has no JSON form: give `params.toString()`');
+  }
+  if (value instanceof Error) throw new TypeError(`${withArticle(value.constructor.name)} has no JSON form: give its \`message\``);
+  // An object of a class with no data of its own that JSON can see (private fields, a
+  // buffer, a `WeakSet`) is written as `{}` whatever it holds. A plain `{}` is fine.
+  if (value && typeof value === 'object' && !Array.isArray(value) && !isPlainObject(value) && Object.keys(value).length === 0) {
+    throw new TypeError(`${withArticle(value.constructor?.name ?? 'object')} has no data of its own that JSON can write: give plain data`);
   }
   // A key of only NULs gets one more, so that no data key is the marker's.
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -113,6 +139,8 @@ interface Entry<T> {
   once?: boolean;
   /** Given by `load` or `hydrate`: what the server and hydration show. */
   seeded?: boolean;
+  /** Only the `initial` option: not an answer of the server, so `dehydrate()` does not give it. */
+  initial?: boolean;
 }
 
 interface Request {
@@ -194,14 +222,15 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
     }
     this.#name = options?.name ?? (this.#source?.name || 'resource');
     this.#staleTime = options?.staleTime ?? 0;
-    this.#max = Math.max(1, options?.max ?? 50);
+    // `NaN` would never be exceeded, and the cache would grow for ever: it is the default.
+    this.#max = Math.max(1, options?.max ?? 50) || 50;
     this.#keepPrevious = options?.keepPrevious ?? false;
     this.#refetchOnFocus = options?.refetchOnFocus ?? false;
     this.#initial = this.#current = options?.initial;
     // Known now, so that the first start changes nothing while it is being read.
     this.#key = this.#firstKey = untrack(() => this.#evaluate().key);
     if (options?.initial !== undefined && typeof this.#key === 'string') {
-      this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false });
+      this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false, initial: true });
     }
     const hydrate = options?.hydrate;
     if (hydrate) {
@@ -320,7 +349,8 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
   dehydrate(): ResourceDehydrated<T> | undefined {
     if (typeof this.#key !== 'string' || this.#error !== undefined) return undefined;
     const entry = this.#entries.get(this.#key);
-    return entry ? { key: this.#key, data: entry.value } : undefined;
+    // `initial` is what the client shows without an answer: the server never fetched it.
+    return entry && !entry.initial ? { key: this.#key, data: entry.value } : undefined;
   }
 
   /**
@@ -547,7 +577,8 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
   #write(change: () => void): void {
     const before = [this.#current, this.#loading, this.#error];
     change();
-    if (before[0] === this.#current && before[1] === this.#loading && before[2] === this.#error) return;
+    // `Object.is`: a `NaN` answer written again is not a change.
+    if (Object.is(before[0], this.#current) && before[1] === this.#loading && Object.is(before[2], this.#error)) return;
     batch(() => this.#state.changed());
   }
 
