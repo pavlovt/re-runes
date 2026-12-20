@@ -86,7 +86,10 @@ test('shop-tanstack: B never sees the orders of A, and signing out empties the c
   expect(tanstackShop.cart.count).toBe(0);
   expect(tanstackShop.checkout.address).toEqual({ street: '', city: '' });
   expect(tanstackShop.checkout.orderId).toBeNull();
-  expect(queryClient.getQueriesData({ queryKey: ['orders'] })).toEqual([]);
+  // A mounted, disabled observer may re-create an empty entry; no data of A may stay.
+  expect(
+    queryClient.getQueriesData({ queryKey: ['orders'] }).filter(([, data]) => data !== undefined),
+  ).toEqual([]);
 
   fireEvent.click(screen.getByText('Sign in'));
   await settle();
