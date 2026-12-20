@@ -86,6 +86,7 @@ export class SearchParam<T> extends core.SearchParam<T> {
 
 export function searchParam(name: string, options?: core.SearchParamOptions<string>): SearchParam<string>;
 export function searchParam<T>(name: string, options: core.SearchParamOptions<T> & { default: T; parse: (text: string) => T }): SearchParam<T>;
+export function searchParam(name: string, options: core.SearchParamOptions<string | null> & { default: null }): SearchParam<string | null>;
 export function searchParam<T>(name: string, options?: core.SearchParamOptions<T>): SearchParam<T> {
   return new SearchParam<T>(name, options);
 }
@@ -94,13 +95,15 @@ export function searchParam<T>(name: string, options?: core.SearchParamOptions<T
  * A source that reads Angular's signals is not followed by core's graph, so a watch of Angular's
  * tells it when the source may have a new value. It runs while the resource is followed, and
  * needs no injection context. It runs again in a microtask, as Angular does not allow a write
- * in the middle of a notification.
+ * in the middle of a notification, and tells the resource only when the watch found a change.
  */
 function followed(source: () => unknown): () => unknown {
   const read = core.createSubscriber((update) => {
     let alive = true;
+    let ran = false;
     const watch = createWatch(
       () => {
+        ran = true;
         try {
           source();
         } catch {
@@ -110,8 +113,9 @@ function followed(source: () => unknown): () => unknown {
       (w) =>
         queueMicrotask(() => {
           if (!alive) return;
+          ran = false;
           w.run();
-          update();
+          if (ran) update();
         }),
       true,
     );
@@ -212,5 +216,5 @@ export class MediaQuery extends core.MediaQuery {
 export function createSubscriber(start: Parameters<typeof core.createSubscriber>[0]): () => void {
   const read = core.createSubscriber(start);
   const owner = bridgeOwner({});
-  return () => void bridgeRead(owner, 'all', read);
+  return () => bridgeRead(owner, 'all', read);
 }

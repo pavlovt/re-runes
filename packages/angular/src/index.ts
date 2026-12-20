@@ -133,12 +133,12 @@ export function provideRunes(): EnvironmentProviders {
     provideAppInitializer(() => {
       if (typeof document === 'undefined' || !document.querySelector('[ng-server-context]')) return;
       setHydrating(true);
-      void inject(ApplicationRef)
-        .whenStable()
-        .then(() => {
-          setHydrating(false);
-          finishHydration();
-        });
+      // An app that does not become stable is no longer hydrating either.
+      const done = () => {
+        setHydrating(false);
+        finishHydration();
+      };
+      void inject(ApplicationRef).whenStable().then(done, done);
     }),
   ]);
 }
