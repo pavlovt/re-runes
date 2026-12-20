@@ -15,7 +15,7 @@ const turbopackRules = (config: Config) => wrap(config).turbopack!.rules!;
 describe('Turbopack', () => {
   test('runs the loader on the source files of the app, not of packages', () => {
     const rules = turbopackRules({});
-    expect(Object.keys(rules)).toEqual(['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts']);
+    expect(Object.keys(rules)).toEqual(['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts', '*.cjs', '*.cts']);
     const rule = rules['*.tsx'] as Rule;
     expect(rule.condition).toEqual({ not: 'foreign' });
     expect(rule.loaders[0]!.loader).toMatch(/next-loader\.cjs$/);
@@ -65,6 +65,11 @@ describe('webpack', () => {
     expect(rule.exclude.test('/app/node_modules/x/a.js')).toBe(true);
     expect(rule.exclude.test('C:\\app\\node_modules\\x\\a.js')).toBe(true);
     expect(rule.exclude.test('/app/stores/a.ts')).toBe(false);
+  });
+
+  test('adds the module and its rules when the config has none', () => {
+    const result = wrap({}).webpack!({}, { isServer: false });
+    expect(result.module.rules).toHaveLength(1);
   });
 
   test("calls the config's own webpack function", () => {

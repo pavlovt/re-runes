@@ -15,7 +15,10 @@ const files: Record<string, string> = {
   '/app/node_modules/lib/index.js': "export { cart } from '../../stores/index';",
   '/app/cycle/a.ts': "import './b';\nexport const cart = 1;",
   '/app/cycle/b.ts': "import './a';",
+  // The resolver finds these, but no file is there, as for a virtual module.
+  '/app/virtual/config.ts': "",
 };
+const missing = new Set(['/app/virtual/config.ts']);
 
 function join(from: string, request: string): string {
   const parts = from.split('/');
@@ -57,7 +60,9 @@ function run(source: string, resourcePath = '/app/pages/Page.tsx', inputMap: unk
         },
         fs: {
           readFile: (file, callback) =>
-            file in files ? callback(null, files[file]!) : callback(new Error(`no ${file}`)),
+            file in files && !missing.has(file)
+              ? callback(null, files[file]!)
+              : callback(Object.assign(new Error(`ENOENT: no ${file}`), { code: 'ENOENT' })),
         },
       };
       loader.call(context, source, inputMap);
@@ -92,6 +97,7 @@ describe('does not rewrite', () => {
     ['what a package passes on', 'lib'],
     ['a cycle without state', '../cycle/a'],
     ['an import that cannot be resolved', '../stores/nowhere'],
+    ['a followed file that cannot be read (ENOENT)', '../virtual/config'],
   ])('%s', async (_, from) => {
     const source = page(from);
     const result = await run(source);

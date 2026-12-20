@@ -25,7 +25,7 @@ describe.each(['15.0.0', '15.1.8', '15.2.4'])('Next.js %s', (next) => {
     const config = wrap({});
     expect(config.turbopack).toBeUndefined();
     const rules = config.experimental!.turbo!.rules!;
-    expect(Object.keys(rules)).toEqual(['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts']);
+    expect(Object.keys(rules)).toEqual(['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts', '*.cjs', '*.cts']);
     // A condition is not known to this version.
     expect(rules['*.tsx']).toEqual({ loaders: [{ loader: expect.stringMatching(/next-loader\.cjs$/), options: {} }] });
   });

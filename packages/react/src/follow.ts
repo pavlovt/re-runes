@@ -3,7 +3,7 @@
 // hookup finds this out first.
 
 import { realpath } from 'node:fs/promises';
-import { posix, win32 } from 'node:path';
+import { isAbsolute, posix, win32 } from 'node:path';
 import { RUNE_FILE, RUNE_IMPORT } from './transform/index.ts';
 
 /** What is needed from the bundler. */
@@ -91,6 +91,9 @@ function folderOf(file: string): string {
   return /^[A-Za-z]:|\\/.test(file) ? win32.dirname(file) : posix.dirname(file);
 }
 
+/** Whether `id` can name a file: virtual ids start with `\0` or are not paths at all. */
+const onDisk = (id: string) => !id.startsWith('\0') && (isAbsolute(id) || win32.isAbsolute(id));
+
 /** Whether `file` is in an installed package, and not a symlink to a workspace. */
 async function inPackage(file: string): Promise<boolean> {
   if (!PACKAGE_FILE.test(file)) return false;
@@ -131,10 +134,17 @@ async function leadsToRune(
   if (!target || seen.has(target) || (await inPackage(target))) return false;
   seen.add(target);
   if (RUNE_FILE.test(target)) return true;
-  if (!PLAIN_FILE.test(target)) return false;
+  if (!PLAIN_FILE.test(target) || !onDisk(target)) return false;
 
   files.watch(target);
-  const content = await files.read(target);
+  let content: string;
+  try {
+    content = await files.read(target);
+  } catch {
+    // A module that no file holds, as a plugin's virtual one: it imports no runes.
+    // A file that is there and cannot be read fails in the bundler's own read.
+    return false;
+  }
   for (const next of specifiersOf(content)) {
     if (await leadsToRune(files, target, next, seen)) return true;
   }

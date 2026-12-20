@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // tsup gives the CommonJS build an `import.meta.url` of its own.
 const LOADER = fileURLToPath(new URL('./next-loader.cjs', import.meta.url));
 
-const TURBOPACK_FILES = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts'];
+const TURBOPACK_FILES = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts', '*.cjs', '*.cts'];
 
 /** The parts of a Next.js config that change; the rest passes through. */
 interface NextConfig {
@@ -71,7 +71,7 @@ function setUp<C extends object>(config: C): C {
       // function adds: loaders of one kind run from the last rule to the first.
       const add = (result: any) => {
         const target = result ?? webpackConfig;
-        target.module.rules.push({
+        ((target.module ??= {}).rules ??= []).push({
           test: /\.[cm]?[jt]sx?$/,
           exclude: /[\\/]node_modules[\\/]/,
           // Before any other loader: the transform reads source as it was written.
