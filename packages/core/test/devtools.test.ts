@@ -313,3 +313,15 @@ test('changed handles BigInt, cycles, Date, RegExp, Map, Set, and NaN', async ()
 
   stop();
 });
+
+test('applyState does not write __proto__ or take inherited keys of a message', async () => {
+  const { applyState } = await import('../src/devtools');
+  const target: Record<string, unknown> = { a: 1, b: 2 };
+  const message = JSON.parse('{"a": 5, "__proto__": {"polluted": true}}') as object;
+  Object.setPrototypeOf(message, { b: 9 });
+  applyState(target, message);
+  expect(target.a).toBe(5);
+  expect(Object.getPrototypeOf(target)).toBe(Object.prototype);
+  expect(target.polluted).toBeUndefined();
+  expect('b' in target).toBe(false);
+});

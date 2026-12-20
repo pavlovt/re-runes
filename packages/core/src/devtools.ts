@@ -49,8 +49,9 @@ export function applyState(target: object, next: unknown): void {
         return;
       }
       const record = target as Record<string, unknown>;
-      for (const key of Object.keys(record)) if (!(key in next)) delete record[key];
+      for (const key of Object.keys(record)) if (!Object.hasOwn(next, key)) delete record[key];
       for (const [key, value] of Object.entries(next)) {
+        if (key === '__proto__') continue;
         const descriptor = descriptorOf(target, key);
         if (descriptor && ('value' in descriptor ? !descriptor.writable : !descriptor.set)) continue;
         record[key] = value;
