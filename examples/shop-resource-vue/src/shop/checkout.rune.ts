@@ -32,6 +32,14 @@ export class Checkout {
     Object.assign(this.address, address);
   }
 
+  // Back to an empty form, for the next customer.
+  reset() {
+    this.address = { street: '', city: '' };
+    this.placing = false;
+    this.error = null;
+    this.orderId = null;
+  }
+
   async place() {
     if (!this.canPlace) return;
     this.placing = true;

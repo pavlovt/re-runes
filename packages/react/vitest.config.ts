@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config';
 import { transform } from './src/transform/index.ts';
 
 const FIXTURE = /[\\/]test[\\/]react[\\/](fixtures|sources)[\\/][^?]*\.tsx$/;
-const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$/;
+// The shop examples are tested here too (their classes are what the tests of test/react/runes/shop-examples.test.tsx run).
+const SOURCE = /[\\/]test[\\/]react[\\/]sources[\\/][^?]*\.tsx?$|[\\/]examples[\\/]shop-(resource|tanstack)[\\/]src[\\/]shop[\\/][^?]*\.rune\.ts$/;
 
 // What generated code, and code with runes, imports. A leading `/` is the project root.
 const core = (file: string) => fileURLToPath(new URL(`../core/src/${file}`, import.meta.url));

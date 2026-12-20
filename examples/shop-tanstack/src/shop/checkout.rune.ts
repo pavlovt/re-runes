@@ -12,6 +12,12 @@ export class Checkout {
     Object.assign(this.address, address);
   }
 
+  // Back to an empty form, for the next customer.
+  reset() {
+    this.address = { street: '', city: '' };
+    this.orderId = null;
+  }
+
   placed(orderId: string) {
     this.orderId = orderId;
   }

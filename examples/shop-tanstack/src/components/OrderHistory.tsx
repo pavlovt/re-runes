@@ -6,7 +6,7 @@ export function OrderHistory() {
   const { orders } = shop;
   const { user } = useSession();
   // Nothing is asked before the customer has signed in.
-  const history = useQuery({ ...ordersQuery(orders.filter), enabled: user !== null });
+  const history = useQuery({ ...ordersQuery(user?.id ?? '', orders.filter), enabled: user !== null });
   if (!user) return null;
 
   return (

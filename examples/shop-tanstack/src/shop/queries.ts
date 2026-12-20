@@ -1,5 +1,6 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { shop } from './instance.rune';
 
 // No retries, so that a failed request shows its error at once, as it does in the other example. The other
 // defaults stay, among them refetching a stale query when the window gets focus: the other example does not.
@@ -24,9 +25,10 @@ export const sessionQuery = queryOptions({
   staleTime: Infinity,
 });
 
-export const ordersQuery = (filter: 'all' | 'open') =>
+// The key has the user's id: another user is another key, never the first one's list.
+export const ordersQuery = (userId: string, filter: 'all' | 'open') =>
   queryOptions({
-    queryKey: ['orders', filter],
+    queryKey: ['orders', userId, filter],
     queryFn: ({ signal }) => api.orders(filter, signal),
     staleTime: 30_000,
   });
@@ -41,7 +43,13 @@ export function useSession() {
   });
   const signOut = useMutation({
     mutationFn: () => api.signOut(),
-    onSuccess: () => client.setQueryData(sessionQuery.queryKey, null),
+    onSuccess: () => {
+      client.setQueryData(sessionQuery.queryKey, null);
+      // The orders, the cart and the form are the user's: drop them, so that nobody who signs in next finds them.
+      client.removeQueries({ queryKey: ['orders'] });
+      shop.cart.clear();
+      shop.checkout.reset();
+    },
   });
   return { user: session.data ?? null, signIn: signIn.mutate, signOut: signOut.mutate };
 }

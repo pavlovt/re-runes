@@ -4,13 +4,13 @@ import { transform } from './src/transform.ts';
 
 const src = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
-// Rewrites the runes in test/sources, as the builders do.
+// Rewrites the runes in test/sources and in the classes of the shop example, as the builders do.
 function runes() {
   return {
     name: 're-runes:angular',
     enforce: 'pre' as const,
     transform(code: string, id: string) {
-      return /[\\/]test[\\/]sources[\\/][^?]*\.ts$/.test(id) ? transform(code, id) : null;
+      return /[\\/]test[\\/]sources[\\/][^?]*\.ts$|[\\/]examples[\\/]shop-resource-angular[\\/]src[\\/]app[\\/]shop[\\/][^?]*\.rune\.ts$/.test(id) ? transform(code, id) : null;
     },
   };
 }

@@ -26,7 +26,9 @@ export class Shop {
 
   async signOut() {
     await this.session.signOut();
-    // The orders are the user's: drop them, so that nobody who signs in next finds them.
+    // The orders, the cart and the form are the user's: drop them, so that nobody who signs in next finds them.
     this.orders.history.clear();
+    this.cart.clear();
+    this.checkout.reset();
   }
 }
