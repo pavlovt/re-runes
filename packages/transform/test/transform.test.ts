@@ -182,6 +182,28 @@ export type { total, R, S };`,
     expect(ok).toContain('#x = $$ref(0)');
     expect(ok).toContain('public readonly label: string');
   });
+
+  it('refuses a rune field that reads a parameter property while the fields are set (NG-8)', () => {
+    const fail = (body: string) => expect(() => run(body)).toThrow(/parameter property.*inject\(\).*constructor/s);
+    for (const modifier of ['private', 'protected', 'public', 'readonly', 'private readonly']) {
+      fail(`export class A { count = $state(this.svc.start); constructor(${modifier} svc: Svc) {} }`);
+    }
+    fail(`export class A { #n = $state(this.svc.start); constructor(private svc: Svc) {} }`);
+    fail(`export class A { n = $state.raw({ s: this.svc }); constructor(private svc: Svc = new Svc()) {} }`);
+    // The error has a code frame at the read.
+    expect(() => run(`export class A { count = $state(this.svc.start); constructor(private svc: Svc) {} }`)).toThrow(/x\.ts:\d+:\d+\n[\s\S]*\^/);
+  });
+
+  it('accepts what the constructor sets, a plain field, a parameter without a modifier, and a lazy read', () => {
+    const ok = (body: string) => expect(() => run(body)).not.toThrow();
+    ok(`export class A { count; constructor(private svc: Svc) { this.count = $state(this.svc.start); } }`);
+    ok(`export class A { other = 1; count = $state(this.other); constructor(private svc: Svc) {} }`);
+    ok(`export class A { count = $state(svc.start); constructor(svc: Svc) {} }`);
+    ok(`export class A { count = $state(this.svc); constructor(svc: Svc) {} }`);
+    // Read when it is called, or when the value is first needed: after the constructor has set it.
+    ok(`export class A { f = $state(() => this.svc.start); constructor(private svc: Svc) {} }`);
+    ok(`export class A { d = $derived(this.svc.start); e = $derived.by(() => this.svc.start); constructor(private svc: Svc) {} }`);
+  });
 });
 
 describe('edge cases of classes and imports', () => {

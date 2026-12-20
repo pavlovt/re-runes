@@ -1,4 +1,7 @@
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { RuneError } from '@re-runes/transform';
+import * as internal from '../src/internal.ts';
 import { transform } from '../src/transform.ts';
 
 describe('the Angular target', () => {
@@ -55,5 +58,37 @@ describe('the Angular target', () => {
   it('is null for a file of another package, and names Angular in a message', () => {
     expect(transform(`import { $state } from '@re-runes/vue';\nlet a = $state(1);`, 'c.ts')).toBeNull();
     expect(() => transform(`import { $state } from '@re-runes/angular';\n$state.nothing(1);`, 'c.ts')).toThrow(/unknown rune/);
+  });
+});
+
+describe('a constructor parameter property (NG-8)', () => {
+  const head = `import { $state, $derived } from '@re-runes/angular';\nclass Svc { start = 5; }\nexport { Svc };\n`;
+  /** The compiled file, as TypeScript emits it with the field setting that Angular projects use, and run. */
+  const construct = async (body: string, define: boolean) => {
+    const out = transform(head + body, 'c.ts')!.code;
+    const js = ts.transpileModule(out, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, experimentalDecorators: true, useDefineForClassFields: define } }).outputText;
+    const m = { exports: {} as { Cmp: new (svc: unknown) => { count: number; double: number }; Svc: new () => unknown } };
+    new Function('module', 'exports', 'require', js)(m, m.exports, () => internal);
+    return new m.exports.Cmp(new m.exports.Svc());
+  };
+
+  it('is an error when a rune field reads it, as the field is set before the parameter property', () => {
+    const body = `export class Cmp { count = $state(this.svc.start); constructor(private svc: Svc) {} }\n`;
+    expect(() => transform(head + body, 'c.ts')).toThrow(RuneError);
+    expect(() => transform(head + body, 'c.ts')).toThrow(/this\.svc.*parameter property.*inject\(\)/s);
+  });
+
+  it('compiles and runs when the constructor sets the field', async () => {
+    const body = `export class Cmp { count!: number; double = $derived(this.count * 2); constructor(private svc: Svc) { this.count = $state(this.svc.start); } }\n`;
+    for (const define of [false, true]) {
+      const c = await construct(body, define);
+      expect(c.count).toBe(5);
+      expect(c.double).toBe(10);
+    }
+  });
+
+  it('runs a $derived that reads it, as the value is made when first read', async () => {
+    const body = `export class Cmp { double = $derived(this.svc.start * 2); constructor(private svc: Svc) {} }\n`;
+    for (const define of [false, true]) expect((await construct(body, define)).double).toBe(10);
   });
 });
