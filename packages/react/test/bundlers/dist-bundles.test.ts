@@ -172,10 +172,9 @@ describe.each(Object.entries(bundlers))('%s', (_, bundle) => {
       expect(code).toMatch(calls('setServerRenderCheck'));
     });
 
-    // Not kept today, by Rollup and by webpack: `index.js` of Vue is not in `sideEffects`, and
-    // `batch` comes from a chunk, so the bare import of the chunk that registers the check goes
-    // with `index.js`. React lists `index.js`. Make it pass, and take `.fails` off.
-    test.fails('batch only keeps the hydrating check', async () => {
+    // `batch` comes from a chunk, so the bare import of the chunk that registers the check
+    // goes with `index.js` unless `index.js` is in `sideEffects`, as it is for React.
+    test('batch only keeps the hydrating check', async () => {
       const code = await bundle(write(`import { batch } from '@re-runes/vue'; batch(() => {});`), []);
       expect(code).toMatch(calls('setHydratingCheck'));
     });

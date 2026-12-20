@@ -28,6 +28,8 @@
     "docs"
   ],
   "sideEffects": [
+    "./dist/index.js",
+    "./dist/index.cjs",
     "./dist/guarded.js",
     "./dist/guarded.cjs",
     "./dist/chunk-*.js",
