@@ -10,12 +10,14 @@ import { afterEach, expect, test } from 'vitest';
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const source = path('../../src/').replaceAll('\\', '/');
 
-// The entries that package.json lists, from `./dist/x.js` to `src/x.ts`.
+// The entries that package.json lists, from `./dist/x.js` to `src/x.ts`. The shared chunks and
+// the main entry are listed too, for the registrations of the render checks (side-effects.test.ts).
 const listed = async (): Promise<string[]> => {
   const { sideEffects } = JSON.parse(await readFile(path('../../package.json'), 'utf8')) as {
     sideEffects: string[];
   };
-  return [...new Set(sideEffects.map((file) => file.replace(/^\.\/dist\/(.*)\.c?js$/, '$1')))];
+  const names = sideEffects.map((file) => file.replace(/^\.\/dist\/(.*)\.c?js$/, '$1'));
+  return [...new Set(names)].filter((name) => name !== 'index' && name !== 'chunk-*');
 };
 
 // The runtime in its source, as the tests of the package see it.

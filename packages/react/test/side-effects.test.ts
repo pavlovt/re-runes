@@ -1,0 +1,90 @@
+// A bundler drops a file that has no side effects when nothing it exports is used. The shared
+// chunks of dist register the render checks at their top level, so package.json has to say that
+// they have side effects, or an import like `batch` alone builds an app without the checks.
+import * as esbuild from 'esbuild';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { assertBuilt } from './built';
+
+const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+const react = here('../');
+const vue = here('../../vue/');
+
+// The packages as an install has them: real folders in node_modules. A bundler matches the
+// patterns of `sideEffects` against the real path of a file, so a symlink to the workspace
+// would not test them.
+let app = '';
+
+beforeAll(() => {
+  assertBuilt();
+  if (!existsSync(`${vue}dist`)) throw new Error('packages/vue/dist is missing: run npm run build');
+  app = mkdtempSync(`${tmpdir()}/re-runes-side-effects-`);
+  for (const [name, from] of [['react', react], ['vue', vue]] as const) {
+    const to = `${app}/node_modules/@re-runes/${name}`;
+    mkdirSync(to, { recursive: true });
+    cpSync(`${from}package.json`, `${to}/package.json`);
+    cpSync(`${from}dist`, `${to}/dist`, { recursive: true });
+  }
+});
+
+afterAll(() => rmSync(app, { recursive: true, force: true }));
+
+// A call at the start of a line: the bundle also holds the functions of the same names, as `function name(`.
+const calls = (name: string) => new RegExp(`^${name}\\(`, 'm');
+
+async function bundle(contents: string, conditions: string[] = []): Promise<string> {
+  const result = await esbuild.build({
+    stdin: { contents, resolveDir: app, loader: 'js' },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    treeShaking: true,
+    conditions,
+    external: ['react', 'react-dom', 'vue', '@vue/*', '@re-runes/core', 'node:*'],
+    logLevel: 'silent',
+  });
+  return result.outputFiles[0]!.text;
+}
+
+describe('React keeps the render checks', () => {
+  const shapes: Record<string, string> = {
+    'proxy only': `import { proxy } from '@re-runes/react/internal'; console.log(proxy({ a: 1 }).a);`,
+    'batch only': `import { batch } from '@re-runes/react'; batch(() => {});`,
+    'module state read by a function': `
+      import { state } from '@re-runes/react/internal';
+      const count = state(0);
+      export function read() { return count.v; }
+      console.log(read());`,
+  };
+  for (const [name, source] of Object.entries(shapes)) {
+    test(name, async () => {
+      const code = await bundle(source);
+      expect(code).toMatch(calls('setRenderCheck'));
+      expect(code).toMatch(calls('setWriteRenderCheck'));
+      expect(code).toMatch(calls('setHydratingCheck'));
+    });
+  }
+});
+
+describe('Vue keeps the server render check', () => {
+  test('computed only, for the server', async () => {
+    const code = await bundle(
+      `import { computed } from '@re-runes/vue/guarded'; console.log(computed(() => 1).value);`,
+      ['node'],
+    );
+    expect(code).toMatch(calls('setServerRenderCheck'));
+  });
+
+  test('batch only, for the browser', async () => {
+    const code = await bundle(`import { batch } from '@re-runes/vue'; batch(() => {});`);
+    expect(code).toMatch(calls('setHydratingCheck'));
+  });
+});
+
+test('the globs of sideEffects match files of dist', () => {
+  expect(readdirSync(`${react}dist`).some((file) => /^chunk-.*\.js$/.test(file))).toBe(true);
+  expect(readdirSync(`${vue}dist`).some((file) => /^chunk-.*\.js$/.test(file))).toBe(true);
+});

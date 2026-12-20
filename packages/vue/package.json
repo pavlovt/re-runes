@@ -27,7 +27,12 @@
     "dist",
     "docs"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/guarded.js",
+    "./dist/guarded.cjs",
+    "./dist/chunk-*.js",
+    "./dist/chunk-*.cjs"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

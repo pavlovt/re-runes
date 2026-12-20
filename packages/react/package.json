@@ -30,6 +30,8 @@
     "docs"
   ],
   "sideEffects": [
+    "./dist/index.js",
+    "./dist/index.cjs",
     "./dist/internal.js",
     "./dist/internal.cjs",
     "./dist/internal.server.js",
@@ -41,7 +43,9 @@
     "./dist/devtools.js",
     "./dist/devtools.cjs",
     "./dist/query.js",
-    "./dist/query.cjs"
+    "./dist/query.cjs",
+    "./dist/chunk-*.js",
+    "./dist/chunk-*.cjs"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
