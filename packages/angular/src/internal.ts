@@ -255,7 +255,7 @@ export function effectRoot(fn: () => Cleanup): () => void {
     root = outer;
   }
   return () => {
-    if (typeof cleanup === 'function') cleanup();
+    if (typeof cleanup === 'function') untracked(cleanup);
     mine.forEach((watch) => watch.destroy());
   };
 }

@@ -1,5 +1,5 @@
 // Audit M49 (NG-6): the effects of `$effect.root` followed the signals that their cleanups read.
-import { ApplicationRef, signal } from '@angular/core';
+import { ApplicationRef, computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { effect, effectPre, effectRoot, getAbortSignal } from '../src/internal.ts';
@@ -31,6 +31,32 @@ describe('an effect in $effect.root (NG-6)', () => {
     await wait();
     expect(runs).toBe(3);
     stop();
+  });
+});
+
+describe('stop() of $effect.root (NG-6)', () => {
+  it('runs the cleanups untracked, so that a computed that calls it does not follow them', () => {
+    const other = signal(0);
+    const seen = { cleaned: 0 };
+    const stop = effectRoot(() => {
+      effect(() => () => {
+        other();
+      });
+      return () => {
+        other();
+        seen.cleaned++;
+      };
+    });
+    let runs = 0;
+    const c = computed(() => {
+      runs++;
+      stop();
+    });
+    c();
+    other.set(1);
+    c();
+    expect(seen.cleaned).toBe(1);
+    expect(runs).toBe(1);
   });
 });
 
