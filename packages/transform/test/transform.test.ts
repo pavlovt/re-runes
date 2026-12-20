@@ -610,3 +610,145 @@ describe('edge cases of runes and files (TR-9)', () => {
     expect(out).toContain(`$$trace('a\\nb\\r\\u2028c\\u2029d.ts:2')`);
   });
 });
+
+describe('moduleMarkers: the body of a file is module code', () => {
+  const marked: Target = { ...one, moduleMarkers: true };
+  const mark = (body: string, target: Target = marked, name = 'x.ts') => parses(transform(IMPORT + body, name, { target })!.code);
+  const lines = (code: string) => code.split('\n');
+
+  it('adds nothing without the flag', () => {
+    const out = run(`export const a = $state(1);\nexport const b = await f();`);
+    expect(out).not.toContain('moduleStart');
+    expect(out).not.toContain('moduleEnd');
+  });
+
+  it('starts after the generated import on the first line, and ends with a statement of its own', () => {
+    const code = IMPORT + `export const plain = 1;\nexport const a = $state({ n: 1 });\n// c`;
+    const out = parses(transform(code, 'x.ts', { target: marked })!.code);
+    expect(lines(out)[0]).toMatch(/import \{[^}]*moduleStart as \$\$moduleStart[^}]*\} from '@re-runes\/one\/internal'; (.*; )?\$\$moduleStart\(\); $/);
+    expect(out).toMatch(/\n;\$\$moduleEnd\(\);\n$/);
+    // The end is not in the comment; the lines before it stay.
+    expect(lines(out)[1]).toBe(lines(code)[1]);
+    const program = parse(out, { sourceType: 'module', plugins: ['typescript'] }).program;
+    const last = program.body[program.body.length - 1]!;
+    expect(last.type).toBe('ExpressionStatement');
+    expect(out.slice(last.start!, last.end!)).toBe('$$moduleEnd();');
+  });
+
+  it('keeps a shebang and directives first', () => {
+    const source = `#!/usr/bin/env node\n'use client'\n${IMPORT}export const a = $state(1);`;
+    const out = parses(transform(source, 'x.ts', { target: marked })!.code);
+    const program = parse(out, { sourceType: 'module', plugins: ['typescript'] }).program;
+    expect(out.startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(program.directives.map((d) => d.value.value)).toEqual(['use client']);
+    expect(program.body[0]?.type).toBe('ImportDeclaration');
+    expect(program.body[1]?.type).toBe('ExpressionStatement');
+    expect(out.indexOf('$$moduleStart(); ')).toBeGreaterThan(out.indexOf(`'use client'`));
+  });
+
+  it('wraps a top-level await, wherever it is', () => {
+    const out = mark(`export const s = $state({ v: await f() });\nawait f();\nconst o = { y: 0 };\no.y = await f();\nconst z = (await g()) + (await h());`);
+    expect(out).toContain('$$reactive({ v: $$moduleResume(await $$moduleWait( f())) })');
+    expect(out).toContain('\n$$moduleResume(await $$moduleWait( f()));\n');
+    expect(out).toContain('o.y = $$moduleResume(await $$moduleWait( f()));');
+    expect(out).toContain('($$moduleResume(await $$moduleWait( g()))) + ($$moduleResume(await $$moduleWait( h())))');
+    expect((out.match(/\$\$moduleResume\(await/g) ?? []).length).toBe(5);
+  });
+
+  it('does not wrap an await in a function', () => {
+    const out = mark(`export async function f() { await g(); }\nexport const h = async () => await g();\nexport class C { async m() { for await (const x of y) x; } }`);
+    expect(out).not.toMatch(/moduleResume\(await/);
+    expect(out).not.toMatch(/\$\$moduleEnd\(y\)/);
+    expect(out.match(/\$\$moduleStart\(\)/g)).toHaveLength(1);
+  });
+
+  describe('for await', () => {
+    it('with a statement as its body', () => {
+      const out = mark(`for await (const x of y) use(x);\nafter();`);
+      expect(out).toContain('try { for await (const x of $$moduleEnd(y)) { $$moduleStart(); try { use(x); } finally { $$moduleEnd(); } } } finally { $$moduleStart(); }\nafter();');
+    });
+
+    it('with a block as its body', () => {
+      const out = mark(`for await (const x of (y)) {\n  use(x);\n}\nafter();`);
+      expect(out).toContain('try { for await (const x of ($$moduleEnd(y))) { $$moduleStart(); try {\n  use(x);\n} finally { $$moduleEnd(); } } } finally { $$moduleStart(); }\nafter();');
+    });
+
+    it('under an if, as a statement of its own', () => {
+      const out = mark(`if (c) for await (const x of y) use(x);\nelse other();`);
+      expect(out).toContain('if (c) try { for await (const x of $$moduleEnd(y)) { $$moduleStart(); try { use(x); } finally { $$moduleEnd(); } } } finally { $$moduleStart(); }\nelse other();');
+    });
+
+    it('under a label, the whole labeled statement is the unit', () => {
+      const out = mark(`outer: for await (const x of y) { for (const z of x) if (z) continue outer; }\nafter();`);
+      expect(out).toContain('try { outer: for await (const x of $$moduleEnd(y)) {');
+      expect(out).toMatch(/\} finally \{ \$\$moduleStart\(\); \}\nafter\(\);/);
+      const nested = mark(`if (c) a: b: for await (const x of y) use(x);`);
+      expect(nested).toContain('if (c) try { a: b: for await');
+    });
+
+    it('goes on in the body however the loop is left', () => {
+      // The start after the loop is in a `finally`, so a `break outer` or a throw reaches it.
+      const out = mark(`outer: for (const a of xs) { for await (const b of ys) { break outer; } }\nafter();`);
+      expect(out).toContain('{ try { for await (const b of $$moduleEnd(ys))');
+      expect(out).toContain('} finally { $$moduleStart(); } }\nafter();');
+    });
+
+    it('waits for an await in its head, and keeps comments in the head', () => {
+      const out = mark(`for await (const x of (await f() /* c ) */) /* d */) use(x);`);
+      expect(out).toContain('of ($$moduleEnd($$moduleResume(await $$moduleWait( f()))) /* c ) */) /* d */)');
+    });
+
+    it('keeps a sequence as one argument', () => {
+      expect(mark(`for await (const x of (a, b)) use(x);`)).toContain('of ($$moduleEnd((a, b)))');
+    });
+  });
+
+  it('refuses an await in a computed method key, and an await using', () => {
+    const refused = (body: string) => () => transform(IMPORT + body, 'x.ts', { target: marked });
+    expect(refused(`class A { [await k]() {} }`)).toThrow(/computed key.*before the class or the object/);
+    expect(refused(`const o = { [await k]() {} };`)).toThrow(RuneError);
+    expect(refused(`const o = { async *[(await k, 'm')]() {} };`)).toThrow(RuneError);
+    expect(refused(`{ await using r = f(); use(r); }`)).toThrow(/await using/);
+    expect(refused(`await using r = f();`)).toThrow(RuneError);
+    // Not at the top level, or without the flag, or not a key that waits.
+    expect(refused(`async function f() { await using r = g(); const o = { [await k]() {} }; }`)).not.toThrow();
+    expect(refused(`class A { async [k]() { return await 1; } async m() { await 2; } }`)).not.toThrow();
+    expect(transform(IMPORT + `class A { [await k]() {} }`, 'x.ts', { target: one })).not.toBeNull();
+  });
+
+  it('is not emitted for a script of another file, or for a component', () => {
+    const code = `<script setup>\n${IMPORT}const a = $state(1);\n</script>`;
+    const start = code.indexOf('\n') + 1;
+    const end = code.indexOf('</script>');
+    const script = transform(code, 'x.vue', { target: marked, script: { start, end, lang: 'ts' } })!.code;
+    expect(script).not.toContain('moduleStart');
+    const component = transform(IMPORT + `const a = $state(1);`, 'x.ts', { target: marked, component: true })!.code;
+    expect(component).not.toContain('moduleStart');
+  });
+
+  it('names the helpers apart from a binding of the file', () => {
+    const out = mark(`const $$moduleStart = 1;\nexport const a = $state({ n: $$moduleStart });\nawait f();`);
+    expect(out).toContain('moduleStart as $$moduleStart2');
+    expect(out).toContain('$$moduleStart2(); ');
+    expect(out).toContain('$$moduleResume(await $$moduleWait( f()))');
+    expect(out).toContain('const $$moduleStart = 1;');
+  });
+
+  it('marks a file that imports only the reactivity of the package', () => {
+    const code = `import { ReactiveMap } from '@re-runes/one/reactivity';\nexport const m = new ReactiveMap();\nawait f();`;
+    const out = parses(transform(code, 'x.ts', { target: marked })!.code);
+    expect(out).toContain(`import { moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from '@re-runes/one/internal'; $$moduleStart(); import { ReactiveMap }`.slice(0, 0));
+    expect(lines(out)[0]).toMatch(/^import \{.*\} from '@re-runes\/one\/internal'; \$\$moduleStart\(\); import \{ ReactiveMap \}/);
+    expect(out).toContain('$$moduleResume(await $$moduleWait( f()))');
+    expect(out).toMatch(/\n;\$\$moduleEnd\(\);\n$/);
+    // Without the flag, or with another import of the package, the file is left alone.
+    expect(transform(code, 'x.ts', { target: one })).toBeNull();
+    expect(transform(`import { x } from '@re-runes/one';\nexport const m = x;`, 'x.ts', { target: marked })).toBeNull();
+    expect(transform(`import { x } from '@re-runes/one/server';\nexport const m = x;`, 'x.ts', { target: marked })).toBeNull();
+  });
+
+  it('gives output that parses with the markers around other rewrites', () => {
+    mark(`export class C { n = $state(1); d = $derived(this.n); }\nconst a = $state(<number>await f());\nconst b = $state((await f()) as number);\nconst c = $state(await f() as number);\nconst d = ($state(await f()) as number);\nawait await g();\nexport default () => a + b + c + d`);
+    mark(`const a = $state(0)\nawait f()\nfor await (const x of y) a++\nexport default class {}`);
+  });
+});

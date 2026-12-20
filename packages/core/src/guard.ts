@@ -20,18 +20,58 @@ const outside = new WeakSet<object>();
 let moduleDepth = 0;
 
 /**
- * Start and end of the body of a module that makes state. It is module code,
- * though a bundler may first run it while a component renders, as Next.js does on
- * the server when React resolves a reference to a client module. The render check
- * does not hold for it. A body that throws leaves its start unmatched; the module
- * has failed to load then.
+ * Start and end of the body of a module that makes state: the compiler emits them, and a bundler
+ * may first run the body while a request renders (a lazy route of Angular, or a client module that
+ * Next.js resolves during a render). What is made between them is module state, shared by every
+ * request, whatever renders at that time; and the render check does not hold for the body, which
+ * may write to its own state and to the state of start-up (module init runs once per process).
+ *
+ * A body that throws never reaches its end. So a start holds for the synchronous job that made it
+ * only: the first start of a run queues a microtask that sets the depth back to 0. Code that runs
+ * after a throwing body (in the same job, and in the microtasks that were queued before) still
+ * counts as module code, which is the window of a missing end (writes to start-up state are
+ * allowed there, too). A top-level `await` ends the run before it and starts a new one after it
+ * (`moduleResume(await moduleWait(promise))`), so that the time spent waiting is not module time.
+ * Both return their argument, and are compatible with code that was compiled with none.
  */
-export function moduleStart(): void {
-  moduleDepth++;
+export function moduleStart<T>(value?: T): T {
+  if (moduleDepth++ === 0) queueMicrotask(endRun);
+  return value as T;
 }
 
-export function moduleEnd(): void {
+const endRun = () => {
+  moduleDepth = 0;
+};
+
+export function moduleEnd<T>(value?: T): T {
   if (moduleDepth > 0) moduleDepth--;
+  return value as T;
+}
+
+/** How a wait ended: `moduleWait` never rejects, so that `moduleResume` runs also after a rejection. */
+export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/**
+ * The operand of a top-level `await` in a module body: ends the run, and gives a promise that
+ * never rejects. Used as `moduleResume(await moduleWait(x))`.
+ */
+export function moduleWait<T>(value: T | PromiseLike<T>): Promise<Settled<Awaited<T>>> {
+  moduleEnd();
+  return Promise.resolve(value).then(
+    (v) => ({ ok: true as const, value: v as Awaited<T> }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+}
+
+/**
+ * What the `await` of `moduleWait` gave: starts a run again, in the job that resumes the body (not in
+ * a callback, where other microtasks would run in between), and returns the value, or throws the
+ * error of a rejection: in module code, so a `catch` of the body is module code too.
+ */
+export function moduleResume<T>(settled: Settled<T>): T {
+  moduleStart();
+  if (!settled.ok) throw settled.error;
+  return settled.value;
 }
 
 /** Whether the code that runs is the body of a module that said so. */
@@ -71,8 +111,10 @@ export function setServerRenderCheck(check: () => boolean): void {
 }
 
 export function created(state: object): void {
-  if (SERVER && !rendering()) shared.add(state);
-  if (DEV && depth === 0 && !alsoRendering()) outside.add(state);
+  // State made by a module body is module state, whenever the body first runs.
+  const module = moduleDepth > 0;
+  if (SERVER && (module || !rendering())) shared.add(state);
+  if (DEV && (module || (depth === 0 && !alsoRendering()))) outside.add(state);
 }
 
 /** For a part of a state object that is only wrapped when first reached. */
@@ -88,7 +130,8 @@ export function isShared(state: object): boolean {
 }
 
 export function checkWrite(state: object): void {
-  if (SERVER && shared.has(state) && rendering()) {
+  // Not in a module body: it runs once per process, and may write to its own state and to the state of start-up.
+  if (SERVER && shared.has(state) && rendering() && moduleDepth === 0) {
     throw new Error(
     're-runes: module-level state was changed while rendering on the server. It is shared by every ' +
       'request, so this would show one user what another did. Change it in a Server Action or route ' +

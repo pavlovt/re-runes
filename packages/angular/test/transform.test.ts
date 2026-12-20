@@ -13,6 +13,17 @@ describe('the Angular target', () => {
     expect(out).toContain('$$effect(');
   });
 
+  it('marks the body of the file as module code, for the request guard of the server', () => {
+    const out = transform(`import { $state } from '@re-runes/angular';\nexport const s = $state({ n: 1 });\nexport const v = await load();\n`, 'c.ts')!.code;
+    expect(out).toMatch(/^import \{[^}]*moduleStart as \$\$moduleStart[^}]*\} from '@re-runes\/angular\/internal'; \$\$moduleStart\(\); /);
+    expect(out).toContain('moduleEnd as $$moduleEnd');
+    expect(out).toContain('$$moduleResume(await $$moduleWait( load()))');
+    expect(out).toMatch(/\n;\$\$moduleEnd\(\);\n$/);
+    // A file that makes state without a rune is marked too.
+    const reactive = transform(`import { ReactiveMap } from '@re-runes/angular/reactivity';\nexport const m = new ReactiveMap();\n`, 'c.ts')!.code;
+    expect(reactive).toContain(`import { moduleStart as $$moduleStart, moduleEnd as $$moduleEnd } from '@re-runes/angular/internal'; $$moduleStart(); import { ReactiveMap }`);
+  });
+
   it('keeps a declared type, for the type check that Angular makes of the output', () => {
     const out = transform(`import { $state } from '@re-runes/angular';\nexport class C { log: string[] = $state([]); }\n`, 'c.ts')!.code;
     expect(out).toContain('$$ref<string[]>([])');

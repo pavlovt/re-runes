@@ -29,8 +29,21 @@ export default defineConfig({
       { find: /^@re-runes\/angular\/internal$/, replacement: src('angular/src/internal.ts') },
       { find: /^@re-runes\/angular\/reactivity$/, replacement: src('angular/src/reactivity.ts') },
       { find: /^@re-runes\/angular\/reactivity\/window$/, replacement: src('angular/src/window.ts') },
+      { find: /^@re-runes\/angular\/server$/, replacement: src('angular/src/server.ts') },
     ],
   },
-  // The tests that count on the garbage collector (deep-leak.test.ts) need `gc()`.
-  test: { include: ['test/*.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'], execArgv: ['--expose-gc'] },
+  test: {
+    projects: [
+      {
+        extends: true,
+        // The tests that count on the garbage collector (deep-leak.test.ts) need `gc()`.
+        test: { name: 'browser', include: ['test/*.test.ts'], exclude: ['test/server.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'], execArgv: ['--expose-gc'] },
+      },
+      {
+        extends: true,
+        // A real server render: TestBed's browser platform would clash with `renderApplication`, so no setup file.
+        test: { name: 'server', include: ['test/server.test.ts'], environment: 'node' },
+      },
+    ],
+  },
 });

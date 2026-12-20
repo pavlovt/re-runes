@@ -257,3 +257,4 @@ export function inspect(read: () => unknown[], log?: (type: 'init' | 'update', .
     type = 'update';
   });
 }
+export { moduleEnd, moduleResume, moduleStart, moduleWait } from '@re-runes/core';

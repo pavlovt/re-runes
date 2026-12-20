@@ -93,6 +93,21 @@ export interface TransformOptions {
   inputMap?: object | null;
 }
 
+/** Whether an expression waits, not counting what is in a function. */
+function awaits(path: NodePath): boolean {
+  let found = path.isAwaitExpression();
+  if (!found) {
+    path.traverse({
+      AwaitExpression: (p) => {
+        found = true;
+        p.stop();
+      },
+      Function: (p) => p.skip(),
+    });
+  }
+  return found;
+}
+
 export function transform(
   code: string,
   filename: string,
@@ -2086,16 +2101,57 @@ class Transform {
    * The body of a *.rune file is module code. A bundler may still run it for the first
    * time while a component renders, so it is marked as not part of that render.
    * Imports run before the start, so what they pull in is not covered.
+   *
+   * A top-level `await` waits outside the body: `moduleResume(await moduleWait(x))` (which also
+   * resumes the body when `x` rejects), and so does
+   * `for await`, whose body is module code again at each turn.
    */
   private surroundModuleBody(): void {
     if (!RUNE_FILE.test(this.filename)) return;
     const body = this.program.node.body;
-    const call = (name: string) => t.expressionStatement(t.callExpression(this.helper(name), []));
-    const first = body.findIndex((statement) => !t.isImportDeclaration(statement));
-    const start = call('moduleStart');
+    const call = (name: string, args: t.Expression[] = []) => t.callExpression(this.helper(name), args);
+    const statement = (name: string) => t.expressionStatement(call(name));
+    const first = body.findIndex((node) => !t.isImportDeclaration(node));
+    const start = statement('moduleStart');
     if (first < 0) body.push(start);
     else body.splice(first, 0, start);
-    body.push(call('moduleEnd'));
+    body.push(statement('moduleEnd'));
+    const done = new WeakSet<t.Node>();
+    const enclosed = (node: t.Statement) => t.tryStatement(t.blockStatement([node]), null, t.blockStatement([statement('moduleStart')]));
+    this.program.traverse({
+      Function: (path) => {
+        // The key of a method is not visited with its body, so it is looked at here.
+        if ((path.isClassMethod() || path.isObjectMethod()) && path.node.computed && awaits(path.get('key') as NodePath)) {
+          this.fail('`await` in a computed key cannot be marked as module code: compute the key before the class or the object', path.node.key);
+        }
+        path.skip();
+      },
+      VariableDeclaration: (path) => {
+        if (path.node.kind === 'await using') this.fail('`await using` cannot be marked as module code: use `using`, or dispose it in a function', path.node);
+      },
+      AwaitExpression: (path) => {
+        if (done.has(path.node)) return;
+        done.add(path.node);
+        path.node.argument = call('moduleWait', [path.node.argument]);
+        path.replaceWith(call('moduleResume', [path.node]));
+      },
+      ForOfStatement: (path) => {
+        const { node } = path;
+        if (!node.await || done.has(node)) return;
+        done.add(node);
+        node.right = call('moduleEnd', [node.right]);
+        const inner = t.isBlockStatement(node.body) ? node.body : t.blockStatement([node.body]);
+        node.body = t.blockStatement([
+          statement('moduleStart'),
+          t.tryStatement(inner, null, t.blockStatement([statement('moduleEnd')])),
+        ]);
+        // The body goes on after the loop, however the loop is left (`break outer`, a throw, an
+        // iterator that rejects). A label belongs to its loop.
+        let outer: NodePath = path;
+        while (outer.parentPath?.isLabeledStatement()) outer = outer.parentPath;
+        outer.replaceWith(enclosed(outer.node as t.Statement));
+      },
+    });
     this.changed = true;
   }
 

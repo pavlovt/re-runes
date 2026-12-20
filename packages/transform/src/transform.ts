@@ -72,6 +72,14 @@ export interface Target {
   trace?: boolean;
   /** Make an instance with rune fields opaque to the framework's proxies (Vue's `markRaw`). Default false. */
   markRaw?: boolean;
+  /**
+   * Mark the body of a whole file as module code, for the request guard of the server: `moduleStart()`
+   * after the imports, `moduleEnd()` at the end, and the same around each top-level `await` and `for
+   * await`. The runtime exports `moduleStart` and `moduleEnd`. A file that imports only
+   * `<package>/reactivity` gets them too, as it makes state without a rune. Never in a `script` of
+   * another file or in a `component` (all the state of a `setup` would become shared). Default false.
+   */
+  moduleMarkers?: boolean;
 }
 
 export interface TransformOptions {
@@ -101,7 +109,8 @@ export function transform(code: string, filename: string, options: TransformOpti
   if (script.lang === 'ts' || script.lang === 'tsx') plugins.push('typescript');
   if (script.lang === 'jsx' || script.lang === 'tsx' || /\.[cm]?jsx$/.test(filename)) plugins.push('jsx');
   const ast = parse(text, { sourceType: 'module', plugins, sourceFilename: filename });
-  const run = new Transform(ast, code, filename, script.start, options.component ?? false, options.target);
+  const marks = !!options.target.moduleMarkers && !options.script && !options.component;
+  const run = new Transform(ast, code, filename, script.start, options.component ?? false, options.target, marks);
   return run.apply();
 }
 
@@ -124,6 +133,7 @@ class Transform {
     readonly base: number,
     readonly component: boolean,
     readonly target: Target,
+    private readonly marks = false,
   ) {
     this.externalNames = new Set(target.external?.names);
     this.s = new MagicString(code);
@@ -160,17 +170,21 @@ class Transform {
 
   apply(): TransformResult | null {
     this.findImports();
-    if (this.imported.size === 0) return null;
-    this.unwrapRuneTargets();
-    this.checkReferences();
-    this.usedNames = collectNames(this.ast);
-    traverse(this.ast, {
-      CallExpression: (path) => this.call(path),
-      Class: (path) => this.rewriteClass(path),
-    });
-    // Reads and writes go last: the declarations have decided what is a handle.
-    for (const [binding, handle] of this.handles) this.rewriteUses(binding, handle);
-    this.addImports();
+    // A file that makes state through `<package>/reactivity` has no rune, but is a module body too.
+    const mark = this.marks && (this.imported.size > 0 || this.importsReactivity());
+    if (this.imported.size === 0 && !mark) return null;
+    if (this.imported.size > 0) {
+      this.unwrapRuneTargets();
+      this.checkReferences();
+      this.usedNames = collectNames(this.ast);
+      traverse(this.ast, {
+        CallExpression: (path) => this.call(path),
+        Class: (path) => this.rewriteClass(path),
+      });
+      // Reads and writes go last: the declarations have decided what is a handle.
+      for (const [binding, handle] of this.handles) this.rewriteUses(binding, handle);
+    } else this.usedNames = collectNames(this.ast);
+    this.addImports(mark ? this.markModule() : '');
     return {
       code: this.s.toString(),
       map: this.s.generateMap({ hires: 'boundary', source: this.filename, includeContent: true }),
@@ -919,13 +933,82 @@ class Transform {
     this.s.appendLeft(this.base + body.start! + 1, ` ${text}`);
   }
 
-  private addImports(): void {
+  /** Whether the file imports from `<package>/reactivity`, the state that needs no rune. */
+  private importsReactivity(): boolean {
+    const reactivity = `${this.target.package}/reactivity`;
+    return this.ast.program.body.some(
+      (statement) =>
+        t.isImportDeclaration(statement) &&
+        statement.importKind !== 'type' &&
+        (statement.source.value === reactivity || statement.source.value.startsWith(`${reactivity}/`)),
+    );
+  }
+
+  /**
+   * The body of the file is module code, also when it is first run while a request renders (a lazy
+   * route): `moduleStart()` after the imports, which are hoisted, so that it is the start of the
+   * body, and `moduleEnd()` at the end. A body cannot be put in a function or a `try` (it has
+   * `export` declarations). A top-level `await` waits outside the body: `moduleStart(await
+   * moduleEnd(x))`, and so does what `for await` waits for. Returns what goes after the imports.
+   */
+  private markModule(): string {
+    const start = this.use('moduleStart');
+    const end = this.use('moduleEnd');
+    traverse(this.ast, {
+      AwaitExpression: (path) => {
+        const { start: from, end: to } = this.at(path.node);
+        // `await` is 5 characters, and the argument may be in parentheses: they stay inside the call.
+        this.s.appendRight(from, `${this.use('moduleResume')}(`);
+        this.s.appendRight(from + 5, ` ${this.use('moduleWait')}(`);
+        this.s.appendLeft(to, '))');
+      },
+      ForOfStatement: (path) => {
+        if (path.node.await) this.markForAwait(path, start, end);
+      },
+      VariableDeclaration: (path) => {
+        if (path.node.kind === 'await using') this.fail('`await using` cannot be marked as module code: use `using`, or dispose it in a function', path.node);
+      },
+      Function: (path) => {
+        // The key of a method is not visited with its body, so it is looked at here.
+        if ((path.isClassMethod() || path.isObjectMethod()) && path.node.computed && awaits(path.get('key') as NodePath)) {
+          this.fail('`await` in a computed key cannot be marked as module code: compute the key before the class or the object', path.node.key);
+        }
+        path.skip();
+      },
+    });
+    // A newline first: the last line of the file may be a comment.
+    this.s.append(`\n;${end}();\n`);
+    return `${start}(); `;
+  }
+
+  private markForAwait(path: NodePath<t.ForOfStatement>, start: string, end: string): void {
+    const { right, body } = path.node;
+    // What the loop waits for is awaited outside the body, and each turn of the body is module code.
+    // A sequence has parentheses of its own, as an argument.
+    const group = t.isSequenceExpression(right) ? '(' : '';
+    const r = this.at(right);
+    this.s.appendRight(r.start, `${end}(${group}`);
+    this.s.appendLeft(r.end, `${group ? '))' : ')'}`);
+    const b = this.at(body);
+    const block = t.isBlockStatement(body);
+    this.s.appendRight(b.start, `{ ${start}(); try ${block ? '' : '{ '}`);
+    this.s.appendLeft(b.end, `${block ? '' : ' }'} finally { ${end}(); } }`);
+    // The body goes on after the loop, however the loop is left (`break outer`, `continue outer`, a
+    // throw, an iterator that rejects). A label belongs to its loop, so the labeled statement is the unit.
+    let outer: NodePath = path;
+    while (outer.parentPath?.isLabeledStatement()) outer = outer.parentPath;
+    const o = this.at(outer.node);
+    this.s.appendRight(o.start, 'try { ');
+    this.s.appendLeft(o.end, ` } finally { ${start}(); }`);
+  }
+
+  private addImports(marked = ''): void {
     if (this.needs.size === 0) return;
     const external = [...this.needs].filter((n) => this.externalNames.has(n));
     const own = [...this.needs].filter((n) => !this.externalNames.has(n));
     const line = (names: string[], from: string) =>
       names.length ? `import { ${names.map((n) => `${n} as ${this.aliases.get(n)!}`).join(', ')} } from '${from}'; ` : '';
-    const imports = line(external, this.target.external?.module ?? '') + line(own, this.target.runtime);
+    const imports = line(external, this.target.external?.module ?? '') + line(own, this.target.runtime) + marked;
     // On the first line of the script, so that the others keep their line numbers: after a
     // shebang and the directives (`'use client'`), which must stay first.
     const { interpreter, directives } = this.ast.program;
@@ -1016,6 +1099,13 @@ function collectNames(ast: t.File): Set<string> {
     },
   });
   return names;
+}
+
+/** Whether an expression waits, not counting what is in a function. */
+function awaits(path: NodePath): boolean {
+  let found = path.isAwaitExpression();
+  if (!found) path.traverse({ AwaitExpression: (p) => { found = true; p.stop(); }, Function: (p) => p.skip() });
+  return found;
 }
 
 function importedName(s: t.ImportSpecifier): string | null {

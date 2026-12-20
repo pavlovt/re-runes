@@ -23,6 +23,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 
 - **A change to a deep object re-runs every binding that read the object**, not only the ones that read what changed.
 - **No `document` means the server.** The runtime tells the server from the browser by `typeof document === 'undefined'`, not by `window`. In a web worker, or a Node unit test without a DOM (no jsdom or happy-dom), a `resource` never fetches and stays `loading`, `persisted` and the browser values (`MediaQuery`, the window values) show their fallback and read no storage, and a search parameter cannot be set. Give the test a DOM, or run the code in the browser.
+- **The request guard covers a module that uses a rune or `@re-runes/angular/reactivity`.** A module that makes state only through functions of another file, and imports neither a rune nor `/reactivity`, is not marked as module code. If it is first loaded while a request renders, what it makes is taken for the state of that request and is not guarded. Make the state in a file that imports a rune (a `.rune.ts` file), or load such a module at start-up. State that is made after an `await` inside an async helper that the body calls is not guarded either (the waiting time is not module time): make it in the body.
 - **`$effect` runs in the browser only**, and in a constructor or a field initializer. A write to state that it reads makes it run again, and Angular reports an infinite change detection.
 - **A rune cannot be destructured**, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. A `const` object from `$state` can be exported.
 - **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
@@ -32,7 +33,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 ## Checked
 
 - **A fresh `ng new` app (Angular 22, zoneless)**, with `ng add @re-runes/angular` from the packed package: it maps `application`, `dev-server` and `unit-test`. In it: a rune field as the target of `[(value)]` on a child that has `model()`, a `@defer (on timer)` block that reads runes, `i18n` attributes with `ng extract-i18n` and a build with `localize` (the translation is in the bundle), a signal form around a `signal` model with a `$derived` over its value, and a spec under `ng test` (Vitest) that checks all of it.
-- **A lazy route** (`loadComponent` with a component that uses runes): the lazy chunk is compiled.
+- **A lazy route** (`loadComponent` with a component that uses runes): the lazy chunk is compiled. On the server, with `provideRunesServer()` and a real `renderApplication`, the state of a lazy route that is first loaded while a request renders is guarded, also with a top-level `await` (a test in `packages/angular`).
 - **Apps with `zone.js` and NgModules**: a large app, with components that use runes beside `signal()`.
 - **A real `ng add`** on two apps (one zoneless, one with `zone.js`).
 
