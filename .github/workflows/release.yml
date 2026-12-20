@@ -10,6 +10,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       # To push the version tag, and to publish without a token (OIDC).
       contents: write
@@ -26,10 +27,14 @@ jobs:
       - run: npm install -g npm@^11.5.1
       - name: Refuse to publish before a version is set
         run: node -e "if (require('./packages/react/package.json').version === '0.0.0') { console.error('Run npx changeset version first.'); process.exit(1); }"
+      - name: Refuse to publish packages with different versions
+        run: node scripts/check-versions.mjs
       - run: npm ci
       - run: npm run build
       - run: npm test
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run size
       # `changeset publish` makes annotated tags, which need an identity. Without
       # one `git tag` fails and changesets does not say so, so no tag was pushed.
       - run: |
