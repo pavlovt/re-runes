@@ -185,13 +185,16 @@ let controller: AbortController | undefined;
 
 function run(fn: () => Cleanup, onCleanup: (cleanup: () => void) => void): void {
   const mine = new AbortController();
-  // The signal aborts before the effect's own cleanup runs.
-  onCleanup(() => mine.abort());
+  let cleanup: Cleanup;
+  // One cleanup, so that the signal aborts before the effect's own cleanup runs, whatever order Angular runs them in.
+  onCleanup(() => {
+    mine.abort();
+    if (typeof cleanup === 'function') cleanup();
+  });
   const outer = controller;
   controller = mine;
   try {
-    const cleanup = fn();
-    if (typeof cleanup === 'function') onCleanup(cleanup);
+    cleanup = fn();
   } finally {
     controller = outer;
   }
