@@ -587,6 +587,7 @@ class Transform {
       const example = base === '$effect' ? `${written}(() => …)` : `let x = ${written}(…)`;
       this.fail(`${written} can only be called, as in \`${example}\``, reference.node);
     }
+    if (call.node.arguments.some((a) => t.isSpreadElement(a))) this.fail(`${written} takes no spread argument`, call.node);
     if (written === '$effect.tracking') {
       // It only asks, so it can be anywhere.
       if (call.node.arguments.length > 0) this.fail(`${written} takes nothing`, call.node);

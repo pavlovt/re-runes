@@ -775,3 +775,12 @@ describe('moduleMarkers: the body of a file is module code', () => {
     mark(`const a = $state(0)\nawait f()\nfor await (const x of y) a++\nexport default class {}`);
   });
 });
+
+describe('a spread argument to a rune', () => {
+  it.each([
+    ['$state(...a)', 'const a = [1]; let x = $state(...a);'],
+    ['$derived(...a)', 'const a = [1]; let x = $derived(...a);'],
+  ])('%s is a RuneError, not a Babel TypeError', (_name, body) => {
+    expect(() => run(body)).toThrow(RuneError);
+  });
+});

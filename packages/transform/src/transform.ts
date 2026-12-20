@@ -341,6 +341,7 @@ class Transform {
   private call(path: NodePath<t.CallExpression>): void {
     const rune = runeName(path, this.imported);
     if (!rune) return;
+    if (path.node.arguments.some((a) => t.isSpreadElement(a))) this.fail(`${rune} takes no spread`, path.node);
     const outer = unwrapTypeParent(path);
     const parent = outer.parentPath!;
     switch (rune) {

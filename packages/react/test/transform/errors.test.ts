@@ -296,3 +296,21 @@ describe('reactive values made at the module level of a plain file', () => {
     expect(() => transform(code, file)).not.toThrow();
   });
 });
+
+describe('a spread argument to a rune', () => {
+  test.each([
+    ['$state(...a)', 'let x = $state(...a);', '$state(...a)'],
+    ['$derived(...a)', 'let x = $derived(...a);', '$derived(...a)'],
+    ['$effect(...a)', '$effect(...a);', '$effect(...a)'],
+  ])('%s is a RuneError with a code frame', (_name, body, at) => {
+    const code = inComponent(`const a = [1];\n${body}`);
+    let error: unknown;
+    try {
+      transform(code, 'a.rune.tsx');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(RuneError);
+    expect((error as Error).message).toContain(at);
+  });
+});
