@@ -263,11 +263,14 @@ import { fetchTodos } from './api';
 export function TodoPicker() {
   const view = $state({ status: undefined as 'all' | 'open' | undefined });
   const todos = useFactory(() =>
-    createQuery(() => ({
-      queryKey: ['todos', view.status],
-      queryFn: () => fetchTodos(view.status!),
-      enabled: view.status !== undefined,
-    })),
+    createQuery(() => {
+      const status = view.status; // read here, so the key and the fetch use the same value
+      return {
+        queryKey: ['todos', status],
+        queryFn: () => fetchTodos(status!),
+        enabled: status !== undefined,
+      };
+    }),
   );
 
   return (
