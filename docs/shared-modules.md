@@ -38,7 +38,7 @@ There is no provider, no hook and no selector.
 
 The compiler looks at one file at a time, so it needs a sign. The sign is an import path that ends in `.rune`.
 
-It also follows imports through plain `.ts`, `.js`, `.mjs` and `.mts` files, so a barrel works:
+It also follows imports through plain `.ts`, `.js`, `.mjs`, `.mts`, `.cjs` and `.cts` files, so a barrel works:
 
 ```ts file=index.ts
 export * from './cart.rune';

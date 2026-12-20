@@ -1,5 +1,5 @@
 // The loader against an in-memory project.
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import loader, { type LoaderContext } from '../../src/next-loader';
 
 const files: Record<string, string> = {
@@ -19,6 +19,8 @@ const files: Record<string, string> = {
   '/app/virtual/config.ts': "",
 };
 const missing = new Set(['/app/virtual/config.ts']);
+// What reading a followed file gives instead of its text, by path.
+const failures: Record<string, Error & { code?: string }> = {};
 
 function join(from: string, request: string): string {
   const parts = from.split('/');
@@ -60,7 +62,9 @@ function run(source: string, resourcePath = '/app/pages/Page.tsx', inputMap: unk
         },
         fs: {
           readFile: (file, callback) =>
-            file in files && !missing.has(file)
+            file in failures
+              ? callback(failures[file]!)
+              : file in files && !missing.has(file)
               ? callback(null, files[file]!)
               : callback(Object.assign(new Error(`ENOENT: no ${file}`), { code: 'ENOENT' })),
         },
@@ -103,6 +107,26 @@ describe('does not rewrite', () => {
     const result = await run(source);
     expect(result.code).toBe(source);
     expect(result.map).toBe(result.inputMap);
+  });
+});
+
+describe('a followed file that cannot be read', () => {
+  const fail = (code?: string) => {
+    failures['/app/stores/plain.ts'] = Object.assign(new Error('read failed'), code ? { code } : {});
+  };
+  afterEach(() => {
+    delete failures['/app/stores/plain.ts'];
+  });
+
+  test.each([['ENOENT'], ['ENOTDIR'], [undefined]])('is a module with no runes, for code %s', async (code) => {
+    fail(code);
+    const source = page('../stores/plain');
+    expect((await run(source)).code).toBe(source);
+  });
+
+  test.each([['EMFILE'], ['EACCES'], ['EISDIR'], ['EBUSY']])('fails the build for code %s', async (code) => {
+    fail(code);
+    await expect(run(page('../stores/plain'))).rejects.toThrow('read failed');
   });
 });
 

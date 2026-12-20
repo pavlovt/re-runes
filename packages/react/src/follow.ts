@@ -140,9 +140,13 @@ async function leadsToRune(
   let content: string;
   try {
     content = await files.read(target);
-  } catch {
+  } catch (error) {
     // A module that no file holds, as a plugin's virtual one: it imports no runes.
-    // A file that is there and cannot be read fails in the bundler's own read.
+    // Another failure (a busy file system, no right to read) is not a missing file,
+    // and a wrong answer there would compile a component with no error. A bundler's
+    // own file system may give an error with no code, which counts as missing.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
     return false;
   }
   for (const next of specifiersOf(content)) {

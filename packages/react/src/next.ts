@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 const LOADER = fileURLToPath(new URL('./next-loader.cjs', import.meta.url));
 
 const TURBOPACK_FILES = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.mts', '*.cjs', '*.cts'];
+// Added later: a config that already has these as a plain list of loaders worked
+// before, so it is left as it is.
+const LEFT_ALONE = new Set(['*.cjs', '*.cts']);
 
 /** The parts of a Next.js config that change; the rest passes through. */
 interface NextConfig {
@@ -97,6 +100,7 @@ function addRule(files: string, theirs: any, legacy: boolean): unknown {
 
   const list: any[] = Array.isArray(theirs) ? theirs : [theirs];
   if (list.some((item) => typeof item === 'string' || 'loader' in item)) {
+    if (LEFT_ALONE.has(files)) return theirs;
     throw new Error(
       `re-runes: ${legacy ? 'experimental.turbo' : 'turbopack'}.rules["${files}"] is a list of loaders, which cannot be combined with another rule. Write it as { loaders: [...] }.`,
     );

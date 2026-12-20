@@ -43,6 +43,13 @@ describe('Turbopack', () => {
     );
   });
 
+  test.each(['*.cjs', '*.cts'])('leaves a bare list of loaders for %s as it is', (key) => {
+    const list = ['their-loader'];
+    const rules = turbopackRules({ turbopack: { rules: { [key]: list } } });
+    expect(rules[key]).toBe(list);
+    expect(rules['*.ts']).toBeDefined();
+  });
+
   test('keeps other settings', () => {
     const config = wrap({ reactCompiler: true, turbopack: { root: '/app' } });
     expect(config.reactCompiler).toBe(true);
