@@ -3,6 +3,7 @@
 // as it was written. A compiler that edits the text by position can join two statements when it
 // does not look at what comes before the place it writes at.
 import { parse, type ParserPlugin } from '@babel/parser';
+import { expect } from 'vitest';
 
 function pluginsFor(filename: string): ParserPlugin[] {
   const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
@@ -93,14 +94,16 @@ type Compile<A extends unknown[]> = (code: string, filename: string, ...rest: A)
 /**
  * `compile`, which also runs on the input without its semicolons. It gives back what it gives for
  * the input as written, so that the assertions of a test stay as they are, and it throws when the
- * other output does not parse or does not mean the same.
+ * other output does not parse or does not mean the same. A test whose name matches `except` counts
+ * the work of the compiler, which a second run would double: it gets one run only.
  */
-export function withTwin<A extends unknown[]>(compile: Compile<A>): Compile<A> {
+export function withTwin<A extends unknown[]>(compile: Compile<A>, except?: RegExp): Compile<A> {
   return (code, filename, ...rest) => {
     const result = compile(code, filename, ...rest);
     const options = rest[0] as { script?: unknown } | undefined;
     // A range of a larger file (a Vue SFC) would have to move with the text.
     if (!result || options?.script) return result;
+    if (except?.test(expect.getState().currentTestName ?? '')) return result;
     const bare = withoutSemicolons(code, filename);
     if (bare === null) return result;
     const twin = compile(bare, filename, ...rest);
