@@ -128,3 +128,17 @@ describe('no-shared-call-in-render', () => {
     expect(Object.keys(reRunes.configs.recommended.rules!)).not.toContain('re-runes/no-shared-call-in-render');
   });
 });
+
+describe('imports from modules named like Object.prototype members', () => {
+  test.each(['toString', 'constructor', 'hasOwnProperty', '__proto__'])('%s does not crash', (name) => {
+    const messages = new Linter().verify(
+      `import { make } from '${name}';\nexport function App() { const x = make(); return x; }\n`,
+      [
+        reRunes.configs.recommended,
+        { files: ['**/*.tsx'], languageOptions: { parser, parserOptions: { ecmaFeatures: { jsx: true } } } },
+      ],
+      'a.tsx',
+    );
+    for (const message of messages) expect(message.fatal, message.message).toBeFalsy();
+  });
+});

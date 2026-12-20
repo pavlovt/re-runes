@@ -318,7 +318,7 @@ const noFactoryInRender: Rule.RuleModule = {
       if (isClass) return known ? shown : null;
       if (name === null) return null;
       const creates =
-        (known && (FACTORY_NAME.test(name) || STATE_FACTORIES.has(name))) || OTHER_FACTORIES[from]?.has(name);
+        (known && (FACTORY_NAME.test(name) || STATE_FACTORIES.has(name))) || (Object.hasOwn(OTHER_FACTORIES, from) && OTHER_FACTORIES[from]!.has(name));
       return creates ? shown : null;
     };
     // What a `$state` of a component starts with is made once.
