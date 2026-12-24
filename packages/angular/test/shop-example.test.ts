@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Shop } from '../../../examples/shop-resource-angular/src/app/shop/shop.rune';
 
+// Node 26 has its own localStorage global, which hides jsdom's.
+declare const jsdom: { window: Window };
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: jsdom.window.localStorage });
+
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(null)));

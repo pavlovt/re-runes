@@ -131,7 +131,7 @@ describe('the hook in a worker', () => {
   it('gives the preload once, when the hook is installed again or the caller has it', () => {
     expect(workerArgs(['--enable-source-maps'], '', 2)).toEqual(['--enable-source-maps', '--require', preload]);
     expect(workerArgs([], `execArgv: ['--require', ${JSON.stringify(preload)}]`)).toEqual(['--require', preload]);
-    expect(workerArgs([], `execArgv: ['--require=${preload}']`)).toEqual([`--require=${preload}`]);
+    expect(workerArgs([], `execArgv: [${JSON.stringify(`--require=${preload}`)}]`)).toEqual([`--require=${preload}`]);
   });
 
   it('passes the execArgv that the caller gave as it is, with the preload added', () => {

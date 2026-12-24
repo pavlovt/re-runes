@@ -23,7 +23,8 @@
       "@re-runes/angular/devtools": ["./src/devtools.ts"],
       "@re-runes/angular/internal": ["./src/internal.ts"],
       "@re-runes/angular/reactivity": ["./src/reactivity.ts"],
-      "@re-runes/angular/reactivity/window": ["./src/window.ts"]
+      "@re-runes/angular/reactivity/window": ["./src/window.ts"],
+      "@re-runes/angular/server": ["./src/server.ts"]
     }
   },
   "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]

@@ -124,8 +124,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # One copy, at the root: the shop examples import it from there, and two copies do not type-check
+      # together. So the version is set in the two package.json files of this runner before the install.
       # Older versions ask for React 18 as a peer, which these tests do not mind.
-      - run: npm install --no-save --legacy-peer-deps @tanstack/react-query@${{ matrix.version }}
+      - run: |
+          VERSION=$(npm view "@tanstack/react-query@${{ matrix.version }}" version)
+          npm pkg set "devDependencies.@tanstack/react-query=$VERSION"
+          npm pkg set "devDependencies.@tanstack/react-query=$VERSION" --workspace @re-runes/react
+          npm install --legacy-peer-deps
       - run: npm run typecheck
       - run: npx vitest run test/query.test.ts test/react/runes/query.test.tsx
         working-directory: packages/react
