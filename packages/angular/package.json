@@ -126,7 +126,7 @@
     "@re-runes/transform": "0.13.0"
   },
   "devDependencies": {
-    "@angular-devkit/architect": "^0.2203.1",
+    "@angular-devkit/architect": "^0.2203.2",
     "@angular/build": "^22.3.1",
     "@angular/common": "^22.3.0",
     "@angular/compiler": "^22.3.0",
