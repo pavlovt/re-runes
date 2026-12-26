@@ -262,7 +262,7 @@
   "dependencies": {
     "@babel/code-frame": "^7.29.17",
     "@babel/generator": "^7.29.17",
-    "@babel/parser": "^7.29.17",
+    "@babel/parser": "^8.1.9",
     "@babel/traverse": "^7.29.17",
     "@babel/types": "^7.29.17",
     "@re-runes/core": "0.13.0",
