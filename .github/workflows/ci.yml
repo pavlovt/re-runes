@@ -103,7 +103,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/site/covers"
           printf '%s\n' '<!doctype html><html><head><link href="style.css" rel="stylesheet"></head><body><header class="site-header"><nav><a href="projects/re-runes/">re-runes</a></nav></header></body></html>' > "$RUNNER_TEMP/site/index.html"
-          touch "$RUNNER_TEMP/site/style.css" "$RUNNER_TEMP/site/theme.js" "$RUNNER_TEMP/site/covers/re-runes.png"
+          touch "$RUNNER_TEMP/site/style.css" "$RUNNER_TEMP/site/docs.css" "$RUNNER_TEMP/site/theme.js" "$RUNNER_TEMP/site/covers/re-runes.png"
       - run: npm run website -- "$RUNNER_TEMP/site"
 
   # @re-runes/react/query against the oldest TanStack Query it is checked with
