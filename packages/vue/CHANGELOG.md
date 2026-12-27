@@ -1,5 +1,53 @@
 # @re-runes/vue
 
+## 0.14.0
+
+### Minor Changes
+
+- 0fdb38a: A class field `$state` or `$state.raw` that reads a constructor parameter property is now a compile error, with a code frame. `count = $state(this.svc.start)` with `constructor(private svc: Svc) {}` is refused because whether it works depends on unrelated plain fields and on `useDefineForClassFields`. With `false` and no other field that has a value, it throws a TypeError when the class is made. With `true`, the Angular build fails with TS2729. With `false` and another field that has a value (`title = 'x'`), it happened to work, and now it is refused too. To fix it, use `inject()` (Angular), or set the field in the constructor body: `this.count = $state(this.svc.start)`. A `$derived` and a function that read it are not affected, as they run later.
+- 2d1e4e9: The request guard on the server refuses more in Vue, from the audit of 0.13.0 (SEC-1, SEC-3).
+  
+  - State that a module body makes is now module state, also when the body first runs while a request renders (a lazy import, a `require` in `setup`). Before, a later write in a render was allowed, and could show one user's data to another. The plugin marks the body of each file that imports a rune or `@re-runes/vue/reactivity` when it builds for the server (`moduleStart`, `moduleEnd`, `moduleWait` and `moduleResume` come from `@re-runes/vue/guarded`). A top-level `await` is supported. A `.vue` file is not marked.
+  - `ReactiveMap` and `ReactiveSet` are guarded on the server: a write to one that was made before the request is refused while a request renders. Before, it was allowed.
+  - What a read gives is guarded too: `map.get(id)`, `.values()`, `.entries()`, `for...of`, `forEach`, `find`, `filter`, `map` and the like give items that refuse a write, so `store.users.get(id).name = 'x'` in a render is refused. A getter that writes, `Object.setPrototypeOf` and `Object.preventExtensions` are refused. Breaking for code that wrote to module state this way during a render and was not refused.
+  - `ReactiveMap` has `getOrInsert` and `getOrInsertComputed`, the same on the server and in the browser; a write by them is refused in a render only when the key is missing. `ref(existingRef)` and `shallowRef(existingRef)` give that ref, as Vue does. A function used as a value or a key (`handlers.includes(fn)`, `registry.get(Class)`) is found on the server as it is in the browser, and a subclass of `ReactiveMap` or `ReactiveSet` keeps its own methods and `#private` fields. A browser build does not carry the guard.
+  - Not reached, and written in the Vue limits: `toRaw` and `markRaw`, a `shallowRef` inside state, a `reactive` imported from `vue`, a render function that hands out an array's items with `renderList`, state made at the top level of a plain `<script>` block (a `.vue` file is not marked), and state made after an `await` inside an async helper.
+
+### Patch Changes
+
+- b285745: Fixes for the compiler of Vue and Angular, from the audit of 0.13.0 (TR-1 to TR-9). What builds now, and what did not:
+  
+  - Code without semicolons builds. A class field that holds a rune, and a `super()` in a class that Vue marks, used to give output that did not parse.
+  - `$inspect(a).with(fn)` keeps `fn` where it is, so a function that reads a rune or calls `$state.snapshot` compiles right. `$inspect(a,).with(fn)` and `$inspect().with(fn)` work. `$inspect(a).with` that is not called is an error. Before, they gave broken code.
+  - A decorator that reads a rune, such as `@Dec(tag) count = $state(0)`, compiles right. A type such as `typeof b` in `$state(0) as typeof b` points at the value of `b`.
+  - In Vue, `$$markRaw(this)` comes after every `super(...)` of the constructor, also one in an `if` or in an expression. It used to come before `super`, which throws.
+  - `$derived(a + b)!` and `$state(c ? a : b) as Foo` keep their meaning: the argument is put in parentheses when a type wrapper is moved.
+  - In `<script setup>`, a `let d = $derived(...)` is writable, as a `let` that holds `$state` is, so a template can assign to it.
+  - A private derived field that the class assigns (`this.#d = 5`) is writable. `this.d = $state.snapshot(x)` no longer hides the write. A write in a nested class or in a function with its own `this` is not counted. A write by destructuring or in a `for` loop head is.
+  - Angular: `override`, `private` and `protected` stay on the generated accessors, so `noImplicitOverride` passes and a private field stays private. A field that only the constructor sets keeps its type. `x?: number = $state()` and `x!: number = $state(0)` type-check. A field that holds a rune twice (a field and the constructor) is an error that says so.
+  - `items.map($state.snapshot)` works. Any other rune that is not called (`const s = $state`, `$state?.(0)`) is an error, where it used to fail only when it ran. `import def, { $state } from '@re-runes/vue'` keeps `def`. A shebang and `'use client'` stay first in the file. A newline in the file name of `$inspect.trace()` is escaped.
+  
+  Not changed: a field marked `readonly` still gets a setter (the keyword cannot go on an accessor). Assigning to a `const` that holds `$state` is left to TypeScript.
+- 6610ded: Packaging: the shared files in `dist` (`chunk-*`) now count as having side effects. They set up the render checks when they load, and a bundler that takes the package as free of side effects dropped them for some imports, for example only `proxy`, `batch` or `untrack`, or a module `$state` read by a plain function. The app then built without the checks that warn about writes during render. Nothing changes in how you write code. For Vue, `index.js` is also listed, because webpack and Rollup skip a file that only re-exports, and the import of the chunk went with it.
+- c423cc1: Fixes for leaks and repeated work in the Vue runtime, from the audit of 0.13.0 (VUE-1 to VUE-6):
+  
+  - A `$derived` that is assigned no longer runs its function with no reader, and no longer leaves a watcher on its inputs when it is made outside a component. It is lazy, as a `$derived` is. An assigned value now stands only until the computation runs again, even if it gives the same value.
+  - A value that Vue follows through the bridge (`persisted`, `searchParam`, `MediaQuery`, the window values) no longer makes a deep copy for each read. The copy is made once for each change.
+  - The `searchParams` of a `ReactiveURL` stop following when the component that made the URL goes. Before, one watcher was left for each mount.
+  - `$effect.root`: the stop function can be called twice, and the effects stop if the function or the cleanup throws.
+  - `$state.snapshot` copies what `toJSON` returns, keeps a `RegExp`, a typed array and an `ArrayBuffer`, copes with a ref that holds itself, and keeps an own `__proto__` key as data.
+  - `devtools()` does nothing in production, also for state that is not reactive.
+  - The limits page says that values made at module level never stop following.
+- Updated dependencies [e4db387]
+- Updated dependencies [b285745]
+- Updated dependencies [9c61aca]
+- Updated dependencies [179d3b5]
+- Updated dependencies [6e77ea5]
+- Updated dependencies [04f4351]
+- Updated dependencies [0fdb38a]
+  - @re-runes/core@0.14.0
+  - @re-runes/transform@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

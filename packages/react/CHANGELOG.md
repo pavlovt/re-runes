@@ -1,5 +1,47 @@
 # @re-runes/react
 
+## 0.14.0
+
+### Minor Changes
+
+- 049e6d3: A shared value made in a plain file is now a compile error. In a file that is not a `.rune` file, `persisted(...)`, `resource(...)`, `searchParam(...)` and `entryState(...)` at the top level used to compile, and a component that read the value never updated. They now fail with the same message `new ReactiveMap()` already had, which says to rename the file to `.rune.ts`. For a `.test.`, `.spec.` or `.stories.` file the message says to move the value into a `.rune.ts` file and import it, because a renamed file would no longer be run.
+  
+  What is still fine: `persisted`, `resource`, `searchParam` and `entryState` inside any function, in any file. A `new ReactiveMap()` (or another reactive class) is fine only inside a component or a hook, as before.
+  
+  One more break: the namespace form `new R.ReactiveMap()` used to be accepted anywhere. Now it is an error in a plain helper function and in a class field too, like the named form.
+  
+  Three more fixes in the compiler. In a `.rune` file, a component that reads a top-level `new ReactiveMap()` or `new Store()` through a function of the same file is now rewritten, so it updates. A component that calls one of two functions that call each other, and read state, is rewritten whichever function comes first. A `.rune` file that imports only `@re-runes/react/query` or `@re-runes/react/devtools` is now marked as module code like any other.
+- 179d3b5: The request guard on the server refuses more, from the audit of 0.13.0 (SEC-1, SEC-2).
+  
+  - State that a module body makes is now module state, whenever the body first runs. Before, a `.rune` module (React) or a lazy route (Angular) that was first evaluated while a request rendered made state that was not guarded: a later write in a render was allowed, and could show one user's data to another. `moduleStart` and `moduleEnd` mark the body, and `created()` counts what is made between them as shared. Breaking for code that wrote to such state during a render and was not refused.
+  - Angular: the compiled output of every file that has a rune, or that imports `@re-runes/angular/reactivity`, now calls `moduleStart()` and `moduleEnd()` (from `@re-runes/angular/internal`). They have no effect in a browser build. A top-level `await` and a `for await` in such a file are supported: `moduleResume(await moduleWait(x))` (which also resumes the body when `x` rejects and the body catches it), so that the time spent waiting is not module code. The same for `.rune` files of React. Not covered: state made after an `await` inside an async function that the body calls (the waiting time is not module time): make it in the body. An `await` in a computed method key and `await using` in a top-level file are compile errors.
+  - Angular: the mark of a request ends with the request. `provideRunesServer()` clears it when the injector of the request is destroyed, so a write to module state in a route handler or a later task, once the platform is destroyed, is allowed again.
+  - `moduleStart` and `moduleEnd` take and return a value, and are safe to call from code that was compiled before, with no argument. `moduleWait` and `moduleResume` are new. A body that throws never reaches its end: the depth is set back to 0 by a microtask, so the code that runs after it in the same job counts as module code until then.
+  - Module init code may write to start-up state: inside a module body the render check does not hold for writes (module init runs once per process). This is where the guard refuses less: a write is also allowed in the window after a body that throws, until the microtask that resets the depth.
+  - `@re-runes/transform`: `Target.moduleMarkers` (default false) emits the markers for a whole file (never for a `script` of another file or a `component`).
+
+### Patch Changes
+
+- 2c1caf3: - The peer range of `@tanstack/react-query` is `^5.8.2`. 5.1.0 does not exist on npm, and CI tests from 5.8.2.
+  - `@angular-devkit/architect` is now a dependency of `@re-runes/angular`, so strict installs (pnpm without hoisting, Yarn PnP) find it, and `ng add` saves the package to `dependencies`.
+- 6610ded: Packaging: the shared files in `dist` (`chunk-*`) now count as having side effects. They set up the render checks when they load, and a bundler that takes the package as free of side effects dropped them for some imports, for example only `proxy`, `batch` or `untrack`, or a module `$state` read by a plain function. The app then built without the checks that warn about writes during render. Nothing changes in how you write code. For Vue, `index.js` is also listed, because webpack and Rollup skip a file that only re-exports, and the import of the chunk went with it.
+- 91a923b: Bundler fixes from the audit of 0.13.0:
+  
+  - A build no longer fails when a plugin makes a virtual module with a `.ts` or `.js` name and no `\0` in front (for example `virtual:cfg.ts`), or when the Next loader follows a file that is not there. Such a module counts as one with no rune imports. Other read errors, such as too many open files or no right to read, still fail the build.
+  - The Next setup also runs the loader on `.cjs` and `.cts` files under Turbopack, as it already did under webpack. A config that already has a plain list of loaders for those two is left as it is. The setup no longer throws if the webpack config has no `module`.
+- 56e28a3: - A `$derived` in a Server Component is no longer stale. It is computed once and again when what it read is written, as in the browser, and this now includes a deep write to a `$state` array or object, a write to state from `useFactory`, and a value assigned to the `$derived` itself. `$effect.tracking()` stays `false` there.
+  - A mutation that settles between the render and the effect that subscribes to it, or while an `<Activity>` is hidden, now shows its result. Queries read their result when they subscribe too, and a component renders again only if the result is different.
+  - A `[state, actions]` tuple from `useFactory`, `useFactory(() => [proxy({ n: 0 }), { inc }])`, re-renders when the state changes, and the state in it can be written in a handler. An array that holds state is followed like an object that holds it, and the warning about an unfollowed instance no longer appears for it.
+  - State that refers back to itself, such as a parent link (`A = { b: B, c: state }` and `B = { a: A }`), is followed by every component that uses it, not only the first one to render.
+  - In development, a server render that reads the client from `setQueryClient()` warns that every request shares it, once for each client that is set. Pass `client` in the options of the query, from a client made for each request. Nothing throws.
+- 04f4351: Devtools: a time-travel message with `__proto__` or inherited keys no longer writes them into the state. ESLint: an import from a module named `toString` no longer crashes the rule. Compiler: a spread argument to a rune, such as `$state(...a)`, is a clear error with a code frame and not a Babel TypeError.
+- Updated dependencies [e4db387]
+- Updated dependencies [9c61aca]
+- Updated dependencies [179d3b5]
+- Updated dependencies [6e77ea5]
+- Updated dependencies [04f4351]
+  - @re-runes/core@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

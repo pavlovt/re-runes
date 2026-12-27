@@ -1,5 +1,63 @@
 # @re-runes/angular
 
+## 0.14.0
+
+### Minor Changes
+
+- 179d3b5: The request guard on the server refuses more, from the audit of 0.13.0 (SEC-1, SEC-2).
+  
+  - State that a module body makes is now module state, whenever the body first runs. Before, a `.rune` module (React) or a lazy route (Angular) that was first evaluated while a request rendered made state that was not guarded: a later write in a render was allowed, and could show one user's data to another. `moduleStart` and `moduleEnd` mark the body, and `created()` counts what is made between them as shared. Breaking for code that wrote to such state during a render and was not refused.
+  - Angular: the compiled output of every file that has a rune, or that imports `@re-runes/angular/reactivity`, now calls `moduleStart()` and `moduleEnd()` (from `@re-runes/angular/internal`). They have no effect in a browser build. A top-level `await` and a `for await` in such a file are supported: `moduleResume(await moduleWait(x))` (which also resumes the body when `x` rejects and the body catches it), so that the time spent waiting is not module code. The same for `.rune` files of React. Not covered: state made after an `await` inside an async function that the body calls (the waiting time is not module time): make it in the body. An `await` in a computed method key and `await using` in a top-level file are compile errors.
+  - Angular: the mark of a request ends with the request. `provideRunesServer()` clears it when the injector of the request is destroyed, so a write to module state in a route handler or a later task, once the platform is destroyed, is allowed again.
+  - `moduleStart` and `moduleEnd` take and return a value, and are safe to call from code that was compiled before, with no argument. `moduleWait` and `moduleResume` are new. A body that throws never reaches its end: the depth is set back to 0 by a microtask, so the code that runs after it in the same job counts as module code until then.
+  - Module init code may write to start-up state: inside a module body the render check does not hold for writes (module init runs once per process). This is where the guard refuses less: a write is also allowed in the window after a body that throws, until the microtask that resets the depth.
+  - `@re-runes/transform`: `Target.moduleMarkers` (default false) emits the markers for a whole file (never for a `script` of another file or a `component`).
+- 0fdb38a: A class field `$state` or `$state.raw` that reads a constructor parameter property is now a compile error, with a code frame. `count = $state(this.svc.start)` with `constructor(private svc: Svc) {}` is refused because whether it works depends on unrelated plain fields and on `useDefineForClassFields`. With `false` and no other field that has a value, it throws a TypeError when the class is made. With `true`, the Angular build fails with TS2729. With `false` and another field that has a value (`title = 'x'`), it happened to work, and now it is refused too. To fix it, use `inject()` (Angular), or set the field in the constructor body: `this.count = $state(this.svc.start)`. A `$derived` and a function that read it are not affected, as they run later.
+
+### Patch Changes
+
+- e4db387: Angular: deep state gives the same item however you get it. `list.indexOf(list[0])` and `includes` find the item, so `list.splice(list.indexOf(item), 1)` removes that item and not the last one. `find`, `filter`, `map`, `slice`, `at`, a `for` loop, `pop` or `splice`, and a getter that returns items give the item that `list[0]` gives, so a `computed` or an `OnPush` child that got an item from them now follows it. Assigning an item to a ref, another list or another object keeps it the same item, and a component class kept in state is not wrapped. A `push` in an effect no longer makes the effect run again when the array is at the top (`log = $state([])`); `state.log.push(x)` still does, because reading `state.log` follows `state`.
+  
+  Breaking: a method read from deep state is no longer bound to it. `const { push } = list; push(2)`, `const { inc } = state; inc()`, `[1, 2].forEach(state.inc)`, `setTimeout(state.tick)` and `@Input() onSave = state.save` used to work and now lose `this`. To move, call the method on the object, or bind it: `state.inc.bind(state)`.
+  
+  Core: state holds the object that a handle stands for, not the handle. A React handle from `useShown` (`new Proxy(live, {})`) that is stored in state is stored as `live`, so `state.x === handle` is false and `indexOf(handle)` finds it. State no longer keeps an identity for each version.
+- 7331724: Angular: `$inspect(a, b).with((type, x: number, y: string) => ...)` now type checks, where it gave TS2345 and failed the build. A callback with fewer parameters than values, such as `.with((type) => ...)`, still type checks. A `const` local `$state<Foo | null>({ ... })` that is never assigned no longer gives TS2344. The cleanups of `$effect.root` and of the effects in it are no longer followed: a signal that only a cleanup reads does not run the effect again, and a `computed` that calls `stop()` does not follow what the cleanup reads. In `$effect.pre`, the signal that `getAbortSignal()` gave during the run is aborted before the cleanup runs.
+- 93c1c6f: Angular: `$inspect` no longer logs, and the development warnings are off, in a browser production build that sets Angular's `ngDevMode` to false (the Angular CLI) or `process.env.NODE_ENV` to "production" (Vite, webpack). The check for development looked only at `process`, which a browser build does not have, so it said "development" there.
+  
+  Angular: `node --max-old-space-size=4096 ng build` (or any other V8 option, with its value as a separate argument or not) no longer fails with ERR_WORKER_INVALID_EXEC_ARGV. The workers that the hook makes now leave out the options that Node refuses in a worker, and the preload is never added twice.
+- 8f13465: Fixes for repeated work and a leak in the Angular runtime, from the audit of 0.13.0 (NG-7, NG-8):
+  
+  - A value that Angular follows through the bridge (`ReactiveMap`, `ReactiveSet`, `persisted`, `searchParam`, `MediaQuery`, the window values) no longer makes a deep copy for each read. The copy is made once for each change. Before, 200 `get`s on a map of 200 entries made 40,000 copies.
+  - The `searchParams` of a `ReactiveURL` stop following when the component or service that made the URL is destroyed. Before, one watcher was left for each one.
+  - `provideRunes()` stops hydrating, and leaves no unhandled rejection, when the app never becomes stable.
+  - A `resource` whose source reads a `computed` signal no longer runs the source again when a change leaves that `computed` as it was. A source that reads a plain signal directly still runs twice for each change.
+  - `searchParam('q', { default: null })` type checks, as it does in core.
+  - The limits page says that values made at module level never stop following.
+- b285745: Fixes for the compiler of Vue and Angular, from the audit of 0.13.0 (TR-1 to TR-9). What builds now, and what did not:
+  
+  - Code without semicolons builds. A class field that holds a rune, and a `super()` in a class that Vue marks, used to give output that did not parse.
+  - `$inspect(a).with(fn)` keeps `fn` where it is, so a function that reads a rune or calls `$state.snapshot` compiles right. `$inspect(a,).with(fn)` and `$inspect().with(fn)` work. `$inspect(a).with` that is not called is an error. Before, they gave broken code.
+  - A decorator that reads a rune, such as `@Dec(tag) count = $state(0)`, compiles right. A type such as `typeof b` in `$state(0) as typeof b` points at the value of `b`.
+  - In Vue, `$$markRaw(this)` comes after every `super(...)` of the constructor, also one in an `if` or in an expression. It used to come before `super`, which throws.
+  - `$derived(a + b)!` and `$state(c ? a : b) as Foo` keep their meaning: the argument is put in parentheses when a type wrapper is moved.
+  - In `<script setup>`, a `let d = $derived(...)` is writable, as a `let` that holds `$state` is, so a template can assign to it.
+  - A private derived field that the class assigns (`this.#d = 5`) is writable. `this.d = $state.snapshot(x)` no longer hides the write. A write in a nested class or in a function with its own `this` is not counted. A write by destructuring or in a `for` loop head is.
+  - Angular: `override`, `private` and `protected` stay on the generated accessors, so `noImplicitOverride` passes and a private field stays private. A field that only the constructor sets keeps its type. `x?: number = $state()` and `x!: number = $state(0)` type-check. A field that holds a rune twice (a field and the constructor) is an error that says so.
+  - `items.map($state.snapshot)` works. Any other rune that is not called (`const s = $state`, `$state?.(0)`) is an error, where it used to fail only when it ran. `import def, { $state } from '@re-runes/vue'` keeps `def`. A shebang and `'use client'` stay first in the file. A newline in the file name of `$inspect.trace()` is escaped.
+  
+  Not changed: a field marked `readonly` still gets a setter (the keyword cannot go on an accessor). Assigning to a `const` that holds `$state` is left to TypeScript.
+- 2c1caf3: - The peer range of `@tanstack/react-query` is `^5.8.2`. 5.1.0 does not exist on npm, and CI tests from 5.8.2.
+  - `@angular-devkit/architect` is now a dependency of `@re-runes/angular`, so strict installs (pnpm without hoisting, Yarn PnP) find it, and `ng add` saves the package to `dependencies`.
+- Updated dependencies [e4db387]
+- Updated dependencies [b285745]
+- Updated dependencies [9c61aca]
+- Updated dependencies [179d3b5]
+- Updated dependencies [6e77ea5]
+- Updated dependencies [04f4351]
+- Updated dependencies [0fdb38a]
+  - @re-runes/core@0.14.0
+  - @re-runes/transform@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
