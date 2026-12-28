@@ -582,6 +582,8 @@ The packages stay on 0.x until all of these hold. `1.0` is a promise that the pu
 
 When these hold, the first stable version is 1.0.0 for all packages, as they share one version.
 
+What is left for each criterion, as milestones M52 to M60 with the model and effort for each step: section 7 of [AUDIT-PLAN-2026-12-19-0.13.0.md](notes/AUDIT-PLAN-2026-12-19-0.13.0.md) (2026-12-28).
+
 ## Decisions
 
 Decided (2026-12-07):
