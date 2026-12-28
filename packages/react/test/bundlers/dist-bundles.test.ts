@@ -167,7 +167,7 @@ describe.each(Object.entries(bundlers))('%s', { timeout: 30_000 }, (_, bundle) =
   describe('Vue', () => {
     test('computed only, for the server, keeps the server render check', async () => {
       const code = await bundle(
-        write(`import { computed } from '@re-runes/vue/guarded'; console.log(computed(() => 1).value);`),
+        write(`import { computed } from '@re-runes/vue/internal/guarded'; console.log(computed(() => 1).value);`),
         ['node'],
       );
       expect(code).toMatch(calls('setServerRenderCheck'));

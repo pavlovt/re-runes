@@ -341,23 +341,8 @@ const noFactoryInRender: Rule.RuleModule = {
   },
 };
 
-// Components now hear of what such calls read. The rule stays, reporting nothing,
-// so that configs that name it keep working.
-const noSharedCallInRender: Rule.RuleModule = {
-  meta: {
-    type: 'problem',
-    deprecated: true,
-    docs: {
-      description: 'Deprecated: components now update with what the calls they make read',
-    },
-    schema: [],
-  },
-  create: () => ({}),
-};
-
 const rules = {
   'no-factory-in-render': noFactoryInRender,
-  'no-shared-call-in-render': noSharedCallInRender,
   'no-snapshot-mutation': noSnapshotMutation,
 };
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 
 import { computed, effect } from '../src/graph';
 import { setHydrating } from '../src/hydration';
 import { frozenSnapshot, proxyVersion } from '../src/proxy';
+import { RELOAD } from '../src/persisted';
 import { createSubscriber, MediaQuery, persisted } from '../src/reactivity';
 import { ReactiveValue } from '../src/subscriber';
 
@@ -395,7 +396,7 @@ describe('watching on the server', () => {
       expect(pw.seen).toEqual(['init']);
       const version = proxyVersion(p)!;
       const before = version.peek();
-      expect(() => p.reload()).not.toThrow();
+      expect(() => p[RELOAD]()).not.toThrow();
       expect(version.peek()).toBe(before);
     } finally {
       pw.stop();

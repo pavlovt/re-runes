@@ -38,6 +38,10 @@ type Group = Set<WeakRef<Persisted<unknown>>>;
 /** The live instances of this document by storage and key, so that one that writes can tell the others. */
 const live = new WeakMap<Storage, Map<string, Group>>();
 
+/** Reads storage again, for state whose key may have changed. For `entryState` alone: a symbol keeps it
+ *  out of the public API. */
+export const RELOAD: unique symbol = /* @__PURE__ */ Symbol('reload');
+
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
  * deeply, as `$state`. Create it at module level, or in a component with
@@ -65,7 +69,8 @@ export class Persisted<T> {
   #stood = false;
   readonly #state;
 
-  constructor(key: string | (() => string | undefined), initial: T, options: PersistedOptions<T> = {}) {
+  // `entryState` passes a function for a key that changes, which the public type leaves out.
+  constructor(key: string, initial: T, options: PersistedOptions<T> = {}) {
     this.#key = key;
     this.#options = options;
     this.#initial = snapshot(initial);
@@ -124,8 +129,7 @@ export class Persisted<T> {
     return typeof this.#key === 'function' ? this.#key() : this.#key;
   }
 
-  /** Reads storage again, for state whose key may have changed. */
-  reload(): void {
+  [RELOAD](): void {
     if (onServer()) return;
     this.#load();
   }
@@ -308,11 +312,12 @@ let following = false;
  * the key; without it this is plain state that is not kept.
  */
 export function entryState<T>(name: string, initial: T): Persisted<T> {
+  const entryKey = () => {
+    const key = navigationApi()?.currentEntry?.key;
+    return key === undefined ? undefined : `re-runes:entry:${key}:${name}`;
+  };
   const state = new Persisted<T>(
-    () => {
-      const key = navigationApi()?.currentEntry?.key;
-      return key === undefined ? undefined : `re-runes:entry:${key}:${name}`;
-    },
+    entryKey as unknown as string,
     initial,
     { storage: 'session' },
   );
@@ -327,7 +332,7 @@ export function entryState<T>(name: string, initial: T): Persisted<T> {
         queueMicrotask(() => {
           for (const ref of followed) {
             const instance = ref.deref();
-            if (instance) instance.reload();
+            if (instance) instance[RELOAD]();
             else followed.delete(ref);
           }
         }),

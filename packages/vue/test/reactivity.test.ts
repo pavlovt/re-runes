@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { searchParam } from '../src/reactivity';
 import Reactive from './sources/Reactive.vue';
 
 // Node 26 has its own localStorage global, which hides jsdom's.
@@ -111,3 +112,8 @@ describe('reactive built-ins from @re-runes/vue/reactivity', () => {
     expect(text(w, 'width')).toBe('321');
   });
 });
+
+// Checked by the type check only.
+export function nullDefault() {
+  expectTypeOf(searchParam('q', { default: null }).current).toEqualTypeOf<string | null>();
+}

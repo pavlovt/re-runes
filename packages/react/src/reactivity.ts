@@ -4,4 +4,25 @@ import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
-export * from '@re-runes/core/reactivity';
+export {
+  createSubscriber,
+  entryState,
+  MediaQuery,
+  persisted,
+  Persisted,
+  ReactiveDate,
+  ReactiveMap,
+  ReactiveSet,
+  ReactiveURL,
+  ReactiveURLSearchParams,
+  resource,
+  Resource,
+  searchParam,
+  SearchParam,
+  type PersistedOptions,
+  type ResourceContext,
+  type ResourceDehydrated,
+  type ResourceIdle,
+  type ResourceOptions,
+  type SearchParamOptions,
+} from '@re-runes/core/reactivity';

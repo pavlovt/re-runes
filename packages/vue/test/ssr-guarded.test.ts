@@ -5,7 +5,7 @@
 import { computed, createSSRApp, defineComponent, h, isReactive, renderList, reactive as vueReactive, toRaw, toRef } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { reactive, ref, shallowRef } from '@re-runes/vue/guarded';
+import { reactive, ref, shallowRef } from '@re-runes/vue/internal/guarded';
 import LoopChild from './sources/LoopChild.vue';
 import LoopList from './sources/LoopList.vue';
 import { outcomes, shared as looped } from './sources/loop-store.rune';

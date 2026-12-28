@@ -73,7 +73,7 @@ describe('React keeps the render checks', { timeout: 30_000 }, () => {
 describe('Vue keeps the server render check', { timeout: 30_000 }, () => {
   test('computed only, for the server', async () => {
     const code = await bundle(
-      `import { computed } from '@re-runes/vue/guarded'; console.log(computed(() => 1).value);`,
+      `import { computed } from '@re-runes/vue/internal/guarded'; console.log(computed(() => 1).value);`,
       ['node'],
     );
     // the registration sits in an `if (SERVER)` block since the Vue request guard

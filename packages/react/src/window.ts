@@ -4,4 +4,15 @@ import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
-export * from '@re-runes/core/reactivity/window';
+export {
+  devicePixelRatio,
+  innerHeight,
+  innerWidth,
+  online,
+  outerHeight,
+  outerWidth,
+  screenLeft,
+  screenTop,
+  scrollX,
+  scrollY,
+} from '@re-runes/core/reactivity/window';

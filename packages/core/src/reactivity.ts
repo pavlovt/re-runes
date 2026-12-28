@@ -379,26 +379,30 @@ export class ReactiveDate extends Date {
   }
 }
 
+// The two calls of `ReactiveURL` on its parameters: symbols keep them out of the public API.
+const ATTACH: unique symbol = /* @__PURE__ */ Symbol('attach');
+const FOLLOW: unique symbol = /* @__PURE__ */ Symbol('follow');
+
 export class ReactiveURLSearchParams extends URLSearchParams {
   readonly #state = reactiveInstance(this);
   /** Writes these back to the URL they are part of. */
   #write: (() => void) | null = null;
 
   /** Makes them the query of a URL, which `write` updates. */
-  static attach(params: ReactiveURLSearchParams, write: () => void): void {
-    params.#write = write;
+  [ATTACH](write: () => void): void {
+    this.#write = write;
   }
 
   /** Takes the new query of that URL, without writing it back. */
-  static follow(params: ReactiveURLSearchParams, search: string): void {
+  [FOLLOW](search: string): void {
     const native = URLSearchParams.prototype;
     const next = new URLSearchParams(search);
-    if (next.toString() === native.toString.call(params)) return;
+    if (next.toString() === native.toString.call(this)) return;
     const old: string[] = [];
-    native.forEach.call(params, (_value, key) => void old.push(key));
-    for (const key of old) native.delete.call(params, key);
-    next.forEach((value, key) => native.append.call(params, key, value));
-    params.#state.changed();
+    native.forEach.call(this, (_value, key) => void old.push(key));
+    for (const key of old) native.delete.call(this, key);
+    next.forEach((value, key) => native.append.call(this, key, value));
+    this.#state.changed();
   }
 
   #change(change: () => void): void {
@@ -529,7 +533,7 @@ export class ReactiveURL extends URL {
     super(url, base);
     // A change of the parameters is a change of the URL.
     this.#state.hold(this.#params);
-    ReactiveURLSearchParams.attach(this.#params, () => {
+    this.#params[ATTACH](() => {
       super.search = URLSearchParams.prototype.toString.call(this.#params);
     });
   }
@@ -540,7 +544,7 @@ export class ReactiveURL extends URL {
     change();
     if (super.href === before) return;
     batch(() => {
-      ReactiveURLSearchParams.follow(this.#params, super.search);
+      this.#params[FOLLOW](super.search);
       this.#state.changed();
     });
   }

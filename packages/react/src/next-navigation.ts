@@ -64,6 +64,7 @@ export function useSearchParam<T>(
   name: string,
   options: SearchParamOptions<T> & { default: T; parse: (text: string) => T },
 ): UrlParam<T>;
+export function useSearchParam(name: string, options: SearchParamOptions<string | null> & { default: null }): UrlParam<string | null>;
 export function useSearchParam<T>(name: string, options?: SearchParamOptions<T>): UrlParam<T> {
   const params = useSearchParams();
   const pathname = usePathname();

@@ -35,3 +35,7 @@ Collected from the five changelogs and the unreleased changesets on 2026-12-28 b
 | next | vue | Vue 3.5.12 or later | Upgrade Vue |
 | next | react | `withReRunes` needs Next.js 15.0.4 or later | Upgrade Next.js |
 | next | react, vue | The Vite plugins return a list of two plugins | Read the first item instead of `reRunes().name` |
+| next | react | `./devtools` no longer exports `applyState`, `connectDevtools`, `DevtoolsState` | Use `devtools` |
+| next | react | The ESLint rule `no-shared-call-in-render` is removed | Take it out of the config |
+| next | vue | `@re-runes/vue/guarded` is now `@re-runes/vue/internal/guarded` | Build the server code again |
+| next | core, react, vue, angular | `Persisted.reload()`, a function as its key, and `ReactiveURLSearchParams.attach` and `follow` are no longer public | nothing that a page named |

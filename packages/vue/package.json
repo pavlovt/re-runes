@@ -99,7 +99,7 @@
         "default": "./dist/devtools.cjs"
       }
     },
-    "./guarded": {
+    "./internal/guarded": {
       "import": {
         "types": "./dist/guarded.d.ts",
         "default": "./dist/guarded.js"

@@ -105,6 +105,7 @@ export class SearchParam<T> extends core.SearchParam<T> {
 
 export function searchParam(name: string, options?: core.SearchParamOptions<string>): SearchParam<string>;
 export function searchParam<T>(name: string, options: core.SearchParamOptions<T> & { default: T; parse: (text: string) => T }): SearchParam<T>;
+export function searchParam(name: string, options: core.SearchParamOptions<string | null> & { default: null }): SearchParam<string | null>;
 export function searchParam<T>(name: string, options?: core.SearchParamOptions<T>): SearchParam<T> {
   return new SearchParam<T>(name, options);
 }

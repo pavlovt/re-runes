@@ -119,16 +119,6 @@ describe('what is still reported next to route handlers', () => {
   });
 });
 
-describe('no-shared-call-in-render', () => {
-  test('is deprecated, reports nothing and is not recommended', () => {
-    const code = component('return <p>{getTotal()}</p>;');
-    expect(complaints(code)).toEqual([]);
-    const rule = reRunes.rules!['no-shared-call-in-render'] as { meta: { deprecated: boolean } };
-    expect(rule.meta.deprecated).toBe(true);
-    expect(Object.keys(reRunes.configs.recommended.rules!)).not.toContain('re-runes/no-shared-call-in-render');
-  });
-});
-
 describe('imports from modules named like Object.prototype members', () => {
   test.each(['toString', 'constructor', 'hasOwnProperty', '__proto__'])('%s does not crash', (name) => {
     const messages = new Linter().verify(

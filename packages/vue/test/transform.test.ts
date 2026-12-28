@@ -196,13 +196,13 @@ describe('source maps', () => {
 
 describe('the build for the server (the request guard)', () => {
   const server = { ssr: true };
-  const MARKS = /import \{[^}]*\$\$moduleStart[^}]*\} from '@re-runes\/vue\/guarded'/;
+  const MARKS = /import \{[^}]*\$\$moduleStart[^}]*\} from '@re-runes\/vue\/internal\/guarded'/;
 
   it('marks the body of a module, and takes the markers and the state from the guarded module', () => {
     const out = run(`export const o = $state({ n: 0 });\nexport const f = () => o.n;`, 'x.rune.ts', server);
     expect(out).toMatch(MARKS);
     expect(out).toMatch(/\$\$moduleEnd/);
-    expect(out).toContain(`from '@re-runes/vue/guarded'`);
+    expect(out).toContain(`from '@re-runes/vue/internal/guarded'`);
     expect(out).toMatch(/\$\$moduleStart\(\);/);
     expect(out.trimEnd()).toMatch(/;\$\$moduleEnd\(\);$/);
   });
@@ -228,7 +228,7 @@ describe('the build for the server (the request guard)', () => {
     const end = sfc.indexOf('</script>');
     const out = transform(sfc, 'A.vue', { ssr: true, component: true, script: { start, end, lang: 'ts' } })!.code;
     expect(out).not.toMatch(/module(Start|End|Wait|Resume)/);
-    expect(out).toContain(`from '@re-runes/vue/guarded'`);
+    expect(out).toContain(`from '@re-runes/vue/internal/guarded'`);
   });
 
   it('does not mark a plain <script> block either', () => {

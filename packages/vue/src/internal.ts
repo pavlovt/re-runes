@@ -1,7 +1,7 @@
 // The runtime that generated code uses. Not for hand-written imports.
 
 import { computed as plainComputed, pauseTracking, resetTracking } from '@vue/reactivity';
-import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watchEffect, type ComputedRef, type WritableComputedRef } from 'vue';
+import { computed, effectScope, getCurrentScope, getCurrentWatcher, isRef, shallowRef, toRaw, watchEffect, type WritableComputedRef } from 'vue';
 
 // Replaced by the bundler, as in Vue.
 declare const process: { env: { NODE_ENV?: string } };
@@ -268,4 +268,3 @@ export function inspect(read: () => unknown[], log?: (type: 'init' | 'update', .
   );
 }
 
-export type { ComputedRef };

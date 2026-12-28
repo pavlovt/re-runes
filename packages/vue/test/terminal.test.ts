@@ -2,8 +2,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build } from 'vite';
-import { afterAll, expect, test, vi } from 'vitest';
+import { build, type PluginOption } from 'vite';
+import { afterAll, expect, expectTypeOf, test, vi } from 'vitest';
 import forVite from '../src/vite';
 
 const root = mkdtempSync(join(tmpdir(), 're-runes-terminal-'));
@@ -15,6 +15,11 @@ test('the plugin is the compiler and, for the dev server only, the warnings in t
   const plugins = forVite();
   expect(plugins).toHaveLength(2);
   expect(plugins[1]).toMatchObject({ name: 're-runes:terminal', apply: 'serve' });
+});
+
+// Checked by the type check, against the types of the Vite that is installed.
+test('it goes into `plugins`', () => {
+  expectTypeOf(forVite()).toMatchTypeOf<PluginOption>();
 });
 
 test('a production build has none of it, also when an assistant runs it', { timeout: 30_000 }, async () => {

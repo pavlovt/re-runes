@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect } from '../src/graph';
 import { setHydrating } from '../src/hydration';
 import { proxyVersion } from '../src/proxy';
+import { RELOAD } from '../src/persisted';
 import { Persisted, persisted } from '../src/reactivity';
 
 /** What another tab does: writes storage, and this tab hears of it. */
@@ -343,11 +344,11 @@ test('two persisted with one key and different formats write once and settle', a
 
 test('a persisted whose key changed hears the new key and no longer the old one', async () => {
   let key = 'one';
-  const moving = new Persisted(() => key, 0);
+  const moving = new Persisted((() => key) as unknown as string, 0);
   const old = persisted('one', 0);
   const next = persisted('two', 0);
   key = 'two';
-  moving.reload();
+  moving[RELOAD]();
   next.current = 8;
   await tick();
   expect(moving.current).toBe(8);

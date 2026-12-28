@@ -8,7 +8,7 @@ export type { TransformResult };
 export const PACKAGE = '@re-runes/vue';
 export const INTERNAL = '@re-runes/vue/internal';
 
-export const GUARDED = '@re-runes/vue/guarded';
+export const GUARDED = '@re-runes/vue/internal/guarded';
 
 export interface TransformOptions extends Omit<CompileOptions, 'target'> {
   /** A build for the server: state is made with a check on every write (the request guard). */

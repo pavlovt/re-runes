@@ -4,4 +4,4 @@ import { serverRenderCheck } from './react/request';
 
 serverRenderCheck();
 
-export * from '@re-runes/core/devtools';
+export { devtools, type DevtoolsOptions } from '@re-runes/core/devtools';

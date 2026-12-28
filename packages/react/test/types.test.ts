@@ -13,6 +13,7 @@ import forVite from '../src/vite';
 import forWebpack from '../src/webpack';
 import { queryOptions } from '@tanstack/react-query';
 import { createMutation, createQuery } from '../src/query';
+import { useSearchParam } from '../src/next-navigation';
 
 function declarations() {
   let count = $state(0);
@@ -124,3 +125,8 @@ test('type tests', () => {
   const defaulted = withRunes((a = 1) => a);
   expectTypeOf(defaulted()).toEqualTypeOf<number>();
 });
+
+// Checked by the type check only.
+export function NullDefault() {
+  expectTypeOf(useSearchParam('q', { default: null }).current).toEqualTypeOf<string | null>();
+}

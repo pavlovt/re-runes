@@ -33,7 +33,7 @@ const KINDS = [
 /** A fresh copy of the packages, and the module of the matrix loaded as asked. */
 async function load(whileARequestRenders: boolean) {
   const core = await import('@re-runes/core');
-  await import('@re-runes/vue/guarded');
+  await import('@re-runes/vue/internal/guarded');
   let loading = false;
   core.setServerRenderCheck(() => loading || getCurrentInstance() !== null);
   loading = whileARequestRenders;
@@ -118,7 +118,7 @@ describe.each([
 describe('the body of a module that first loads while a request renders', () => {
   it('may write the state of start-up, which a render may not', async () => {
     const core = await import('@re-runes/core');
-    await import('@re-runes/vue/guarded');
+    await import('@re-runes/vue/internal/guarded');
     let loading = false;
     core.setServerRenderCheck(() => loading || getCurrentInstance() !== null);
     const { startup, startupMap } = await import('./sources/matrix-startup.rune');
