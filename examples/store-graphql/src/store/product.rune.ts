@@ -50,6 +50,8 @@ export class Product {
 
   /** Follows the stock of a product until the function that it returns is called. For an effect of the page. */
   watchStock(productId: string) {
+    // An event of the last visit is older than what the page asks for now.
+    this.stock = undefined;
     const controller = new AbortController();
     void this.#listen(productId, controller.signal);
     return () => controller.abort();

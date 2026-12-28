@@ -50,7 +50,7 @@ npx playwright test             # the dev server and a production build
 npm test                        # builds and installs the packages of re-runes first
 ```
 
-Each run starts an API with a new database for each of the two. `BROWSER_CHANNEL=msedge` takes an installed browser.
+Stop your own `npm run dev` or `npm run preview` first: Vite runs one of each for a project. Each run starts an API with a new database for each of the two. `BROWSER_CHANNEL=msedge` takes an installed browser.
 
 CI does not run this example, because it needs the clone of Hino.
 
