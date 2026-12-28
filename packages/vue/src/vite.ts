@@ -4,18 +4,29 @@ import { PACKAGE, RuneError, transform, type TransformResult } from './transform
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
-/** Whether a script imports a rune by name: a comment or a string that mentions one does not count. */
+const RUNE_NAME = /^\$(state|derived|effect|inspect)$/;
+
+/**
+ * Whether a script imports a rune by name, or the whole package and names one: a comment or a string
+ * that mentions a rune does not count. A script that does not parse is left for Vue to report.
+ */
 function importsRune(code: string, lang = 'js'): boolean {
-  const plugins: ('typescript' | 'jsx')[] = lang.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'];
-  return babelParse(code, { sourceType: 'module', plugins }).program.body.some(
+  const plugins: ('typescript' | 'jsx' | 'decorators-legacy' | 'decoratorAutoAccessors')[] = ['typescript', 'decorators-legacy', 'decoratorAutoAccessors'];
+  if (lang.endsWith('x')) plugins.push('jsx');
+  let body;
+  try {
+    body = babelParse(code, { sourceType: 'module', plugins }).program.body;
+  } catch {
+    return false;
+  }
+  return body.some(
     (node) =>
       node.type === 'ImportDeclaration' &&
       node.source.value === PACKAGE &&
-      node.specifiers.some(
-        (specifier) =>
-          specifier.type === 'ImportSpecifier' &&
-          specifier.imported.type === 'Identifier' &&
-          /^\$(state|derived|effect|inspect)$/.test(specifier.imported.name),
+      node.specifiers.some((specifier) =>
+        specifier.type === 'ImportNamespaceSpecifier'
+          ? /\$(state|derived|effect|inspect)\b/.test(code)
+          : specifier.type === 'ImportSpecifier' && specifier.imported.type === 'Identifier' && RUNE_NAME.test(specifier.imported.name),
       ),
   );
 }

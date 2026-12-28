@@ -2,7 +2,7 @@
 // Client Components rendered on the server, as generated code is.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { createContextStore } from '../../src/index';
+import { createContextStore, useFactory } from '../../src/index';
 import {
   field,
   proxy,
@@ -79,4 +79,16 @@ test('a context store belongs to its request, so rendering may change it', () =>
       </Provider>,
     );
   expect([html(1), html(5)]).toEqual(['<p>2</p>', '<p>6</p>']);
+});
+
+// A factory can make a module's state on its first call, so on the server what it makes is not the component's own.
+test('a module singleton that a useFactory factory makes on the server stays shared', () => {
+  let one: { user: string | null } | undefined;
+  function Makes() {
+    useFactory(() => (one ??= proxy<{ user: string | null }>({ user: null })));
+    return <p />;
+  }
+  renderToString(<Makes />);
+  const Writes = writing(() => void (one!.user = 'alice'));
+  expect(() => renderToString(<Writes />)).toThrow(MESSAGE);
 });

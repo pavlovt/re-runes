@@ -61,6 +61,16 @@ describe('the Vite plugin', () => {
     expect(run(renamed, '/src/A.vue').error.mock.calls[0]![0]).toMatchObject({ message: expect.stringMatching(/<script setup>/) });
   });
 
+  it('reads a plain <script> as Vue does, and leaves a mistake in it for Vue to report', () => {
+    const sfc = (plain: string) => `<script lang="ts">\n${plain}\n</script>\n<script setup lang="ts">\nimport { $state } from '@re-runes/vue';\nlet a = $state(1);\n</script>\n<template>{{ a }}</template>\n`;
+    const decorated = sfc(`import { untrack } from '@re-runes/vue';\nconst dec = (c: any) => c;\n@dec class M {}`);
+    expect(run(decorated, '/src/A.vue').thrown).toBeUndefined();
+    const broken = sfc(`import { untrack } from '@re-runes/vue';\nconst = ;`);
+    expect(run(broken, '/src/B.vue').thrown).toBeUndefined();
+    const namespace = sfc(`import * as R from '@re-runes/vue';\nexport const shared = R.$state(1);`);
+    expect(run(namespace, '/src/C.vue').error.mock.calls[0]![0]).toMatchObject({ message: expect.stringMatching(/<script setup>/) });
+  });
+
   it('reports a mistake with its place', () => {
     const { thrown, error } = run(`import { $state } from '@re-runes/vue';\n\nlet { a } = $state({});`, '/src/a.ts');
     expect(error).toHaveBeenCalledOnce();
