@@ -60,3 +60,12 @@ describe('types of the runes', () => {
     ).toEqual([]);
   });
 });
+
+describe('types of createContextStore', () => {
+  it('takes no argument when the store needs none, and asks for the one it needs', () => {
+    const use = (body: string) => errors(`import { createContextStore } from '@re-runes/vue';\n${body}`);
+    expect(use(`const [provide] = createContextStore(() => ({ n: 1 }));\nprovide().n.toFixed();`)).toEqual([]);
+    expect(use(`const [provide] = createContextStore((start?: number) => ({ start }));\nprovide();\nprovide(1);`)).toEqual([]);
+    expect(use(`const [provide] = createContextStore((n: number) => ({ n }));\nprovide();`)).toEqual([expect.stringMatching(/Expected 1 arguments/)]);
+  });
+});

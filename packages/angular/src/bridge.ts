@@ -86,6 +86,8 @@ export function bridged<T extends object>(
   return new Proxy(target, {
     get(t, key) {
       const value: unknown = Reflect.get(t, key, t);
+      // Unbound, so that it compares equal to the class.
+      if (key === 'constructor') return value;
       if ((typeof key === 'symbol' && !reads.has(key)) || isWrite(key)) {
         return typeof value === 'function' ? value.bind(t) : value;
       }

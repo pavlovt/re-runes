@@ -28,9 +28,15 @@ export class ReactiveSet<T> extends core.ReactiveSet<T> {
   }
 }
 
+/** The arguments of `new Date`. `ConstructorParameters` keeps only the last of its overloads. */
+type DateArgs =
+  | []
+  | [value: number | string | Date]
+  | [year: number, monthIndex: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number];
+
 /** A `Date` that Angular follows. */
 export class ReactiveDate extends core.ReactiveDate {
-  constructor(...args: ConstructorParameters<typeof Date>) {
+  constructor(...args: DateArgs) {
     super(...(args as unknown as []));
     return follow(this, () => this.getTime(), (key) => typeof key === 'string' && key.startsWith('set'));
   }

@@ -2,7 +2,7 @@ import { createApp, createSSRApp, defineComponent, h, nextTick, Suspense } from 
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { isHydrating } from '@re-runes/core';
-import { MediaQuery } from '../src/reactivity.ts';
+import { MediaQuery, ReactiveDate, ReactiveURL } from '../src/reactivity.ts';
 import reRunes from '../src/vite.ts';
 import { createContextStore, hydration } from '../src/index.ts';
 import { createSubscriber } from '../src/reactivity.ts';
@@ -51,6 +51,16 @@ describe('the Vite plugin', () => {
     expect((run(ok, '/src/B.vue').result as { code: string }).code).toContain('$ref(1)');
   });
 
+  it('takes a plain <script> that only mentions a rune', () => {
+    const sfc = `<script lang="ts">\nimport { untrack } from '@re-runes/vue';\n// Not a $state: nothing follows it.\nexport const plain = untrack(() => 1);\n</script>\n<script setup lang="ts">\nimport { $state } from '@re-runes/vue';\nlet a = $state(1);\n</script>\n<template>{{ a }}</template>\n`;
+    const { result, thrown } = run(sfc, '/src/A.vue');
+    expect(thrown).toBeUndefined();
+    expect((result as { code: string }).code).toContain('$$ref(1)');
+    // A rune under another name is still a rune.
+    const renamed = sfc.replace('import { untrack }', 'import { $state as make, untrack }').replace('untrack(() => 1)', 'make(1)');
+    expect(run(renamed, '/src/A.vue').error.mock.calls[0]![0]).toMatchObject({ message: expect.stringMatching(/<script setup>/) });
+  });
+
   it('reports a mistake with its place', () => {
     const { thrown, error } = run(`import { $state } from '@re-runes/vue';\n\nlet { a } = $state({});`, '/src/a.ts');
     expect(error).toHaveBeenCalledOnce();
@@ -81,6 +91,15 @@ describe('createContextStore', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(() => mount(Lone)).toThrow(/provideStore/);
     warn.mockRestore();
+  });
+});
+
+describe('the reactive built-ins', () => {
+  // Libraries compare constructors to tell what kind of value they have.
+  it('give their own class as the constructor', () => {
+    expect(new ReactiveDate().constructor).toBe(ReactiveDate);
+    expect(new ReactiveDate(2024, 0).getFullYear()).toBe(2024);
+    expect(new ReactiveURL('https://example.com').constructor).toBe(ReactiveURL);
   });
 });
 

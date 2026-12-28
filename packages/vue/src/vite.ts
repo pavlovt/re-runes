@@ -1,8 +1,24 @@
 // The plugin for Vite, and so for Nuxt: `plugins: [reRunes(), vue()]`.
-import { parse } from 'vue/compiler-sfc';
+import { babelParse, parse } from 'vue/compiler-sfc';
 import { PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;
+
+/** Whether a script imports a rune by name: a comment or a string that mentions one does not count. */
+function importsRune(code: string, lang = 'js'): boolean {
+  const plugins: ('typescript' | 'jsx')[] = lang.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'];
+  return babelParse(code, { sourceType: 'module', plugins }).program.body.some(
+    (node) =>
+      node.type === 'ImportDeclaration' &&
+      node.source.value === PACKAGE &&
+      node.specifiers.some(
+        (specifier) =>
+          specifier.type === 'ImportSpecifier' &&
+          specifier.imported.type === 'Identifier' &&
+          /^\$(state|derived|effect|inspect)$/.test(specifier.imported.name),
+      ),
+  );
+}
 
 /**
  * Written out, not as vite's `Plugin`: a project with two copies of Vite's types (a monorepo)
@@ -40,7 +56,7 @@ export default function reRunes(): ReRunesPlugin {
           if (!block) return null;
           // With both blocks only `<script setup>` is compiled: a rune in the other would run as it is.
           const plain = descriptor.scriptSetup && descriptor.script;
-          if (plain && plain.content.includes(PACKAGE) && /\$(state|derived|effect|inspect)\b/.test(plain.content)) {
+          if (plain && plain.content.includes(PACKAGE) && importsRune(plain.content, plain.lang)) {
             throw new RuneError(
               'runes in the plain <script> of a component that also has <script setup> are not compiled: ' +
                 'move them into <script setup>, or into a *.rune.ts file',

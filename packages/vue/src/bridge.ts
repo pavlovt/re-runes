@@ -126,6 +126,8 @@ export function bridged<T extends object>(
   return new Proxy(target, {
     get(t, key) {
       const value: unknown = Reflect.get(t, key, t);
+      // Unbound: a bound copy is a new function on each read, and libraries compare constructors.
+      if (key === 'constructor') return value;
       if ((typeof key === 'symbol' && !reads.has(key)) || isWrite(key)) {
         return typeof value === 'function' ? value.bind(t) : value;
       }

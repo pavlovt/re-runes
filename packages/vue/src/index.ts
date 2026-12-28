@@ -139,11 +139,13 @@ export const $effect = /* @__PURE__ */ Object.assign(
  * each request has its own. `provideStore(initial)` goes in the `setup` of a component
  * that is above the users, and `useStore()` in the ones below.
  */
-export function createContextStore<P, T>(create: (initial: P) => T): [provideStore: (initial: P) => T, useStore: () => T] {
+export function createContextStore<P, T>(
+  create: (initial: P) => T,
+): [provideStore: (...args: undefined extends P ? [initial?: P] : [initial: P]) => T, useStore: () => T] {
   const key = Symbol('re-runes.store');
   return [
-    (initial) => {
-      const store = create(initial);
+    (...args) => {
+      const store = create(args[0] as P);
       provide(key, store);
       return store;
     },

@@ -47,6 +47,12 @@ const inContext = <T>(fn: () => T): T => TestBed.runInInjectionContext(fn);
 const settle = () => Promise.resolve();
 
 describe('reactive built-ins from @re-runes/angular/reactivity', () => {
+  // Libraries compare constructors to tell what kind of value they have.
+  it('give their own class as the constructor, and a Date takes what `new Date` takes', () => {
+    expect(new ReactiveDate().constructor).toBe(ReactiveDate);
+    expect(new ReactiveDate(2024, 0).getFullYear()).toBe(2024);
+  });
+
   it('follows ReactiveMap and ReactiveSet', async () => {
     const map = new ReactiveMap<string, number>([['a', 1]]);
     const set = new ReactiveSet<number>([1]);
