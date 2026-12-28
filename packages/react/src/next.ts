@@ -105,5 +105,8 @@ function addRule(files: string, theirs: any, legacy: boolean): unknown {
       `re-runes: ${legacy ? 'experimental.turbo' : 'turbopack'}.rules["${files}"] is a list of loaders, which cannot be combined with another rule. Write it as { loaders: [...] }.`,
     );
   }
+  // Next.js before 15.3 takes one rule for a pattern and refuses a list of them, so their loaders and
+  // ours go into one. Loaders run from the last to the first: ours is last, to see the source as written.
+  if (legacy && Array.isArray(theirs.loaders)) return { ...theirs, loaders: [...theirs.loaders, ...ours.loaders] };
   return [ours, ...list];
 }

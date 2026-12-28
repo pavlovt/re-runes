@@ -30,12 +30,15 @@ describe.each(['15.0.0', '15.1.8', '15.2.4'])('Next.js %s', (next) => {
     expect(rules['*.tsx']).toEqual({ loaders: [{ loader: expect.stringMatching(/next-loader\.cjs$/), options: {} }] });
   });
 
-  test('keeps its own rules and other experimental settings', () => {
+  // These versions take one rule for a pattern and refuse a list of them, so both sets of
+  // loaders go into one. Loaders run from the last to the first: ours sees the source as written.
+  test('puts its loader into a rule of their own, and keeps other experimental settings', () => {
     version.current = next;
-    const theirs = { loaders: ['their-loader'] };
+    const theirs = { loaders: ['their-loader'], as: '*.js' };
     const config = wrap({ experimental: { other: true, turbo: { rules: { '*.ts': theirs } } } });
     expect(config.experimental!.other).toBe(true);
-    expect(config.experimental!.turbo!.rules!['*.ts']).toEqual([config.experimental!.turbo!.rules!['*.tsx'], theirs]);
+    const ours = config.experimental!.turbo!.rules!['*.tsx'].loaders;
+    expect(config.experimental!.turbo!.rules!['*.ts']).toEqual({ loaders: ['their-loader', ...ours], as: '*.js' });
   });
 });
 
