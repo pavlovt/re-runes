@@ -9,7 +9,7 @@ Plain variables and plain mutation: no setters, no `.value`, no dependency array
 | Package | For | Install |
 |---|---|---|
 | [`@re-runes/react`](packages/react/README.md) | React 19, Next.js, Vite | `npm install @re-runes/react` |
-| [`@re-runes/vue`](packages/vue/README.md) | Vue 3.5 and later, Vite | `npm install @re-runes/vue` |
+| [`@re-runes/vue`](packages/vue/README.md) | Vue 3.5.12 and later, Vite | `npm install @re-runes/vue` |
 | [`@re-runes/angular`](packages/angular/README.md) | Angular 22 and later | `ng add @re-runes/angular` |
 
 [`@re-runes/core`](packages/core/README.md) is the runtime they share, and [`@re-runes/transform`](packages/transform/README.md) the compiler that Vue and Angular share. [React, Vue and Angular](docs/frameworks.md) says what is the same and what differs.

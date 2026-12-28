@@ -229,7 +229,7 @@
   "peerDependencies": {
     "@tanstack/react-query": "^5.8.2",
     "eslint": "^9 || ^10",
-    "next": "^15 || ^16",
+    "next": "^15.0.4 || ^16",
     "react": "^19"
   },
   "devDependencies": {

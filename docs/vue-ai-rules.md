@@ -8,7 +8,7 @@ This page is for an AI coding assistant, or a person, who writes code with `@re-
 npm install @re-runes/vue
 ```
 
-It needs Vue 3.5 and Vite. Put the plugin before the Vue plugin. Only files that import from `@re-runes/vue` are compiled.
+It needs Vue 3.5.12 or later, and Vite. Put the plugin before the Vue plugin. Only files that import from `@re-runes/vue` are compiled.
 
 ```ts file=vite.config.ts
 import vue from '@vitejs/plugin-vue';

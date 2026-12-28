@@ -1,6 +1,6 @@
 # @re-runes/vue
 
-Svelte 5 runes (`$state`, `$derived`, `$effect`) for Vue 3.5 and later.
+Svelte 5 runes (`$state`, `$derived`, `$effect`) for Vue 3.5.12 and later.
 
 ```vue
 <script setup lang="ts">

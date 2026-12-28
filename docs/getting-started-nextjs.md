@@ -1,6 +1,6 @@
 # Getting started with Next.js
 
-re-runes works with the App Router, with webpack and with Turbopack, in `next dev` and `next build`. It is tested with Next.js 16 and needs React 19.
+re-runes works with the App Router, with webpack and with Turbopack, in `next dev` and `next build`. It needs React 19 and Next.js 15.0.4 or later; most testing is on Next.js 16.
 
 ## 1. Create an app
 

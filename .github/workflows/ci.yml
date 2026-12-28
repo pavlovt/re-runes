@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Once a week too, for the jobs that install the newest Vue and the newest Angular.
+  # Once a week too, for the jobs that install the newest Vue and the newest Angular, and for those
+  # of the oldest versions, which run only then or when started by hand.
   schedule:
     - cron: '0 5 * * 1'
+  workflow_dispatch:
 
 # No job writes to the repository.
 permissions:
@@ -85,6 +87,83 @@ jobs:
         working-directory: packages/angular
       - run: npm run typecheck
         working-directory: packages/angular
+
+  # The oldest versions that the peer ranges take: the lock file holds the newest ones only, so a
+  # range that claims more than works shows here.
+  oldest-packages:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: oldest (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: vue
+            pins: vue@3.5.12 @vue/reactivity@3.5.12
+          - package: angular
+            pins: >-
+              @angular/core@22.0.0 @angular/common@22.0.0 @angular/compiler@22.0.0 @angular/compiler-cli@22.0.0
+              @angular/platform-browser@22.0.0 @angular/platform-server@22.0.0 @angular/router@22.0.0
+              @angular/build@22.0.0 @angular-devkit/architect@0.2200.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: node scripts/pin.cjs ${{ matrix.pins }}
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+        working-directory: packages/${{ matrix.package }}
+      - run: npm run typecheck
+        working-directory: packages/${{ matrix.package }}
+
+  # Vite 5 with the Vue and the React example. The React one has React Compiler in its config, which
+  # needs Vite 8, so it is taken out here with the one test of it. `--retries` is for a dev server's
+  # first run, where a dependency found late reloads the page under a test.
+  oldest-vite:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    name: oldest (vite 5)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npm ci
+          npm install --no-save vite@5.0.0 @vitejs/plugin-vue@5 vue@3.5.12
+          npx playwright install --with-deps chromium
+          npx playwright test
+        working-directory: examples/vue
+      - run: |
+          npm ci
+          npm install --no-save --legacy-peer-deps vite@5.0.0 @vitejs/plugin-react@4
+          sed -i '/plugin-babel/d; s/react, { reactCompilerPreset }/react/; s/, babel({ presets: \[reactCompilerPreset()\] })//' vite.config.ts
+          npx playwright install chromium
+          npx playwright test --grep-invert "React Compiler" --retries=1
+        working-directory: examples/vite
+
+  oldest-next:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: oldest (next 15)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/next-oldest.mjs 15.0.4
 
   # The website generator (`npm run website`) is run by hand at release time. This runs it against a
   # stub of the site (a header, and the three files that the pages link to), so that a docs page or
