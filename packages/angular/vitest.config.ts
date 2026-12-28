@@ -37,12 +37,12 @@ export default defineConfig({
       {
         extends: true,
         // The tests that count on the garbage collector (deep-leak.test.ts) need `gc()`.
-        test: { name: 'browser', include: ['test/*.test.ts'], exclude: ['test/server.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'], execArgv: ['--expose-gc'] },
+        test: { name: 'browser', include: ['test/*.test.ts'], exclude: ['test/server.test.ts', 'test/api.test.ts'], environment: 'jsdom', setupFiles: ['test/setup.ts'], execArgv: ['--expose-gc'] },
       },
       {
         extends: true,
         // A real server render: TestBed's browser platform would clash with `renderApplication`, so no setup file.
-        test: { name: 'server', include: ['test/server.test.ts'], environment: 'node' },
+        test: { name: 'server', include: ['test/server.test.ts', 'test/api.test.ts'], environment: 'node' },
       },
     ],
   },

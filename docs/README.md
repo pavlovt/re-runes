@@ -61,6 +61,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 
 ## Reference
 
+- [The public API](api.md)
 - [Compared with other libraries](comparison.md)
 - [FAQ](faq.md)
 - [Known limits (React)](limits.md)

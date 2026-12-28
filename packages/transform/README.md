@@ -2,14 +2,14 @@
 
 The compiler of [re-runes](https://github.com/pavlovt/re-runes) for frameworks whose state is a handle with `.value`. It rewrites `$state`, `$derived`, `$effect` and `$inspect` in a file that imports a framework's package into that framework's own reactivity, with a source map.
 
-It is not for apps. Use the package of your framework:
+It is not for apps, and all it exports is internal to re-runes: it can change in any version. Use the package of your framework:
 
 - [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue): Svelte 5 runes for Vue.
 - [`@re-runes/angular`](https://www.npmjs.com/package/@re-runes/angular): Svelte 5 runes for Angular.
 
 (`@re-runes/react` has a compiler of its own, for hooks.)
 
-## For a framework package
+## How the framework packages use it
 
 ```ts
 import { transform } from '@re-runes/transform';

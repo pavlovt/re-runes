@@ -4,13 +4,13 @@ The runtime that [re-runes](https://github.com/pavlovt/re-runes) is built on: a 
 
 It knows no framework. Most people want a framework package instead:
 
-- [`@re-runes/react`](https://www.npmjs.com/package/@re-runes/react): Svelte 5 runes for React, Vue and Angular.
+- [`@re-runes/react`](https://www.npmjs.com/package/@re-runes/react): Svelte 5 runes for React.
 - [`@re-runes/vue`](https://www.npmjs.com/package/@re-runes/vue): Svelte 5 runes for Vue.
 - [`@re-runes/angular`](https://www.npmjs.com/package/@re-runes/angular): Svelte 5 runes for Angular.
 
-The package has these entries:
+All its entries are internal to re-runes: they can change in any version, so do not import them from an app. What is promised is in [the public API](https://github.com/pavlovt/re-runes/blob/main/docs/api.md).
 
-- `@re-runes/core`: the graph, proxies and effects that framework packages use. It has no promise of stability: do not import it from an app.
+- `@re-runes/core`: the graph, proxies and effects that framework packages use.
 - `@re-runes/core/reactivity`, `@re-runes/core/reactivity/window` and `@re-runes/core/devtools`: what the framework packages pass on under their own names, such as `@re-runes/react/reactivity`.
 
 MIT licensed.
