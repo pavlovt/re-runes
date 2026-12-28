@@ -27,7 +27,7 @@ export const refusal = (message: string) => `export {};\nconst reRunesMistake: n
 export function transformed(read: Read, onMistake?: (message: string) => string): Read {
   return function (this: unknown, file, encoding) {
     const text = read.call(this, file, encoding);
-    if (text === undefined || !/\.[cm]?ts$/.test(file) || file.endsWith('.d.ts') || /[\\/]node_modules[\\/]/.test(file)) return text;
+    if (text === undefined || !/\.[cm]?ts$/.test(file) || /\.d\.[cm]?ts$/.test(file) || /[\\/]node_modules[\\/]/.test(file)) return text;
     try {
       const out = transform(text, file);
       mistakes.delete(file);

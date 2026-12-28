@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { install, mistakes } from './hook';
@@ -21,6 +22,8 @@ export function wrap<Angular = Build>(
     // Loaded after the hook is installed: it reads the environment when it loads.
     const angular = loadAngular(context.workspaceRoot);
     for await (const result of iterate(build(angular))) {
+      // A file that was deleted is not read again, which is what would have forgotten its mistake.
+      for (const file of mistakes.keys()) if (!existsSync(file)) mistakes.delete(file);
       if (mistakes.size > 0) {
         for (const message of mistakes.values()) context.logger.error(message);
         yield { ...result, success: false, error: [...mistakes.values()][0] ?? '' };

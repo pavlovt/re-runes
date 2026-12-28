@@ -39,6 +39,9 @@ describe('the hook on what TypeScript reads', () => {
     const source = `import { $state } from '@re-runes/angular';\nlet n = $state(1);\n`;
     expect(ts.sys.readFile(write('b.ts', 'export const b = 1;\n'))).toBe('export const b = 1;\n');
     expect(ts.sys.readFile(write('c.d.ts', source))).toBe(source);
+    const declarations = `import '@re-runes/angular/reactivity';\nexport declare const a: number;\n`;
+    expect(ts.sys.readFile(write('c.d.mts', declarations))).toBe(declarations);
+    expect(ts.sys.readFile(write('c.d.cts', declarations))).toBe(declarations);
     expect(ts.sys.readFile(write('d.json', source))).toBe(source);
   });
 
@@ -179,13 +182,20 @@ describe('wrap', () => {
   });
 
   it('fails results and logs the message while a file has a mistake', async () => {
-    mistakes.set('x.ts', 're-runes: broken');
+    mistakes.set(__filename, 're-runes: broken');
     const c = context();
     const out = (await all(wrap(c as never, results, fake))) as { success: boolean; error: string }[];
     expect(out.map((r) => r.success)).toEqual([false, false]);
     expect(out[0]!.error).toBe('re-runes: broken');
     expect(c.logger.error).toHaveBeenCalledWith('re-runes: broken');
     mistakes.clear();
+  });
+
+  // Nothing reads a deleted file again, so its mistake would fail every build until a restart.
+  it('forgets the mistake of a file that was deleted', async () => {
+    mistakes.clear();
+    mistakes.set(join(root, 'gone.ts'), 're-runes: broken');
+    expect(await all(wrap(context() as never, results, fake))).toEqual([{ success: true }, { success: true }]);
   });
 });
 
@@ -254,6 +264,34 @@ describe('ng add', () => {
       build: { builder: '@re-runes/angular:application' },
       serve: { builder: '@re-runes/angular:dev-server' },
     });
+  });
+
+  it('changes nothing and says nothing when it has run before', () => {
+    const app = { projects: { app: { architect: { build: { builder: '@re-runes/angular:application' } } } } };
+    const t = tree(app);
+    ngAdd()(t);
+    expect(t.content).toEqual(app);
+  });
+
+  it('gives the dev server the webpack builder when the browser build was migrated before', () => {
+    const t = tree({
+      projects: {
+        app: {
+          architect: {
+            build: { builder: '@re-runes/angular:browser' },
+            serve: { builder: '@angular-devkit/build-angular:dev-server' },
+          },
+        },
+      },
+    });
+    ngAdd()(t);
+    expect(t.content.projects.app.architect.serve).toEqual({ builder: '@re-runes/angular:webpack-dev-server' });
+  });
+
+  it('reads an angular.json that starts with a byte order mark', () => {
+    let content = '\uFEFF' + JSON.stringify({ projects: { app: { architect: { build: { builder: '@angular/build:application' } } } } });
+    ngAdd()({ exists: () => true, read: () => Buffer.from(content), overwrite: (_: string, text: string) => void (content = text) });
+    expect(JSON.parse(content).projects.app.architect.build.builder).toBe('@re-runes/angular:application');
   });
 
   it('says so when there is nothing to change', () => {

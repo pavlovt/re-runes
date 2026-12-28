@@ -197,9 +197,14 @@ class Transform {
       for (const [binding, handle] of this.handles) this.rewriteUses(binding, handle);
     } else this.usedNames = collectNames(this.ast);
     this.addImports(mark ? this.markModule() : '');
+    const { s, filename } = this;
+    let map: TransformResult['map'] | undefined;
     return {
-      code: this.s.toString(),
-      map: this.s.generateMap({ hires: 'boundary', source: this.filename, includeContent: true }),
+      code: s.toString(),
+      // Made when read: the Angular builders take only the code, and the map is a tenth of the work.
+      get map() {
+        return (map ??= s.generateMap({ hires: 'boundary', source: filename, includeContent: true }));
+      },
     };
   }
 

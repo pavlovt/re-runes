@@ -5,6 +5,14 @@ import * as internal from '../src/internal.ts';
 import { transform } from '../src/transform.ts';
 
 describe('the Angular target', () => {
+  // The builders read only the code: making the map costs a tenth of the transform.
+  it('makes the source map only when it is read', () => {
+    const out = transform(`import { $state } from '@re-runes/angular';\nexport const s = $state(1);\n`, 'c.ts')!;
+    expect(Object.getOwnPropertyDescriptor(out, 'map')!.get).toBeTypeOf('function');
+    expect(out.map.sources).toEqual(['c.ts']);
+    expect(out.map).toBe(out.map);
+  });
+
   it('imports every helper from @re-runes/angular/internal and adds no markRaw', () => {
     const out = transform(
       `import { $state, $derived, $effect } from '@re-runes/angular';\nexport class C { n = $state(1); d = $derived(this.n * 2); constructor() { $effect(() => { this.n; }); } }\n`,
