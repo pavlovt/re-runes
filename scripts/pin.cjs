@@ -17,7 +17,11 @@ edit('package.json', (root) => {
 });
 for (const dir of fs.readdirSync('packages')) {
   edit(`packages/${dir}/package.json`, (json) => {
-    for (const name in pins) if (json.devDependencies?.[name]) json.devDependencies[name] = pins[name];
+    // npm 10 does not apply an override to a peer dependency of a workspace, so that becomes a dev
+    // dependency of it here as well.
+    for (const name in pins) {
+      if (json.devDependencies?.[name] || json.peerDependencies?.[name]) (json.devDependencies ??= {})[name] = pins[name];
+    }
   });
 }
 edit('package-lock.json', (lock) => {
