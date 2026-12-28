@@ -3,12 +3,12 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { isHydrating } from '@re-runes/core';
 import { MediaQuery, ReactiveDate, ReactiveURL } from '../src/reactivity.ts';
-import reRunes, { type ReRunesPlugin } from '../src/vite.ts';
+import reRunes from '../src/vite.ts';
 import { createContextStore, hydration } from '../src/index.ts';
 import { createSubscriber } from '../src/reactivity.ts';
 
 type Hook = (this: { error: (e: unknown) => never }, code: string, id: string) => unknown;
-const plugin = reRunes()[0] as ReRunesPlugin;
+const plugin = reRunes()[0] as unknown as { enforce: string; transform: unknown };
 const run = (code: string, id: string) => {
   const error = vi.fn((e: unknown): never => {
     throw Object.assign(new Error('stopped'), { detail: e });

@@ -142,7 +142,6 @@ Each plugin entry gives a function without options. What it returns goes into th
 ### `@re-runes/vue/vite`
 
 - `default`
-- type `ReRunesPlugin`
 
 ### `@re-runes/react/next`
 
@@ -273,7 +272,7 @@ The framework packages depend on these two at exactly their own version.
 
 ## Not promised
 
-These can change in any version: the text of messages (the `re-runes: ` they start with stays), the exact compiled output and source maps, types that no entry exports, members keyed by a symbol, the members of the plugin objects (`ReRunesPlugin` among them), and the paths of files under `dist/`.
+These can change in any version: the text of messages (the `re-runes: ` they start with stays), the exact compiled output and source maps, types that no entry exports, members keyed by a symbol, the members of the plugin objects, and the paths of files under `dist/`.
 
 ## Versions in 1.x
 

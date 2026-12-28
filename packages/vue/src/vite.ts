@@ -36,7 +36,7 @@ function importsRune(code: string, lang = 'js'): boolean {
  * Written out, not as vite's `Plugin`: a project with two copies of Vite's types (a monorepo)
  * would otherwise find the two not comparable.
  */
-export interface ReRunesPlugin {
+interface ReRunesPlugin {
   name: string;
   enforce: 'pre';
   config: () => { optimizeDeps: { include: string[] } };

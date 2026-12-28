@@ -29,6 +29,7 @@ All `@re-runes` packages have one version number: upgrade them together.
 
 - React: `@re-runes/react/devtools` has `devtools` and `DevtoolsOptions` alone.
 - React: the ESLint rule `re-runes/no-shared-call-in-render`, which reported nothing, is removed. Take it out of a config that names it.
+- Vue: `@re-runes/vue/vite` has no type `ReRunesPlugin`. Use `ReturnType<typeof reRunes>` where you named it.
 - `Persisted` has no `reload()` and takes no function as its key, and `ReactiveURLSearchParams` has no static `attach` and `follow`. No page named them.
 
 ## 0.14.0

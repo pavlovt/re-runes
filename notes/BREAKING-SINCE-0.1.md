@@ -39,3 +39,4 @@ Collected from the five changelogs and the unreleased changesets on 2026-12-28 b
 | next | react | The ESLint rule `no-shared-call-in-render` is removed | Take it out of the config |
 | next | vue | `@re-runes/vue/guarded` is now `@re-runes/vue/internal/guarded` | Build the server code again |
 | next | core, react, vue, angular | `Persisted.reload()`, a function as its key, and `ReactiveURLSearchParams.attach` and `follow` are no longer public | nothing that a page named |
+| next | vue | `@re-runes/vue/vite` no longer exports the type `ReRunesPlugin` | Use `ReturnType<typeof reRunes>` |
