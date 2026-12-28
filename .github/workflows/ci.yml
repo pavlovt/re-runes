@@ -100,8 +100,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Every package of `vue` is named: with some at another version, npm splits them up.
           - package: vue
-            pins: vue@3.5.12 @vue/reactivity@3.5.12
+            pins: >-
+              vue@3.5.12 @vue/reactivity@3.5.12 @vue/shared@3.5.12 @vue/runtime-core@3.5.12 @vue/runtime-dom@3.5.12
+              @vue/server-renderer@3.5.12 @vue/compiler-core@3.5.12 @vue/compiler-dom@3.5.12 @vue/compiler-sfc@3.5.12
+              @vue/compiler-ssr@3.5.12
           - package: angular
             pins: >-
               @angular/core@22.0.0 @angular/common@22.0.0 @angular/compiler@22.0.0 @angular/compiler-cli@22.0.0
