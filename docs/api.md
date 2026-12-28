@@ -1,6 +1,6 @@
 # The public API
 
-From version 1.0, what this page lists stays for all of 1.x. Until then a minor version can still change it.
+From version 1.0, what this page lists stays for all of 1.x. Until then a minor version can still change it: see [upgrading](upgrading.md).
 
 There are three kinds:
 

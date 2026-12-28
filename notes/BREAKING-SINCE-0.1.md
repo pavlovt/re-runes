@@ -29,7 +29,7 @@ Collected from the five changelogs and the unreleased changesets on 2026-12-28 b
 | 0.14.0 | transform, vue, angular | A rune that is not called, and `$inspect(a).with` not called, are compile errors | Call them |
 | 0.14.0 | vue | An assigned `$derived` value stands only until it is computed again | nothing |
 | 0.14.0 | react | `persisted`, `resource`, `searchParam` or `entryState` at the top level of a plain file is a compile error | Rename to `.rune.ts`, or move into a function |
-| 0.14.0 | react, angular | `@tanstack/react-query` at least 5.8.2 | Upgrade |
+| 0.14.0 | react | `@tanstack/react-query` at least 5.8.2 (the Angular changelog repeats it, but Angular has no such peer) | Upgrade |
 | next | core, react | A `ReactiveMap` key read in render is a read-only snapshot | Take the key from the map again in a handler |
 | next | angular, vue | `stop()` of `$effect.root` stops the effects before the root's cleanup | Change a cleanup that expects running effects |
 | next | vue | Vue 3.5.12 or later | Upgrade Vue |
