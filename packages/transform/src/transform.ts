@@ -7,7 +7,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import * as _traverse from '@babel/traverse';
 import type { Binding, NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
-import MagicString from 'magic-string';
+import { MagicString } from 'magic-string';
 import { RuneError } from './errors.ts';
 import { defaultFunction } from './interop.ts';
 
