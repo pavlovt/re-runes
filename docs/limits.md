@@ -40,6 +40,7 @@ In development, re-runes warns once for each state and key when a component read
 - `$effect.pre` runs after React has changed the DOM.
 - Only what is read before the first `await` is tracked.
 - `ref.current`, `window` and other changeable values that are not state never re-run an effect.
+- `untrack` does not cover props. An effect that calls a callback prop runs again whenever the parent passes a new function: [keep it in a ref](effect.md#a-callback-prop).
 - The loop limit does not see a loop that goes through a parent's state and comes back as a prop.
 - A `useEffect` whose deps hold a value from render, and which writes to the state that value came from, runs again after every write, because each write gives the value a new identity. In production this ends in React's "Maximum update depth exceeded" (error #185). Use an id or another primitive in the deps.
 - Under `$effect.root`, an effect runs once for each write, so many writes in a row run it that many times. Put them in `batch(() => { ... })` or make them in one assignment.

@@ -16,10 +16,10 @@ It installs the package and maps the builders in `angular.json`, the test builde
 2. **A rune field is not a signal.** Read and assign it by name: `this.count`, `{{ count }}`, `count = count + 1`. `count()`, `.set()` and `.update()` are TypeScript errors in the build. In host bindings write `'[class.open]': 'open'`, not `'open()'`: those strings are not rewritten. [More](angular-coming-from-signals.md#what-differs-from-plain-signals)
 3. **An API that needs a `Signal` gets a real one.** Write `toObservable(computed(() => this.count))`. For a signal form keep the model a `signal({…})` and read it with `$derived(this.f.name().value())`. [More](angular-limits.md#signal-forms)
 4. **Write `$effect` in the constructor or a field initializer.** In `ngOnInit` it compiles, then Angular throws NG0203. At module level use `$effect.root`. [More](angular-derived-and-effect.md#effect)
-5. **An effect that changes state it reads runs again until the value settles.** If it never does, Angular reports an infinite change detection loop. Use `$derived`, or `untrack(fn)`. [More](angular-derived-and-effect.md#effect)
+5. **An effect that changes state it reads runs again until the value settles.** If it never does, Angular reports an infinite change detection loop. Use `$derived`, or do the write in `untrack(fn)`, imported from `@re-runes/angular`. [More](angular-derived-and-effect.md#effect)
 6. **Runes are field initializers, `this.name = $state(…)` as a top-level constructor statement, or the initial value of a variable.** Anything else, and a `static` field, is a compile error. [More](angular-limits.md)
 7. **Never destructure a rune.** `const { name } = $state({ name: '' })` is a compile error. [More](angular-limits.md)
-8. **Do not export a `let` `$state` that is assigned, or a `$derived`.** It is a compile error. A `const` `$state` object can be exported. [More](angular-limits.md#behaviour)
+8. **Do not export a `let` `$state` that is assigned, or a `$derived`.** It is a compile error. A `const` `$state` object can be exported. A function that makes a rune returns a getter too: `return total` gives the value once (silent). [More](angular-limits.md#behaviour)
 9. **Keep shared objects on the component and read the property in the template.** `count = cart.items.length` copies a number once (silent, plain JavaScript). [More](angular-getting-started.md)
 10. **State that is the same for everyone can be a `*.rune.ts` export.** State that depends on the user goes in an `@Injectable({ providedIn: 'root' })` service with rune fields. Add `provideRunesServer()`: without it a write to module state during a request is not refused, and one user's data can reach the next request (silent). [More](angular-server-rendering.md#the-request-guard-on-the-server)
 11. **Assign a `$derived` field only inside its class.** TypeScript reports `Cannot assign to 'double' because it is a read-only property` in the build, and at run time it throws. [More](angular-limits.md)
@@ -47,7 +47,7 @@ export class Counter {
   doubled = computed(() => this.double); // a real `Signal`, for `toObservable`
 
   constructor() {
-    // Here or in a field initializer, not in `ngOnInit`. It should not change what it reads.
+    // Here or in a field initializer, not in `ngOnInit`. See rule 5 before it writes what it reads.
     $effect(() => {
       document.title = `${this.count}`;
     });
@@ -128,6 +128,6 @@ This project uses re-runes (@re-runes/angular): Svelte 5 runes for Angular. It i
 Before writing or changing code that uses $state, $derived or $effect, read node_modules/@re-runes/angular/docs/angular-ai-rules.md (older versions do not have it: read https://pavlovt.github.io/projects/re-runes/docs/angular-ai-rules/ instead).
 The rules that matter most:
 - Import the runes by name from '@re-runes/angular'. A rune field is not a signal: use this.count, {{ count }} and count = count + 1, never count() or count.set().
-- $effect goes in the constructor or a field initializer, and must not write state it reads.
+- $effect goes in the constructor or a field initializer. If it writes state it reads, such as a counter, do that in untrack(() => …), imported from '@re-runes/angular'.
 - toObservable gets computed(() => this.count); a signal form needs a signal({…}) model, not a rune.
 ```

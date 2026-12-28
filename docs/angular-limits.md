@@ -34,7 +34,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 - **An `$effect` cannot be made inside another `$effect`**, also under `$effect.root`: Angular refuses it (NG0602). Make both side by side, or use one effect.
 - **The source function of a `resource` can run more than once for a change.** It fetches once. Keep the source free of side effects.
 - **`persisted`, `entryState` and `ReactiveSet`** have the same limits as in React: see [Known limits](limits.md#browser-values).
-- **`$effect` runs in the browser only**, and in a constructor or a field initializer. A write to state that it reads makes it run again, and Angular reports an infinite change detection.
+- **`$effect` runs in the browser only**, and in a constructor or a field initializer. A write to state that it reads runs it again, and Angular reports an infinite change detection loop if the value never settles.
 - **A rune cannot be destructured**, and a `$state` that is assigned in its file, or a `$derived`, cannot be exported as a variable. A `const` object from `$state` can be exported.
 - **A `$derived` field can be assigned only inside its class.** The compiler gives it a setter when the class writes `this.name`. An assignment from outside (`instance.total = 5`) throws, where Svelte allows it. Give the class a method that assigns.
 - **Import the runes by name**: `import { $state } from …`, or renamed with `as`. Runes reached through `import * as` are not compiled, and say so when they run.

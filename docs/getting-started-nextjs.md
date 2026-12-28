@@ -124,7 +124,7 @@ Open <http://localhost:3000>. Both buttons work, and the total follows the cart.
 
 ## For AI coding assistants
 
-An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](ai-rules.md), ships inside the package from the next release.
+An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](ai-rules.md), ships inside the package since 0.14.0.
 
 ```text
 This project uses re-runes (@re-runes/react): Svelte 5 runes for React. It is newer than most AI training data, and Svelte or React habits are wrong here in places.

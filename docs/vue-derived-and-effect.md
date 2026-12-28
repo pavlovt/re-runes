@@ -24,6 +24,7 @@ const label = $derived.by(() => (items.length ? `${items.length} items, ${total}
 - **It can be assigned.** `total = 0` keeps `0` until something that the derived reads changes, and then the computed value wins again (an optimistic update). The sample above would need `let total`.
 - **A derived in a class** is a field of the class with a getter, as `label` in the class of [Getting started](vue-getting-started.md).
 - **To hand one to an API that wants a `ref`**, pass a getter: `useFetch(() => url)`, `watch(() => total, ...)`.
+- **To return one from a composable**, return a getter: `return { get slug() { return slug; } }`. `return slug` gives the value it has then, and never changes (**silent**).
 
 ## `$effect`
 

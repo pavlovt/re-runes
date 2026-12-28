@@ -97,6 +97,33 @@ export function Search() {
 }
 ```
 
+### A callback prop
+
+`untrack` covers state, not props. A parent often passes a new function on every render, and an effect that calls it then runs on every render, also inside `untrack`. React's `useEffectEvent` does not help, because it returns a new function on every render too. Keep the newest function in a ref:
+
+```tsx file=search-box.tsx
+import { useRef } from 'react';
+import { $effect, $state, untrack } from '@re-runes/react';
+
+export function SearchBox({ onSearch }: { onSearch: (query: string) => void }) {
+  let query = $state('');
+  const latest = useRef(onSearch);
+  $effect.pre(() => {
+    latest.current = onSearch;
+  });
+
+  // Runs when the query changes, not when the parent renders.
+  $effect(() => {
+    const current = query;
+    untrack(() => latest.current(current));
+  });
+
+  return <input value={query} onChange={(event) => (query = event.target.value)} />;
+}
+```
+
+The `untrack` keeps the effect from following state that `onSearch` reads.
+
 ## `getAbortSignal`
 
 `getAbortSignal()` returns an `AbortSignal` that aborts when the effect runs again or is disposed, so that a request that is out of date can be cancelled. Call it at the top of the effect, not after an `await`, and keep the signal.

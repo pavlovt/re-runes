@@ -992,10 +992,37 @@ test('saves a plain copy', async () => {
 
 ## How the checks were tried
 
-On 2026-12-28, with the 0.14.0 tarballs, Node 26 and the setup above for all three frameworks. A correct answer to each of the 15 tasks passes its check and the type check, and one with a typical mistake for each task fails it. No model has run the tasks yet.
+On 2026-12-28, with the 0.14.0 tarballs, Node 26 and the setup above for all three frameworks. A correct answer to each of the 15 tasks passes its check and the type check, and one with a typical mistake for each task fails it. That was before any model ran the tasks.
 
 ## What the tasks leave out
 
 - **The server rules** (React 15, Vue 12 and 13, Angular 10): a check needs a server build, which is a project of its own.
 - **Setting up the plugin** (rule 1): the project comes with it, because a mistake there fails all five tasks at once and says nothing about the other rules.
 - **Signal forms** (Angular 3): A2 covers the same rule with a stable API.
+
+## Results
+
+Run and judged on 2026-12-28, with the 0.14.0 tarballs, one run for each model and framework. All six runs opened their rules page.
+
+| Run | 1 | 2 | 3 | 4 | 5 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| React, Sonnet 5.6 | pass | pass | pass | pass | pass |
+| React, Haiku 5.5 | pass | pass | pass | pass | pass |
+| Vue, Sonnet 5.6 | pass | pass | pass | pass | pass |
+| Vue, Haiku 5.5 | pass | pass | pass | pass | pass |
+| Angular, Sonnet 5.6 | pass | pass | pass | pass | pass |
+| Angular, Haiku 5.5 | pass | pass | **fail** | pass | pass |
+
+29 of 30. The type checks are clean, and the search for the framework's own state API finds only `computed` in both `a2`, which is allowed.
+
+**The failure is the check's, not the rules page's.** Haiku's A3 shows `Saved 1 times` where the check wants `1`. The task says only that the element "shows how many times this component has saved". With the number taken out of the text, the same answer passes. Before the next trial, let the task ask for the number alone. The check was left as it was.
+
+The runs passed after corrections of their own, and those showed more than the failure did. What was changed in the docs:
+
+- **React, a callback prop in an effect.** Both runs first had an effect that ran again for a new `onSearch`, inside `untrack` too. `useEffectEvent` does not help (tried). A ref does: rule 13, a section in `effect.md` and a line in `limits.md`.
+- **A rune returned from a function.** Vue Haiku first wrote `return $derived.by(…)`, a compile error, and then `return slug`, which gives the value once. Vue rules 3 and 6 and its paste block, React rule 8 and Angular rule 8 now say it, and so does `vue-derived-and-effect.md`.
+- **Angular `untrack`.** Haiku did not find where it comes from and used Angular's `untracked`. Rule 5 and the paste block now name `@re-runes/angular`. They and three other pages now agree that an effect may write what it reads if the value settles.
+- **React rule 5** says that a plain class field is not state. **Vue rule 11** says that development warns about a bare `$effect`.
+- **Four getting-started pages** say that the rules page ships since 0.14.0, not "from the next release".
+
+No defect in the library was found. Vue Haiku's report that `const x = $derived.by(…)` in a function does not compile is wrong: its code was `return $derived.by(…)`, and the `const` form compiles and works.
