@@ -1,14 +1,14 @@
 // SEC-1 end to end: the compiled body of a `.rune` module, first evaluated while a request renders,
 // makes state that is shared; a write in a later render is refused, and the body itself may write.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { transform } from '../../src/transform';
 
 beforeEach(() => vi.resetModules());
 
 // Inside the root of the project, where the module graph of the test runner can load it from.
-const dir = `${import.meta.dirname}/.module-run/`;
-beforeAll(() => mkdirSync(dir, { recursive: true }));
+// A folder of its own: the run without semicolons is this file again, at the same time.
+const dir = `${mkdtempSync(`${import.meta.dirname}/.module-run-`)}/`;
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let n = 0;

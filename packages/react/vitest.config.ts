@@ -79,6 +79,8 @@ function reactCompiler() {
 const react = (name: string, { compiler = false, runes = false }) => ({
   plugins: [...(runes ? [runesTransform()] : []), ...(compiler ? [reactCompiler()] : [])],
   resolve: {
+    // The shop examples have a React of their own once they are installed, and one page can have only one.
+    dedupe: ['react', 'react-dom', '@tanstack/react-query'],
     alias: [
       ...packageAliases,
       ...(runes
