@@ -121,6 +121,15 @@ export function Basket() {
 }
 ```
 
+## Warnings of the browser in the terminal
+
+re-runes warns in the browser's console, in development, and every such warning starts with `re-runes: `. You do not see that console. Read the dev server's output: the warning is there when the tool forwards it:
+
+- **Vite 8:** on its own when Vite detects an AI assistant. Without that: `server: { forwardConsole: true }`.
+- **Vite 5 to 7:** the re-runes plugin does it when an AI assistant runs the server. It reads `AI_AGENT` and the variables of the common assistants; if yours sets none, start the server with `AI_AGENT=1`.
+- **Next.js 16.2 and later:** on its own. 16.1 writes it to `.next/dev/logs/next-development.log`. 15.4 to 16.0 need `experimental: { browserDebugInfoInTerminal: true }`, which forwards every `console.log` too. 15.0 to 15.3 have nothing: look in the browser.
+- **webpack, Rspack, Rollup, esbuild:** look in the browser.
+
 ## What differs from Svelte
 
 - Runes are imported, not globals. `.svelte.ts` becomes `.rune.ts`, and components are `.tsx` files.

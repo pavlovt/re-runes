@@ -103,6 +103,13 @@ function save() {
 </template>
 ```
 
+## Warnings of the browser in the terminal
+
+re-runes warns in the browser's console, in development, and every such warning starts with `re-runes: `. You do not see that console. Read the dev server's output: the warning is there when Vite forwards it:
+
+- **Vite 8:** on its own when Vite detects an AI assistant. Without that: `server: { forwardConsole: true }`.
+- **Vite 5 to 7:** the re-runes plugin does it when an AI assistant runs the server. It reads `AI_AGENT` and the variables of the common assistants; if yours sets none, start the server with `AI_AGENT=1`.
+
 ## What differs from Svelte
 
 - `$inspect.trace` in a `$derived.by` is a compile error. A `$derived` field cannot be assigned from outside its class.

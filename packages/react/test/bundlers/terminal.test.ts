@@ -1,0 +1,28 @@
+// The plugin of the warnings in the terminal is part of `@re-runes/react/vite`, and none of it is in a build.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'vite';
+import { afterAll, expect, test, vi } from 'vitest';
+import forVite from '../../src/vite';
+
+const root = mkdtempSync(join(tmpdir(), 're-runes-terminal-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+writeFileSync(join(root, 'index.html'), '<!doctype html><script type="module" src="/main.ts"></script>');
+writeFileSync(join(root, 'main.ts'), "console.log('app');\n");
+
+test('the plugin is the compiler and, for the dev server only, the warnings in the terminal', () => {
+  const plugins = forVite();
+  expect(plugins).toHaveLength(2);
+  expect(plugins[1]).toMatchObject({ name: 're-runes:terminal', apply: 'serve' });
+});
+
+test('a production build has none of it, also when an assistant runs it', { timeout: 30_000 }, async () => {
+  vi.stubEnv('AI_AGENT', '1');
+  const result = await build({ root, configFile: false, logLevel: 'silent', plugins: [forVite()], build: { write: false, minify: false } });
+  const output = (Array.isArray(result) ? result[0]! : result) as { output: { type: string; code?: string }[] };
+  const code = output.output.map((file) => file.code ?? '').join('');
+  expect(code).toContain('app');
+  expect(code).not.toContain('re-runes:warn');
+  vi.unstubAllEnvs();
+});

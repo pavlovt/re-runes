@@ -105,6 +105,13 @@ export class Session {
 }
 ```
 
+## Warnings of the browser in the terminal
+
+re-runes warns in the browser's console, in development, and every such warning starts with `re-runes: `. You do not see that console. Read the dev server's output: the warning is there when Angular forwards it:
+
+- **`@angular/build` 22.1 and later:** `ng serve` prints it when it detects an AI assistant. If yours is not detected, start it with `AI_AGENT=1`.
+- **22.0 and the webpack builders:** look in the browser.
+
 ## What differs from Svelte
 
 - Runes are class fields, not variables. `$inspect.trace` is a compile error.

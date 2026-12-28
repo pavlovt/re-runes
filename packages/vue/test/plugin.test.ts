@@ -8,7 +8,7 @@ import { createContextStore, hydration } from '../src/index.ts';
 import { createSubscriber } from '../src/reactivity.ts';
 
 type Hook = (this: { error: (e: unknown) => never }, code: string, id: string) => unknown;
-const plugin = reRunes();
+const [plugin] = reRunes();
 const run = (code: string, id: string) => {
   const error = vi.fn((e: unknown): never => {
     throw Object.assign(new Error('stopped'), { detail: e });
