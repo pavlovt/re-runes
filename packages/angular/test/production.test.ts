@@ -66,7 +66,8 @@ const production = { 'process.env.NODE_ENV': '"production"', ngDevMode: 'false' 
 // Angular's builder defines ngDevMode as false in production and leaves it alone in development.
 const development = {};
 
-describe('a browser production build', () => {
+// Each test bundles with esbuild, the first of which loads it: slow beside the other tests.
+describe('a browser production build', { timeout: 30_000 }, () => {
   it('does not log from $inspect, whatever the build has for `process`', async () => {
     expect(await run(inspected, production)).toEqual(['done']);
   });
@@ -91,7 +92,7 @@ describe('a browser production build', () => {
   });
 });
 
-describe('a browser development build', () => {
+describe('a browser development build', { timeout: 30_000 }, () => {
   it('logs from $inspect, with nothing defined by the bundler', async () => {
     expect(await run(inspected, development)).toEqual(['init 1', 'done']);
   });

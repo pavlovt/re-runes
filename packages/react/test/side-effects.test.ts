@@ -49,7 +49,8 @@ async function bundle(contents: string, conditions: string[] = []): Promise<stri
   return result.outputFiles[0]!.text;
 }
 
-describe('React keeps the render checks', () => {
+// Each test bundles with esbuild, the first of which loads it: slow beside the other tests.
+describe('React keeps the render checks', { timeout: 30_000 }, () => {
   const shapes: Record<string, string> = {
     'proxy only': `import { proxy } from '@re-runes/react/internal'; console.log(proxy({ a: 1 }).a);`,
     'batch only': `import { batch } from '@re-runes/react'; batch(() => {});`,
@@ -69,7 +70,7 @@ describe('React keeps the render checks', () => {
   }
 });
 
-describe('Vue keeps the server render check', () => {
+describe('Vue keeps the server render check', { timeout: 30_000 }, () => {
   test('computed only, for the server', async () => {
     const code = await bundle(
       `import { computed } from '@re-runes/vue/guarded'; console.log(computed(() => 1).value);`,

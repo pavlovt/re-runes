@@ -20,9 +20,24 @@ const RUNE_IMPORTS = new Set(['$state', '$derived', '$effect', '$inspect']);
 /** A file that holds shared state. */
 export const RUNE_FILE = /\.rune\.[cm]?[jt]sx?$/;
 
+/**
+ * A source map, as bundlers take it. Written out, so that the published types do not import those of
+ * `magic-string`, which a CommonJS project on `module: node16` cannot.
+ */
+export interface SourceMap {
+  version: number;
+  file?: string;
+  sources: string[];
+  sourcesContent?: (string | null)[];
+  names: string[];
+  mappings: string;
+  toString(): string;
+  toUrl(): string;
+}
+
 export interface TransformResult {
   code: string;
-  map: ReturnType<MagicString['generateMap']>;
+  map: SourceMap;
 }
 
 type Handle = 'ref' | 'shallowRef' | 'computed' | 'writable';
