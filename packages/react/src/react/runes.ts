@@ -1022,7 +1022,8 @@ function useMade<T>(create: () => T) {
 /** One instance per component of what a factory creates, and of its effects. */
 export function useFactory<T>(create: () => T): T {
   const scope = useRuneScope();
-  return useShown(scope, useMade(create).value);
+  // Made as a component's own state is, so that a component without runes may write it while rendering.
+  return useShown(scope, useMade(() => inComponent(create)).value);
 }
 
 /** What a component gets of a store, so that it hears of changes to it. */

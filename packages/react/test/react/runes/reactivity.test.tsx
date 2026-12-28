@@ -8,6 +8,7 @@ import {
   Local,
   Owned,
   Page,
+  Scores,
   Shared,
   Tasks,
   Watcher,
@@ -64,6 +65,14 @@ test('a ReactiveMap of a component, given to a child as a prop', () => {
   click(/name/);
   click(/name/);
   expect(screen.getByTestId('names').textContent).toBe('n0,n1');
+});
+
+// The keys of a map are state too, as its values and the items of a set are.
+test('a change inside an object key of a shared ReactiveMap', () => {
+  render(<Scores />);
+  expect(label(/rename/)).toBe('rename a a a');
+  click(/rename/);
+  expect(label(/rename/)).toBe('rename b b b');
 });
 
 test('a ReactiveSet inside shared $state', () => {

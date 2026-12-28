@@ -92,7 +92,9 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     super();
     for (const [key, value] of entries ?? []) {
       const held = unview(value) as V;
-      super.set(stateOf(key) as K, held);
+      const k = stateOf(key) as K;
+      if (!super.has(k)) this.#state.hold(k);
+      super.set(k, held);
       this.#state.hold(held);
     }
   }
@@ -124,7 +126,10 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     batch(() => {
       super.set(k, next);
       if (had) this.#state.drop(previous);
-      else bump(this.#members);
+      else {
+        this.#state.hold(k);
+        bump(this.#members);
+      }
       this.#state.hold(next);
       this.#keys.bump(k);
       this.#state.changed();
@@ -139,6 +144,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     batch(() => {
       this.#state.drop(super.get(held));
       super.delete(held);
+      this.#state.drop(held);
       this.#keys.forget(held);
       bump(this.#members);
       this.#state.changed();
@@ -153,6 +159,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
       const removed = [...super.entries()];
       super.clear();
       for (const [key, value] of removed) {
+        this.#state.drop(key);
         this.#state.drop(value);
         this.#keys.forget(key);
       }
@@ -162,6 +169,11 @@ export class ReactiveMap<K, V> extends Map<K, V> {
   }
 
   override keys(): MapIterator<K> {
+    // In a render a key is shown as a value is, so that a change inside it is seen.
+    if (snapshotMode()) {
+      this.#state.watch();
+      return each(super.keys(), shown) as MapIterator<K>;
+    }
     this.#members.get();
     return super.keys();
   }
@@ -173,7 +185,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
 
   override entries(): MapIterator<[K, V]> {
     this.#state.watch();
-    return each(super.entries(), ([k, v]): [K, V] => [k, shown(v)]) as MapIterator<[K, V]>;
+    return each(super.entries(), ([k, v]): [K, V] => [shown(k), shown(v)]) as MapIterator<[K, V]>;
   }
 
   override [Symbol.iterator](): MapIterator<[K, V]> {
@@ -182,7 +194,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
 
   override forEach(fn: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown): void {
     this.#state.watch();
-    super.forEach((value, key) => fn.call(thisArg, shown(value), key, this));
+    super.forEach((value, key) => fn.call(thisArg, shown(value), shown(key), this));
   }
 
   [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Map<unknown, unknown> {

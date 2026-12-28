@@ -101,3 +101,14 @@ test('state that leads back to a cycle is still followed by every component that
   expect(screen.getByTestId('first').textContent).toBe('1');
   expect(screen.getByTestId('second').textContent).toBe('1');
 });
+
+// The state is this component's own, so a component without runes may write it while it renders.
+test('a component without runes can write the state its own factory made while it renders', () => {
+  function Own() {
+    const made = useFactory(() => proxy({ n: 0 }));
+    if (made.n === 0) made.n = 1;
+    return <p data-testid="own">{made.n}</p>;
+  }
+  render(<Own />);
+  expect(screen.getByTestId('own').textContent).toBe('1');
+});

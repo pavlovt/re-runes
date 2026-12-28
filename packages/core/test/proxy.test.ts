@@ -282,6 +282,14 @@ describe('proxy', () => {
 });
 
 describe('built-in collections', () => {
+  test('the warning for a plain Map names no framework', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    void proxy({ map: new Map() }).map;
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ReactiveMap from the "/reactivity" entry'));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('@re-runes/react'));
+    warn.mockRestore();
+  });
+
   test('a Map or Set in state is named once in a warning, a reactive one is not', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ReactiveMap } = await import('../src/reactivity');

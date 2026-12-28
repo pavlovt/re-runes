@@ -1,7 +1,7 @@
 import { $derived, $effect, $state, useFactory } from '@re-runes/react';
 import { ReactiveDate, ReactiveMap, ReactiveSet } from '@re-runes/react/reactivity';
 import { memo } from 'react';
-import { selected, store, Task, tasks, url } from './reactivity-store.rune';
+import { selected, store, Task, tasks, url, scores } from './reactivity-store.rune';
 
 export function Shared({ id }: { id: string }) {
   return (
@@ -84,4 +84,18 @@ export function Watcher({ log }: { log: (line: string) => void }) {
 export function Careless() {
   const made = new ReactiveSet<number>();
   return <p>{made.size}</p>;
+}
+
+export function Scores() {
+  const seen: string[] = [];
+  scores.forEach((_, key) => seen.push(key.name));
+  return (
+    <button
+      onClick={() => {
+        for (const key of scores.keys()) key.name = 'b';
+      }}
+    >
+      rename {[...scores.keys()].map((key) => key.name).join()} {Array.from(scores, ([key]) => key.name).join()} {seen.join()}
+    </button>
+  );
 }

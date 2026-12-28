@@ -195,7 +195,7 @@ function warnBuiltIn(value: unknown): void {
   const kind = value instanceof Map ? 'Map' : 'Set';
   console.warn(
     `re-runes: a ${kind} in $state is not reactive, so changes inside it are not seen. Use ` +
-      `Reactive${kind} from '@re-runes/react/reactivity', or assign a new ${kind} to change it.`,
+      `Reactive${kind} from the "/reactivity" entry of your re-runes package, or assign a new ${kind} to change it.`,
   );
 }
 
