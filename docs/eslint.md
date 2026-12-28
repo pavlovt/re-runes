@@ -86,3 +86,5 @@ A copy made from a snapshot (`const copy = todo`, or the part `const tags = todo
 ## What the rules do not see
 
 They go by names within one file: state passed in as a prop, taken from a barrel file that is not named `*.rune`, or returned by your own hooks is not recognized.
+
+`no-factory-in-render` also does not see an anonymous default export, a component written `as React.FC`, a default import from a rune file, or `React.useMemo`. Development still throws there.
