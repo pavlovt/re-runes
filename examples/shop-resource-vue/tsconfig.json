@@ -9,7 +9,10 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    // The linked packages lie outside this folder: without this, their types would take the `vue` of
+    // the repository root, and two copies of Vue's types do not match.
+    "paths": { "vue": ["./node_modules/vue"] }
   },
   "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
 }

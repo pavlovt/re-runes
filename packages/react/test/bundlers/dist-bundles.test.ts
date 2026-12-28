@@ -155,7 +155,8 @@ const reactShapes: Record<string, [string, string[]]> = {
   'module state read by a plain function': [compiled, REACT],
 };
 
-describe.each(Object.entries(bundlers))('%s', (_, bundle) => {
+// The first bundle of each bundler also loads it, which takes long beside the other tests.
+describe.each(Object.entries(bundlers))('%s', { timeout: 30_000 }, (_, bundle) => {
   describe.each(Object.entries(reactShapes))('React, %s', (_shape, [source, expected]) => {
     test('keeps the registrations', async () => {
       const code = await bundle(write(source), []);
