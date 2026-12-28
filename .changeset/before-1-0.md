@@ -2,6 +2,7 @@
 '@re-runes/core': minor
 '@re-runes/react': minor
 '@re-runes/vue': minor
+'@re-runes/angular': minor
 ---
 
 Clean-ups of the public API before 1.0, which can break code that used what no page named:

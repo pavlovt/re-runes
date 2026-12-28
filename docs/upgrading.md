@@ -11,9 +11,13 @@ All `@re-runes` packages have one version number: upgrade them together.
 - Vue: 3.5.12 or later. Up to 3.5.11, Vue runs an `$effect` during a server render.
 - Next.js: `withReRunes` needs 15.0.4 or later.
 
+**`ReactiveMap` with object keys (React and Angular)**
+
+- React: a key read while rendering (`keys()`, `entries()`, `forEach`, iteration) is a read-only snapshot, as a value is. A handler that writes to such a key throws: take the key from the map again, or use the state itself. An effect that iterates entries also runs again for a change inside a key, and one that writes to the keys it iterates must iterate `keys()`.
+- In Angular, what reads such a map runs again for a change inside an object key too. There an effect that writes into a key of a map it reads runs without end, also when it iterates `keys()`: read the map inside `untrack`, and the effect then does not run again when the map changes.
+
 **React and Vue**
 
-- A key of a `ReactiveMap` read while rendering (`keys()`, `entries()`, `forEach`, iteration) is a read-only snapshot in React, as a value is. A handler that writes to such a key throws: take the key from the map again, or use the state itself. An effect that iterates entries also runs again for a change inside a key, and one that writes to the keys it iterates must iterate `keys()`.
 - The Vite plugin is a list of two plugins. It goes into `plugins` as before, but `reRunes().name` is gone.
 
 **Vue and Angular**

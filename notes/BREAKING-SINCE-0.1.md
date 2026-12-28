@@ -30,7 +30,7 @@ Collected from the five changelogs and the unreleased changesets on 2026-12-28 b
 | 0.14.0 | vue | An assigned `$derived` value stands only until it is computed again | nothing |
 | 0.14.0 | react | `persisted`, `resource`, `searchParam` or `entryState` at the top level of a plain file is a compile error | Rename to `.rune.ts`, or move into a function |
 | 0.14.0 | react | `@tanstack/react-query` at least 5.8.2 (the Angular changelog repeats it, but Angular has no such peer) | Upgrade |
-| next | core, react | A `ReactiveMap` key read in render is a read-only snapshot | Take the key from the map again in a handler |
+| next | core, react, angular | A `ReactiveMap` key read in render is a read-only snapshot (React); in Angular an effect that writes into a key of a map it reads runs without end | Take the key from the map again in a handler; in Angular read the map in `untrack` |
 | next | angular, vue | `stop()` of `$effect.root` stops the effects before the root's cleanup | Change a cleanup that expects running effects |
 | next | vue | Vue 3.5.12 or later | Upgrade Vue |
 | next | react | `withReRunes` needs Next.js 15.0.4 or later | Upgrade Next.js |
