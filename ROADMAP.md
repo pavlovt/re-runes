@@ -569,6 +569,39 @@ Nothing in the project told an AI coding assistant where to start, and the libra
 
 A "Rules for AI coding assistants" page for each framework (docs/ai-rules.md, docs/vue-ai-rules.md, docs/angular-ai-rules.md): setup, 13 to 15 rules with what happens when each is broken (a compile error, a throw, or nothing), and what differs from Svelte. The pages are tested with the other docs, and each rule was checked against the compiler or the source. All of `docs/` now ships in the React, Vue and Angular packages (`prepack` copies it), so the pages are at `node_modules/@re-runes/<framework>/docs/`. The website script also writes `llms.txt`, `llms-full.txt` and a markdown copy of each page. The runes have JSDoc with an example and a link. Each getting-started page and package README has a block to paste into `AGENTS.md` or `CLAUDE.md`. Not done: forwarding development warnings to the terminal, and a trial with a fresh model on fixed tasks.
 
+## Phase 7 — a GraphQL back end (asked for 2026-12-29)
+
+### M61 — A store on a GraphQL back end, in React (a trial)
+
+Asked for by the owner on 2026-12-29. No page and no example here uses GraphQL: the shop examples talk to a fake REST server in the page. Hino (`D:\work\hino`) has a store of middle size whose data all goes through GraphQL (`integrations/store-api`, with a SvelteKit front end in `integrations/store`). The owner wants that store with re-runes too, in React, Vue and Angular. This trial comes first and decides how. It is M52 of Hino's `PLAN.md`, step 1, and is built here.
+
+**Planned, not built.**
+
+What is built: `examples/store-graphql`, React with Vite, the shop without the admin: the catalogue, the search with its suggestions, a product with its stock as it changes, the cart, the checkout, sign-in and the orders. The back end is `store-api` unchanged, read from a clone of Hino beside this repository (`../../hino`, as the owner decided); it is not published.
+
+How it reaches GraphQL, decided for the trial:
+
+- The client is `createGraphqlClient` of `hinojs/client`, with documents of gql.tada, so the types of every answer come from the schema. No GraphQL client with a cache of its own (urql, Apollo), and no torioki: every operation is a `POST` to one path, which its cache cannot tell apart.
+- A query is a `resource`: `resource(() => variables, (variables, { signal }) => gql.send(Document, variables, { signal }))`.
+- A mutation is a plain async function. It calls `set()` with its answer where the mutation and the query select the same fields (the store's mutations answer with the whole `Cart`, `Order` or `Product`), and `invalidate()` on the other resources that it made old.
+- The subscription `stockChanged` is `gql.listen`, which feeds `set()` of the product's resource.
+
+What it has to answer, each with the code that showed it:
+
+1. Which resources each mutation has to name, and whether that list stays short enough to write by hand. If not: a way to drop several resources by a name, in core.
+2. A list by cursor (`products(first, after)`): one key for each page is there; a list that grows as it is scrolled is not.
+3. An answer with `data` and `errors` together: `resource` has one `error`.
+4. Server rendering: the SvelteKit store makes every call on the server, and this one fetches in the browser. Whether `load()`, `dehydrate()` and `hydrate` carry a page of the store.
+5. The lines and the requests, against the SvelteKit store.
+
+*Done when* the example passes the shop part of Hino's browser test (`integrations/e2e/store.spec.ts`) and its own tests here, and the five answers are written under this milestone. Ask the owner before a change of the public API that an answer calls for.
+
+### M62 — What the trial found
+
+What M61 finds in re-runes is fixed here, each as a step of its own with a test; what it finds in Hino goes to Hino's plan. Then a page of the docs, "GraphQL", from the example. Only after this do the stores in Vue and Angular follow (Hino's M52, step 3), in this repository or in Hino's `integrations/`, as the owner decides then.
+
+**Planned, not built.**
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
