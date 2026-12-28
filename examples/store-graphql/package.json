@@ -1,0 +1,36 @@
+{
+  "name": "re-runes-example-store-graphql",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api": "node scripts/api.mjs",
+    "dev": "vite --port 3610 --strictPort",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 3610 --strictPort",
+    "typecheck": "tsc && gql-tada check --fail-on-warn",
+    "generate:graphql": "gql-tada generate-output",
+    "refresh": "npm run build --prefix ../.. && node -e \"for (const d of ['node_modules/@re-runes', 'node_modules/.vite']) fs.rmSync(d, { recursive: true, force: true })\" && npm install --no-audit --no-fund",
+    "test": "npm run refresh && npm run typecheck && playwright test"
+  },
+  "dependencies": {
+    "@re-runes/core": "file:../../packages/core",
+    "@re-runes/react": "file:../../packages/react",
+    "gql.tada": "1.11.7",
+    "hinojs": "^0.62.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.17",
+    "@playwright/test": "^1.65.2",
+    "@rolldown/plugin-babel": "^0.3.2",
+    "@types/node": "^22",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "graphql": "^16.15.0",
+    "typescript": "~5.9",
+    "vite": "^8.4.1"
+  }
+}

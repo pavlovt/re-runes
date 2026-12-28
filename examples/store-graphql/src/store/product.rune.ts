@@ -1,0 +1,83 @@
+import { $state } from '@re-runes/react';
+import { resource, type Resource } from '@re-runes/react/reactivity';
+import type { ResultOf } from 'gql.tada';
+import { gql } from '../graphql/client';
+import { ProductDetails, ProductReviews, StockChanged } from '../graphql/operations/catalogue';
+import type { Router } from './router.rune';
+
+export const STARS = [5, 4, 3, 2] as const;
+
+/** The product that the address names, with its reviews and its stock. */
+export class Product {
+  router: Router;
+  details: Resource<ResultOf<typeof ProductDetails>>;
+  // The first reviews come with the product. Older ones, or those of some stars, are asked for alone.
+  reviews: Resource<ResultOf<typeof ProductReviews>>;
+  /** The newest event of the subscription. */
+  stock = $state.raw<{ productId: string; variants: { id: string; stock: number }[] } | undefined>();
+
+  constructor(router: Router) {
+    this.router = $state.raw(router);
+    this.details = $state.raw(
+      resource(
+        () => {
+          const slug = this.router.match('/products/');
+          return slug === undefined ? undefined : { slug };
+        },
+        (variables, { signal }) => gql.send(ProductDetails, variables, { signal }),
+        { staleTime: 30_000, name: 'product' },
+      ),
+    );
+    this.reviews = $state.raw(
+      resource(
+        () => {
+          const slug = this.router.match('/products/');
+          const { after, stars } = this.chosenReviews();
+          if (slug === undefined || (after === undefined && stars === undefined)) return undefined;
+          return { slug, ...(after !== undefined && { after }), ...(stars !== undefined && { minRating: stars }) };
+        },
+        (variables, { signal }) => gql.send(ProductReviews, variables, { signal }),
+        { staleTime: 30_000, name: 'reviews' },
+      ),
+    );
+  }
+
+  /** What the address says of the reviews: `?stars=4&after=...`. */
+  chosenReviews() {
+    const params = this.router.url.searchParams;
+    return { after: params.get('after') ?? undefined, stars: STARS.find((n) => String(n) === params.get('stars')) };
+  }
+
+  /** Follows the stock of a product until the function that it returns is called. For an effect of the page. */
+  watchStock(productId: string) {
+    const controller = new AbortController();
+    void this.#listen(productId, controller.signal);
+    return () => controller.abort();
+  }
+
+  async #listen(productId: string, signal: AbortSignal) {
+    try {
+      for await (const { stockChanged } of gql.listen(StockChanged, { productId }, { signal })) {
+        if (stockChanged) this.stock = { productId, variants: stockChanged };
+      }
+    } catch {
+      // The page was left, or the store ended the stream. The stock is then as old as the page, and the cart checks it.
+    }
+  }
+
+  /**
+   * Writes the newest stock into the product. For an effect, which runs again when a request ends: `set()` drops the
+   * request that is running, and the first event comes at once, so without the check of `loading` a product that is
+   * asked for again behind its old answer would keep the old one, and count it as fresh.
+   */
+  applyStock() {
+    const { stock, details } = this;
+    const { current, loading } = details;
+    if (!stock || loading || current?.product?.id !== stock.productId) return;
+    const { product } = current;
+    const left = new Map(stock.variants.map((variant) => [variant.id, variant.stock]));
+    const variants = product.variants.map((variant) => ({ ...variant, stock: left.get(variant.id) ?? variant.stock }));
+    if (variants.every((variant, index) => variant.stock === product.variants[index]!.stock)) return;
+    details.set({ ...current, product: { ...product, variants, inStock: variants.some(({ stock }) => stock > 0) } });
+  }
+}
