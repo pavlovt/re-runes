@@ -77,10 +77,11 @@ export function effectRoot(fn: () => Cleanup): () => void {
   return () => {
     if (stopped) return;
     stopped = true;
+    // The effects first, then the root's own cleanup, as core does it.
     try {
-      if (typeof cleanup === 'function') cleanup();
-    } finally {
       scope.stop();
+    } finally {
+      if (typeof cleanup === 'function') cleanup();
     }
   };
 }

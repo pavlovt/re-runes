@@ -81,3 +81,62 @@ describe('the abort signal of an effect (NG-6)', () => {
     expect(seen).toEqual({ effect: true, pre: true });
   });
 });
+
+describe('stop() of $effect.root does what core does (O2, NG-6c to NG-6e)', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('stops the effects first, then runs the cleanup of the root, and both once', async () => {
+    const log: string[] = [];
+    const stop = effectRoot(() => {
+      effect(() => () => log.push('effect'));
+      return () => log.push('root');
+    });
+    await tick();
+    stop();
+    stop();
+    expect(log).toEqual(['effect', 'root']);
+  });
+
+  it('stops everything when a cleanup throws, and throws the first error', async () => {
+    const source = signal(0);
+    const log: string[] = [];
+    const stop = effectRoot(() => {
+      effect(() => () => {
+        throw new Error('first');
+      });
+      effect(() => {
+        source();
+        log.push('run');
+        return () => log.push('second');
+      });
+      return () => {
+        log.push('root');
+        throw new Error('last');
+      };
+    });
+    await tick();
+    expect(stop).toThrow('first');
+    expect(log).toEqual(['run', 'second', 'root']);
+    source.set(1);
+    await tick();
+    expect(log).toHaveLength(3);
+  });
+
+  it('stops the effects that were made when its function throws', async () => {
+    const source = signal(0);
+    let runs = 0;
+    expect(() =>
+      effectRoot(() => {
+        effect(() => {
+          source();
+          runs++;
+        });
+        throw new Error('setup');
+      }),
+    ).toThrow('setup');
+    await tick();
+    source.set(1);
+    await tick();
+    expect(runs).toBe(0);
+  });
+});

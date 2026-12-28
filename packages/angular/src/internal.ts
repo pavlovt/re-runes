@@ -217,8 +217,11 @@ function rootEffect(fn: () => Cleanup): void {
   );
   const destroy = watch.destroy.bind(watch);
   watch.destroy = () => {
-    clean();
-    destroy();
+    try {
+      clean();
+    } finally {
+      destroy();
+    }
   };
   root!.push(watch);
   watch.notify();
@@ -249,15 +252,33 @@ export function effectRoot(fn: () => Cleanup): () => void {
   const outer = root;
   const mine: Watch[] = (root = []);
   let cleanup: Cleanup;
+  // As core stops one: the effects, then the root's own cleanup, each once. Whatever one of them
+  // throws, the rest still run, and the first error is thrown.
+  const stop = () => {
+    const steps: (() => void)[] = mine.splice(0).map((watch) => () => watch.destroy());
+    const last = cleanup;
+    cleanup = undefined;
+    if (typeof last === 'function') steps.push(() => untracked(last));
+    let failure: { error: unknown } | undefined;
+    for (const step of steps) {
+      try {
+        step();
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
+  };
   try {
     cleanup = fn();
+  } catch (error) {
+    // No stop function reaches the caller, so what `fn` made would run for ever.
+    stop();
+    throw error;
   } finally {
     root = outer;
   }
-  return () => {
-    if (typeof cleanup === 'function') untracked(cleanup);
-    mine.forEach((watch) => watch.destroy());
-  };
+  return stop;
 }
 
 /**

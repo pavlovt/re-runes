@@ -1,4 +1,4 @@
-import { effectScope } from 'vue';
+import { effectScope, nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effect, effectPre, effectRoot } from '../src/internal.ts';
 
@@ -29,5 +29,19 @@ describe('an $effect that no scope owns', () => {
     expect(orphanWarnings(warn)).toBe(0);
     scope.stop();
     stop();
+  });
+});
+
+describe('stop() of $effect.root', () => {
+  it('stops the effects first, then runs the cleanup of the root, as core does', async () => {
+    const log: string[] = [];
+    const stop = effectRoot(() => {
+      effect(() => () => log.push('effect'));
+      return () => log.push('root');
+    });
+    await nextTick();
+    stop();
+    stop();
+    expect(log).toEqual(['effect', 'root']);
   });
 });
