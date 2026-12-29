@@ -12,7 +12,8 @@ export interface Meta {
   self: object;
   ref: WeakRef<Meta>;
   props: Map<PropertyKey, Signal<number>>;
-  keys: Signal<number>;
+  /** Changes when a key comes or goes. Made when the keys are first followed. */
+  keys: Signal<number> | undefined;
   /** Changes when this object or anything below it changes. */
   version: Signal<number>;
   /** Proxies holding this one, with the number of properties that do. */

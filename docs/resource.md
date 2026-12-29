@@ -682,7 +682,7 @@ Use it when:
 
 ## When `resource` is not enough
 
-[torioki](https://pavlovt.github.io/projects/torioki/docs/re-runes/) has `query` and `action` for rune files in React, Vue and Angular, on an HTTP client with a cache (experimental). Use it when you need:
+[torioki](https://pavlovt.github.io/projects/torioki/docs/re-runes/) has `query` and `action` for rune files in React, Vue and Angular, on an HTTP client with a cache. Use it when you need:
 
 - **Retries with backoff** as an option. With `resource` it is a function that you write, as above.
 - **A persisted cache** that survives a reload, with drops that reach the other tabs.

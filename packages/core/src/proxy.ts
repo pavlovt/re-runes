@@ -97,15 +97,23 @@ export function readName(owner: object, key: ReadKey): string {
   return String(key);
 }
 
-// Copying keeps the caller's object (a prop, say, or a frozen snapshot) unchanged.
-function copy(source: object): object {
+// Copying keeps the caller's object (a prop, say, or a frozen snapshot) unchanged. What is state
+// already goes to `held`, once for each key that has it.
+function copy(source: object, held: unknown[]): object {
   const target = emptyLike(source);
   for (const key of Reflect.ownKeys(source)) {
     if (key === 'length' && Array.isArray(source)) continue;
     const descriptor = Reflect.getOwnPropertyDescriptor(source, key)!;
     if ('value' in descriptor) {
+      const value = unwrap(descriptor.value);
+      if (metaOf(value)) held.push(value);
+      // By far the most: a write costs a fraction of a definition. Not where a prototype has the key, as `__proto__`.
+      if (descriptor.enumerable && !(key in target)) {
+        (target as Record<PropertyKey, unknown>)[key] = value;
+        continue;
+      }
       descriptor.writable = true;
-      descriptor.value = unwrap(descriptor.value);
+      descriptor.value = value;
     }
     descriptor.configurable = true;
     Reflect.defineProperty(target, key, descriptor);
@@ -258,8 +266,7 @@ function sharesLiveAncestor(a: Meta, b: Meta): boolean {
 }
 
 /** The value of a data property, proxying it on first use. */
-function child(meta: Meta, key: PropertyKey): unknown {
-  const descriptor = Reflect.getOwnPropertyDescriptor(meta.target, key)!;
+function child(meta: Meta, key: PropertyKey, descriptor = Reflect.getOwnPropertyDescriptor(meta.target, key)!): unknown {
   const value = descriptor.value;
   warnBuiltIn(value);
   if (!descriptor.writable || !isPlain(value) || metaOf(value)) return value;
@@ -286,7 +293,12 @@ function trackKey(meta: Meta, key: PropertyKey): void {
 }
 
 function trackKeys(meta: Meta): void {
-  if (isTracking()) meta.keys.get();
+  if (!isTracking()) return;
+  if (!meta.keys) {
+    meta.keys = signal(0);
+    nameSource(meta.keys, () => ['keys', Reflect.ownKeys(meta.target)]);
+  }
+  meta.keys.get();
 }
 
 type Method = (this: unknown, ...args: unknown[]) => unknown;
@@ -322,164 +334,176 @@ for (const name of ['includes', 'indexOf', 'lastIndexOf'] as const) {
   });
 }
 
-function handlers(meta: Meta): ProxyHandler<object> {
-  return {
-    get(target, key, receiver) {
-      if (key === META) return meta;
-      const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
-      if (!descriptor) {
-        // Inherited members are not state; a missing key may appear later.
-        if (!(key in target)) trackKey(meta, key);
-        const value = Reflect.get(target, key, receiver);
-        return (Array.isArray(target) && arrayMethods.get(value)) || value;
-      }
-      trackKey(meta, key);
-      if (!('value' in descriptor)) return Reflect.get(target, key, receiver);
-      const value = child(meta, key);
-      if (!snapshotMode()) return value;
-      if (DEV) readHook?.(meta, key);
-      return frozenSnapshot(value);
-    },
+/** One object for each proxy, with its traps on the prototype: closures would be six more for each. */
+class Handler implements ProxyHandler<object> {
+  constructor(private readonly meta: Meta) {}
 
-    has(target, key) {
-      trackKeys(meta);
-      return Reflect.has(target, key);
-    },
+  get(target: object, key: PropertyKey, receiver: unknown): unknown {
+    const { meta } = this;
+    if (key === META) return meta;
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+    if (!descriptor) {
+      // Inherited members are not state; a missing key may appear later.
+      if (!(key in target)) trackKey(meta, key);
+      const value = Reflect.get(target, key, receiver);
+      return (Array.isArray(target) && arrayMethods.get(value)) || value;
+    }
+    trackKey(meta, key);
+    if (!('value' in descriptor)) return Reflect.get(target, key, receiver);
+    const value = child(meta, key, descriptor);
+    if (!snapshotMode()) return value;
+    if (DEV) readHook?.(meta, key);
+    return frozenSnapshot(value);
+  }
 
-    ownKeys(target) {
-      trackKeys(meta);
-      return Reflect.ownKeys(target);
-    },
+  has(target: object, key: PropertyKey): boolean {
+    const { meta } = this;
+    trackKeys(meta);
+    return Reflect.has(target, key);
+  }
 
-    getOwnPropertyDescriptor(target, key) {
-      // A proxy of this one that gives a key has the engine ask for this too, to check the value.
-      // Whoever read the key hears of its descriptor, so another key that comes is not its concern.
-      const own = meta.props.get(key);
-      if (!own || !hasRead(own)) trackKeys(meta);
-      return Reflect.getOwnPropertyDescriptor(target, key);
-    },
+  ownKeys(target: object): (string | symbol)[] {
+    const { meta } = this;
+    trackKeys(meta);
+    return Reflect.ownKeys(target);
+  }
 
-    // Writing must not subscribe the writer; the work happens in defineProperty.
-    set(target, key, value, receiver) {
-      return batch(() => untrack(() => Reflect.set(target, key, value, receiver)));
-    },
+  getOwnPropertyDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
+    const { meta } = this;
+    // A proxy of this one that gives a key has the engine ask for this too, to check the value.
+    // Whoever read the key hears of its descriptor, so another key that comes is not its concern.
+    const own = meta.props.get(key);
+    if (!own || !hasRead(own)) trackKeys(meta);
+    return Reflect.getOwnPropertyDescriptor(target, key);
+  }
 
-    defineProperty(target, key, descriptor) {
-      checkWrite(meta);
-      const existed = Reflect.getOwnPropertyDescriptor(target, key);
-      const oldValue = existed?.value;
-      const oldLength = Array.isArray(target) ? target.length : 0;
-      const kept =
-        'value' in descriptor ? { ...descriptor, value: unwrap(descriptor.value) } : descriptor;
+  // Writing must not subscribe the writer; the work happens in defineProperty.
+  set(target: object, key: PropertyKey, value: unknown, receiver: unknown): boolean {
+    return batch(() => untrack(() => Reflect.set(target, key, value, receiver)));
+  }
 
-      // Reject non-configurable, non-writable properties holding a proxy so `get` in
-      // snapshotMode never violates the Proxy invariant by returning a snapshot.
-      const isAccessor =
-        'get' in kept ||
-        'set' in kept ||
-        (existed !== undefined &&
-          !('value' in existed) &&
-          !('value' in kept) &&
-          !('writable' in kept));
-      if (!isAccessor) {
-        const nextValue = 'value' in kept ? kept.value : existed?.value;
-        const nextWritable =
-          'writable' in kept
-            ? Boolean(kept.writable)
-            : existed && 'value' in existed
-              ? Boolean(existed.writable)
-              : false;
-        const nextConfigurable =
-          'configurable' in kept ? Boolean(kept.configurable) : existed ? Boolean(existed.configurable) : false;
-        if (!nextConfigurable && !nextWritable && metaOf(nextValue) !== undefined) return false;
-      }
+  defineProperty(target: object, key: PropertyKey, descriptor: PropertyDescriptor): boolean {
+    const { meta } = this;
+    checkWrite(meta);
+    const existed = Reflect.getOwnPropertyDescriptor(target, key);
+    const oldValue = existed?.value;
+    const oldLength = Array.isArray(target) ? target.length : 0;
+    const kept =
+      'value' in descriptor ? { ...descriptor, value: unwrap(descriptor.value) } : descriptor;
 
-      // Shrinking an array drops elements without calling deleteProperty.
-      const dropped: [string, unknown][] = [];
-      if (Array.isArray(target) && key === 'length' && 'value' in kept) {
-        const nextLength = +(kept.value as number);
-        kept.value = nextLength;
-        if (nextLength >>> 0 === nextLength && nextLength < oldLength) {
-          if (oldLength - nextLength <= 64) {
-            for (let i = nextLength; i < oldLength; i++) {
-              const k = String(i);
-              if (Object.prototype.hasOwnProperty.call(target, k)) {
-                dropped.push([k, ownValue(target, k)]);
-              }
+    // Reject non-configurable, non-writable properties holding a proxy so `get` in
+    // snapshotMode never violates the Proxy invariant by returning a snapshot.
+    const isAccessor =
+      'get' in kept ||
+      'set' in kept ||
+      (existed !== undefined &&
+        !('value' in existed) &&
+        !('value' in kept) &&
+        !('writable' in kept));
+    if (!isAccessor) {
+      const nextValue = 'value' in kept ? kept.value : existed?.value;
+      const nextWritable =
+        'writable' in kept
+          ? Boolean(kept.writable)
+          : existed && 'value' in existed
+            ? Boolean(existed.writable)
+            : false;
+      const nextConfigurable =
+        'configurable' in kept ? Boolean(kept.configurable) : existed ? Boolean(existed.configurable) : false;
+      if (!nextConfigurable && !nextWritable && metaOf(nextValue) !== undefined) return false;
+    }
+
+    // Shrinking an array drops elements without calling deleteProperty.
+    const dropped: [string, unknown][] = [];
+    if (Array.isArray(target) && key === 'length' && 'value' in kept) {
+      const nextLength = +(kept.value as number);
+      kept.value = nextLength;
+      if (nextLength >>> 0 === nextLength && nextLength < oldLength) {
+        if (oldLength - nextLength <= 64) {
+          for (let i = nextLength; i < oldLength; i++) {
+            const k = String(i);
+            if (Object.prototype.hasOwnProperty.call(target, k)) {
+              dropped.push([k, ownValue(target, k)]);
             }
-          } else {
-            for (const k of Reflect.ownKeys(target)) {
-              if (typeof k !== 'string') continue;
-              const idx = Number(k);
-              if (idx >>> 0 === idx && idx >= nextLength && idx < oldLength && String(idx) === k) {
-                dropped.push([k, ownValue(target, k)]);
-              }
+          }
+        } else {
+          for (const k of Reflect.ownKeys(target)) {
+            if (typeof k !== 'string') continue;
+            const idx = Number(k);
+            if (idx >>> 0 === idx && idx >= nextLength && idx < oldLength && String(idx) === k) {
+              dropped.push([k, ownValue(target, k)]);
             }
           }
         }
       }
+    }
 
-      if (!Reflect.defineProperty(target, key, kept)) return false;
+    if (!Reflect.defineProperty(target, key, kept)) return false;
 
-      const after = Reflect.getOwnPropertyDescriptor(target, key);
-      const newValue = after?.value;
-      if (
-        existed &&
-        after &&
-        'value' in existed &&
-        'value' in after &&
-        existed.enumerable === after.enumerable &&
-        existed.writable === after.writable &&
-        existed.configurable === after.configurable &&
-        Object.is(existed.value, after.value)
-      ) {
-        return true;
+    const after = Reflect.getOwnPropertyDescriptor(target, key);
+    const newValue = after?.value;
+    if (
+      existed &&
+      after &&
+      'value' in existed &&
+      'value' in after &&
+      existed.enumerable === after.enumerable &&
+      existed.writable === after.writable &&
+      existed.configurable === after.configurable &&
+      Object.is(existed.value, after.value)
+    ) {
+      return true;
+    }
+
+    batch(() => {
+      if (Array.isArray(target) && key !== 'length' && target.length !== oldLength) {
+        bump(meta.props.get('length'));
       }
-
-      batch(() => {
-        if (Array.isArray(target) && key !== 'length' && target.length !== oldLength) {
-          bump(meta.props.get('length'));
-        }
-        unlink(oldValue, meta);
-        link(newValue, meta);
-        for (const [index, value] of dropped) {
-          unlink(value, meta);
-          dropProp(meta, index);
-        }
-        bump(meta.props.get(key));
-        if (
-          !existed ||
-          !after ||
-          dropped.length > 0 ||
-          existed.enumerable !== after.enumerable ||
-          existed.writable !== after.writable ||
-          existed.configurable !== after.configurable ||
-          ('value' in existed) !== ('value' in after)
-        ) {
-          bump(meta.keys);
-        }
-        invalidate(meta);
-      });
-      return true;
-    },
-
-    deleteProperty(target, key) {
-      if (!Object.prototype.hasOwnProperty.call(target, key)) return true;
-      checkWrite(meta);
-      const oldValue = ownValue(target, key);
-      if (!Reflect.deleteProperty(target, key)) return false;
-      batch(() => {
-        unlink(oldValue, meta);
-        dropProp(meta, key);
+      unlink(oldValue, meta);
+      link(newValue, meta);
+      for (const [index, value] of dropped) {
+        unlink(value, meta);
+        dropProp(meta, index);
+      }
+      bump(meta.props.get(key));
+      if (
+        !existed ||
+        !after ||
+        dropped.length > 0 ||
+        existed.enumerable !== after.enumerable ||
+        existed.writable !== after.writable ||
+        existed.configurable !== after.configurable ||
+        ('value' in existed) !== ('value' in after)
+      ) {
         bump(meta.keys);
-        invalidate(meta);
-      });
-      return true;
-    },
+      }
+      invalidate(meta);
+    });
+    return true;
+  }
 
-    preventExtensions: () => false,
-    setPrototypeOf: () => false,
-  };
+  deleteProperty(target: object, key: PropertyKey): boolean {
+    const { meta } = this;
+    if (!Object.prototype.hasOwnProperty.call(target, key)) return true;
+    checkWrite(meta);
+    const oldValue = ownValue(target, key);
+    if (!Reflect.deleteProperty(target, key)) return false;
+    batch(() => {
+      unlink(oldValue, meta);
+      dropProp(meta, key);
+      bump(meta.keys);
+      invalidate(meta);
+    });
+    return true;
+  }
+
+  preventExtensions(): boolean {
+    return false;
+  }
+
+  setPrototypeOf(): boolean {
+    return false;
+  }
 }
 
 /**
@@ -610,7 +634,7 @@ function createMeta(
     self: target,
     ref: undefined as unknown as WeakRef<Meta>,
     props: new Map(),
-    keys: signal(0),
+    keys: undefined,
     version: fields ? new HoldingSignal(() => meta) : signal(0),
     parents: new Map(),
     frozen: null,
@@ -622,17 +646,17 @@ function createMeta(
 }
 
 function createProxy(source: object, up?: Meta): object {
-  const target = copy(source);
+  const held: unknown[] = [];
+  const target = copy(source, held);
   const seen = up ? up.seen! : new WeakMap<object, WeakRef<Meta>>();
   const meta = createMeta(target, seen);
   meta.root = up ? up.root! : meta.ref;
   if (up) inherit(up, meta);
   else created(meta);
-  nameSource(meta.keys, () => ['keys', Reflect.ownKeys(meta.target)]);
   nameSource(meta.version, () => ['anything inside', snapshot(meta.self)]);
   // Proxies that were already inside the source object.
-  for (const key of Reflect.ownKeys(meta.target)) link(ownValue(meta.target, key), meta);
-  meta.self = new Proxy(meta.target, handlers(meta));
+  for (const value of held) link(value, meta);
+  meta.self = new Proxy(meta.target, new Handler(meta));
   seen.set(source, meta.ref);
   return meta.self;
 }

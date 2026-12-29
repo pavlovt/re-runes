@@ -625,6 +625,20 @@ What M61 found, checked by the review against `packages/core`:
 | 7 | Smaller: two resources with one query share nothing; no debounce; no router, and `searchParam` does not hear `pushState` | written in the example |
 | 8 | `set()` of a part of an answer (the live stock) restamps the whole answer as fresh, so an old price can be shown (point 4 again) | none |
 
+### M63 — What an audit of three stores asked for
+
+Hino's stores in React, Vue and Angular (M52 there) were built with 0.15.0 and audited on 2026-12-29 (`AUDIT-APPS.md` in that repository). Five of its suggestions are for re-runes. The decisions are in `DESIGN.md`, "Decisions from M63".
+
+**Result (2026-12-29): built, not released.**
+
+1. `begin()` of a resource and of a group: a write whose late answer is refused.
+2. `resourceGroup(name, { clearOnRestore, tabs })`: cleared when the page comes from the back/forward cache, and in the other tabs. Tried in Chrome with two tabs and a restored page.
+3. `resource(…, { when })`: asks only while a condition holds.
+4. `@re-runes/core/runes`: one rune file for the three frameworks. The examples for Vite, Next.js, Vue and Angular passed their browser tests with their rune files changed to it; the examples themselves keep the names of their packages.
+5. Making and first reading deep state costs about 40 % less than it did. It is still 2.5 to 4 times Vue's, for the reasons in `DESIGN.md`.
+
+Left out: a write of a group that knows by itself which resources a mutation changed; hearing a sign-in that no `clear()` announces, which still needs the user in the answer; an ESLint plugin for Vue and Angular. Not tried: a rune file in a pnpm workspace with Angular or Next.js, where the framework packages must be listed in the shared package. The size budget of core went from 31,500 to 35,000 B; about 1,900 B of that are the stand-ins of `@re-runes/core/runes` and the part of the Vite plugin that replaces them, which no app loads.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
