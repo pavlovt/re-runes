@@ -100,6 +100,29 @@ describe('follow', () => {
     stop();
   });
 
+  test('an `invalidate()` as it starts has the answer asked for again: what was missed while nobody read', async () => {
+    let asked = 0;
+    let missed = false;
+    const todos = resource(async () => ++asked, {
+      staleTime: Infinity,
+      // As a client with a cache does: it was not listening, so it looks whether something was dropped.
+      follow: (made) => {
+        if (missed) void made.invalidate();
+      },
+    });
+    let stop = effect(() => void todos.current);
+    await settle();
+    expect(todos.current).toBe(1);
+    stop();
+    await settle();
+
+    missed = true;
+    stop = effect(() => void todos.current);
+    await settle();
+    expect([asked, todos.current]).toEqual([2, 2]);
+    stop();
+  });
+
   test('is not ended by clear()', async () => {
     const { todos, read, counts } = list();
     const stop = read();

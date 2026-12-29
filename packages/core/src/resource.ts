@@ -595,13 +595,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#move(this.#evaluate(), kind);
     });
     const unlisten = this.#listen();
-    // After the effect, so that the source value that is shown is known to what follows.
-    const unfollow = this.#followed(() => this.#follow?.(this as unknown as Resource<T>));
+    const following: { end?: Cleanup | void } = {};
     this.#stopEffect = () => {
       stopEffect();
       unlisten?.();
-      if (unfollow) this.#followed(unfollow);
+      if (following.end) this.#followed(following.end);
     };
+    // After the effect, so that the source value that is shown is known to what follows. And after
+    // `#stopEffect` is there: an `invalidate()` as it starts, for what was missed while nobody
+    // read, fetches only for a resource that is followed.
+    following.end = this.#followed(() => this.#follow?.(this as unknown as Resource<T>));
   }
 
   /** The last reader went. Another one may come in the same commit, so wait a task. */
