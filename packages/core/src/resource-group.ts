@@ -47,8 +47,72 @@ interface Member {
   clear(): void;
 }
 
+export interface ResourceGroupOptions {
+  /**
+   * `clear()` when the browser shows the page again from its back/forward cache. Such a page comes
+   * back with its memory of then, and the user may have signed out since. Default `false`.
+   */
+  clearOnRestore?: boolean;
+  /**
+   * Passes `clear()` on to the groups that have the same name here, in the other tabs of this
+   * origin, and theirs to this one. Every app of the origin hears the name, so begin it with that of
+   * your app: `'shop/visitor'`. A page in the back/forward cache hears nothing, so it is cleared
+   * when it is restored, as with `clearOnRestore`.
+   */
+  tabs?: string;
+}
+
 /** How a resource joins a group: not for apps, which give the `groups` option. */
 export const JOIN = Symbol('re-runes.join');
+
+/** The groups of a resource: one that only its members know must live as long as they do, to hear. */
+const joined = new WeakMap<Member, ResourceGroup[]>();
+
+/** Stops the listeners of a group that nothing holds any more. */
+const unheard = /* @__PURE__ */ new FinalizationRegistry<() => void>((stop) => stop());
+
+/**
+ * Listens for a group, and gives what tells the other tabs. It holds the group weakly. The channel
+ * is closed while the page is in the back/forward cache, since a browser may refuse to keep a page
+ * with an open one.
+ */
+function listen(group: ResourceGroup, clear: (group: ResourceGroup) => void, tabs: string | undefined): () => void {
+  const ref = new WeakRef(group);
+  const heard = () => {
+    const live = ref.deref();
+    if (live) clear(live);
+  };
+  let channel: BroadcastChannel | undefined;
+  const open = () => {
+    if (tabs === undefined || channel || typeof BroadcastChannel === 'undefined') return;
+    try {
+      channel = new BroadcastChannel(`re-runes:clear:${tabs}`);
+    } catch {
+      // A page that may not store anything, such as one in a sandboxed frame.
+      return;
+    }
+    // Node's keeps the process alive, which a test with a DOM would wait for.
+    (channel as { unref?: () => void }).unref?.();
+    channel.onmessage = heard;
+  };
+  const close = () => {
+    channel?.close();
+    channel = undefined;
+  };
+  const shown = (event: PageTransitionEvent) => {
+    open();
+    if (event.persisted) heard();
+  };
+  window.addEventListener('pageshow', shown);
+  window.addEventListener('pagehide', close);
+  open();
+  unheard.register(group, () => {
+    close();
+    window.removeEventListener('pageshow', shown);
+    window.removeEventListener('pagehide', close);
+  });
+  return () => channel?.postMessage(0);
+}
 
 /**
  * Resources that are invalidated or cleared together, however many there are and wherever they
@@ -64,14 +128,28 @@ export class ResourceGroup {
   readonly #members = new Set<WeakRef<Member>>();
   readonly #gone = new FinalizationRegistry<WeakRef<Member>>((ref) => this.#members.delete(ref));
 
-  constructor(name: string) {
+  /** Tells the other tabs of a `clear()`. */
+  readonly #tell: (() => void) | undefined;
+
+  constructor(name: string, options?: ResourceGroupOptions) {
     this.name = name;
+    const tabs = options?.tabs;
+    if (tabs !== undefined && (typeof tabs !== 'string' || !tabs)) {
+      throw new TypeError(
+        `re-runes: the tabs option of the group "${name}" takes the name that the groups of the other tabs have, ` +
+          "which every app of the origin hears: tabs: 'my-app/visitor'.",
+      );
+    }
+    if ((options?.clearOnRestore || tabs) && typeof document !== 'undefined' && typeof window !== 'undefined') {
+      this.#tell = listen(this, (group) => group.#clear(), tabs);
+    }
   }
 
   [JOIN](member: Member): void {
     const ref = new WeakRef(member);
     this.#members.add(ref);
     this.#gone.register(member, ref);
+    if (this.#tell) joined.set(member, [...(joined.get(member) ?? []), this]);
   }
 
   /**
@@ -100,8 +178,17 @@ export class ResourceGroup {
     };
   }
 
-  /** `clear()` of each member, for data of a visitor who goes. */
+  /** `clear()` of each member, for data of a visitor who goes. With `tabs`, in the other tabs too. */
   clear(): void {
+    try {
+      this.#clear();
+    } finally {
+      this.#tell?.();
+    }
+  }
+
+  /** Without telling the other tabs, which would tell this one again. */
+  #clear(): void {
     // On a server the group is shared by every request, and one must not refuse the writes of another.
     if (typeof document !== 'undefined') this.#cleared = lastWrite();
     this.#each((member) => member.clear());
@@ -126,6 +213,6 @@ export class ResourceGroup {
 }
 
 /** Makes a group: `const visitor = resourceGroup('visitor')`, then `resource(…, { groups: [visitor] })`. */
-export function resourceGroup(name: string): ResourceGroup {
-  return new ResourceGroup(name);
+export function resourceGroup(name: string, options?: ResourceGroupOptions): ResourceGroup {
+  return new ResourceGroup(name, options);
 }

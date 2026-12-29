@@ -209,6 +209,35 @@ export function signOut() {
 
 `clear()` also forgets `initial` as the answer for the first source value and what `load()` or `hydrate` gave. If something reads the resource when it is called, the current source value is fetched again; with the source `undefined` there is nothing to fetch. That request is sent in a microtask, just after the code that called `clear()`. If the last component that reads the resource is gone by then, nothing is sent. In React that is so when the route is changed just before `clear()` and is rendered at once; in a transition (`startTransition`, as many routers do), or with a router that changes the route later, the old page is still there and its request is sent. In Vue it is so for a resource made in the `setup` of the page that is left. In Angular, which renders in a later task, and for a resource made at module level in Vue, the request is sent. To be sure, wait until the next page is shown before you call `clear()`, or give the resource a source that is `undefined` when nobody is signed in. On the server it empties the cache and fetches nothing.
 
+### Another tab, and the Back button
+
+`clear()` acts in the page that calls it. Two pages may still show the data of a user who has gone: another tab of the same site, and a page that the browser restores from its back/forward cache, which comes back with the memory that it had. A group of what belongs to the user takes care of both:
+
+```ts file=visitor.rune.ts
+import { resource, resourceGroup } from '@re-runes/react/reactivity';
+
+export const visitor = resourceGroup('visitor', { clearOnRestore: true, tabs: 'my-shop/visitor' });
+
+export const invoices = resource(
+  ({ signal }) => fetch('/api/invoices', { signal }).then((r) => r.json() as Promise<string[]>),
+  { groups: [visitor] },
+);
+
+export async function leave() {
+  await fetch('/api/session', { method: 'DELETE' });
+  // Here, and in every other tab that has the shop open.
+  visitor.clear();
+}
+```
+
+- **`clearOnRestore: true`** clears the group when the page comes back from the back/forward cache (the `pageshow` event with `persisted`). What is on the screen is fetched again. A page that is loaded in the usual way is not touched. The other tabs are not told.
+- **`tabs`** passes each `clear()` of the group on to the groups with the same `tabs` name in the other tabs, through a [`BroadcastChannel`](https://developer.mozilla.org/docs/Web/API/BroadcastChannel). A tab that hears it does not pass it on again. Only `clear()` of the group is passed on: not `invalidate()`, and not `clear()` of one resource.
+- **The name is heard by the whole origin**, so by every app at that address: begin it with the name of your app. That is why it is not taken from the name of the group.
+- A page in the back/forward cache hears nothing from other tabs, so `tabs` clears on restore too, with or without `clearOnRestore`.
+- Call `clear()` when the server has ended the session, or has begun the next one: the other tabs ask at once.
+- It hears what calls `clear()`, and nothing else. When a session ends or changes in another way (it expires, or another app on the origin signs in), compare the user in the answer of your fetcher.
+- On a server the two options do nothing. In a browser without `BroadcastChannel`, `tabs` does no more than `clearOnRestore`.
+
 ## Writing data
 
 A write is a plain async function. Send it, and then tell the resource. `invalidate()` fetches the lists again, `refetch()` the current one, and `set()` shows what you already know. Nothing else is needed: there is no mutation object.
@@ -378,6 +407,7 @@ export async function signOut() {
 }
 ```
 
+- `resourceGroup(name, options)` can also clear its members in other tabs, and when the browser restores the page: see [Another tab, and the Back button](#another-tab-and-the-back-button).
 - `invalidate()` and `clear()` call the same method of each member. The promise of `invalidate()` ends when all of the requests have (a request that was replaced meanwhile is not waited for).
 - To keep the answer that a write gave for one member, call `set()` on it after `invalidate()` of the group: no request is made for that one.
 - A group is an object that you import, not a name: `groups: ['visitor']` is a TypeScript error and throws. Two groups with the same name are two groups.

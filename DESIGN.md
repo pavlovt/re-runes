@@ -478,6 +478,9 @@ A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e
 - **The order is kept by source value, and at most `max` of them.** For one that was forgotten, the highest forgotten number stands: an old write is then refused, though it may have been right, and never the other way round.
 - **`for` is required by the types where there is a source.** Falling back to the source value of now is the fault that `for` was made for, and falling back to that of `begin()` would make a group's write, which knows no resource yet, differ from a resource's. The types can be loosened later, not tightened.
 - **On a server `clear()` of a group refuses nothing**: the group is shared by every request there.
+- **`tabs` is a name, not `true`.** The channel is shared by the whole origin, and names of groups such as `visitor` are the same in many apps. The group's own name is for a debugger and says nothing about identity.
+- **The channel is closed on `pagehide` and opened on `pageshow`.** A browser may keep a page with an open `BroadcastChannel` out of the back/forward cache. A restored page has then missed what was sent, so `tabs` clears on restore as well.
+- **The listeners hold the group weakly, and members hold such a group.** A group made inline in `groups` still hears, and one of a module that was replaced in development goes.
 
 ## Build integration
 

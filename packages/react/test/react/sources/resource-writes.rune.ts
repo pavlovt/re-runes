@@ -4,7 +4,7 @@ import { resource, resourceGroup, searchParam } from '@re-runes/react/reactivity
 export const page = searchParam('page', { default: 1, parse: Number });
 export const route = $state({ id: 'shirt' });
 export const asked: string[] = [];
-export const visitor = resourceGroup('visitor');
+export const visitor = resourceGroup('visitor', { clearOnRestore: true });
 
 export const product = resource(
   () => route.id,

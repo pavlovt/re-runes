@@ -105,7 +105,7 @@ const AddToCart = graphql(`
 `);
 
 /** What belongs to one user. */
-export const visitor = resourceGroup('visitor');
+export const visitor = resourceGroup('visitor', { clearOnRestore: true, tabs: 'my-shop/visitor' });
 
 export const cart = resource(({ signal }) => gql.send(CartDetails, {}, { signal }), { groups: [visitor] });
 
@@ -201,17 +201,9 @@ Answers come in any order, and `set()` does not know which mutation was sent lat
 
 Make a group of those resources and call its `clear()` when another user signs in or out: see [Data that belongs to a user](resource.md#data-that-belongs-to-a-user).
 
-A page that the browser restores from its back/forward cache comes back with its memory, so with the data of then, although the user may have signed out since. No request is made for it. Clear it on `pageshow`, in code that runs in the browser only:
+A page that the browser restores from its back/forward cache comes back with its memory, so with the data of then, although the user may have signed out since. No request is made for it. Another tab does not hear of the sign-out either. The options `clearOnRestore` and `tabs` of the group, as [above](#with-hinojsclient-and-gqltada), clear it in both cases: see [Another tab, and the Back button](resource.md#another-tab-and-the-back-button).
 
-```ts file=restored.ts
-import { visitor } from './cart.rune';
-
-window.addEventListener('pageshow', (event) => {
-  if (event.persisted) visitor.clear();
-});
-```
-
-`clear()` asks again for what is on the screen. A resource that is not in the group, such as one for the header with the user's name, needs a `clear()` of its own here: `invalidate()` keeps showing the old name while the request runs, and for good when it fails.
+`clear()` asks again for what is on the screen. A resource that is not in the group, such as one for the header with the user's name, belongs in the group too, or needs a `clear()` of its own: `invalidate()` keeps showing the old name while the request runs, and for good when it fails.
 
 ## Subscriptions
 

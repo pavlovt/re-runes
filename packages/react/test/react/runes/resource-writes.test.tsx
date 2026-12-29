@@ -49,6 +49,11 @@ test('a pushed part, a late answer of a write, and a group', async () => {
     expect([left.cleared, left.set(cart, { lines: 9 })]).toEqual([true, false]);
   });
   expect(text('product')).toBe('shirt 5, cart 1');
+
+  // The browser shows the page again from its back/forward cache.
+  act(() => cart.set({ lines: 8 }));
+  await act(async () => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+  expect(text('product')).toBe('shirt 5, cart 1');
 });
 
 const listeners = new Set<() => void>();

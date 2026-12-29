@@ -94,6 +94,7 @@ See [reactivity](reactivity.md) and [`resource`](resource.md). `Persisted`, `Res
 - type `ResourceOptions`
 - type `ResourceContext`
 - type `ResourceDehydrated`
+- type `ResourceGroupOptions`
 - type `ResourceGroupWrite`
 - type `ResourceWrite`
 - type `ResourceIdle`

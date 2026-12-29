@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const budgets = { core: 32500, react: 49500, vue: 11000, angular: 8300, transform: 12000 };
+const budgets = { core: 33000, react: 49500, vue: 11000, angular: 8300, transform: 12000 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

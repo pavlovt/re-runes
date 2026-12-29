@@ -13,7 +13,7 @@ const tick = async () => {
 it('a pushed part, a late answer of a write, and a group', async () => {
   const id = ref('shirt');
   const asked: string[] = [];
-  const visitor = resourceGroup('visitor');
+  const visitor = resourceGroup('visitor', { clearOnRestore: true });
   expectTypeOf(visitor).toEqualTypeOf<ResourceGroup>();
   const product = resource(
     () => id.value,
@@ -66,6 +66,12 @@ it('a pushed part, a late answer of a write, and a group', async () => {
   const left = visitor.begin();
   visitor.clear();
   expect([left.cleared, left.set(cart, { lines: 9 })]).toEqual([true, false]);
+  await tick();
+  expect(text()).toBe('shirt 5, cart 1');
+
+  // The browser shows the page again from its back/forward cache.
+  cart.set({ lines: 8 });
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
   await tick();
   expect(text()).toBe('shirt 5, cart 1');
 

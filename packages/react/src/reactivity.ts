@@ -24,6 +24,7 @@ export {
   type PersistedOptions,
   type ResourceContext,
   type ResourceDehydrated,
+  type ResourceGroupOptions,
   type ResourceGroupWrite,
   type ResourceIdle,
   type ResourceOptions,
