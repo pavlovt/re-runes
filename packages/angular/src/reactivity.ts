@@ -7,6 +7,7 @@ import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 import { DEV } from './dev';
 
+export { ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
 export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
@@ -173,7 +174,7 @@ function followedArgs(args: unknown[]): [never, never, never] {
 }
 
 /** Server data followed by Angular: `current`, `loading` and `error` are reads, the methods are not. */
-export class Resource<T, Current extends T | undefined = T | undefined> extends core.Resource<T, Current> {
+export class Resource<T, Current extends T | undefined = T | undefined, Source = unknown> extends core.Resource<T, Current, Source> {
   constructor(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>);
   constructor(
     source: () => unknown,
@@ -190,20 +191,20 @@ export class Resource<T, Current extends T | undefined = T | undefined> extends 
 export function resource<T>(
   fetcher: (context: core.ResourceContext) => Promise<T>,
   options: core.ResourceOptions<T> & { initial: NoInfer<T> },
-): core.Resource<T, T>;
-export function resource<T>(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>): core.Resource<T>;
+): core.Resource<T, T, never>;
+export function resource<T>(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>): core.Resource<T, T | undefined, never>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,
   options: core.ResourceOptions<T> & { initial: NoInfer<T> },
-): core.Resource<T, T>;
+): core.Resource<T, T, Exclude<S, core.ResourceIdle>>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, core.ResourceIdle>, context: core.ResourceContext) => Promise<T>,
   options?: core.ResourceOptions<T>,
-): core.Resource<T>;
-export function resource(...args: unknown[]): core.Resource<unknown> {
-  return new (Resource as new (...args: unknown[]) => Resource<unknown>)(...args);
+): core.Resource<T, T | undefined, Exclude<S, core.ResourceIdle>>;
+export function resource(...args: unknown[]): core.Resource<any, any, any> {
+  return new (Resource as new (...args: unknown[]) => Resource<any, any, any>)(...args);
 }
 
 /** Whether a media query matches, followed while its component lives. */

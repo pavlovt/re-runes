@@ -6,6 +6,7 @@
 import { type Cleanup, batch, effect, probe, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
+import { JOIN, ResourceGroup } from './resource-group';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -48,6 +49,8 @@ export interface ResourceOptions<T> {
   refetchOnFocus?: boolean;
   /** Names the resource in error messages. Default: the name of the source function. */
   name?: string;
+  /** What it is invalidated and cleared with: groups that `resourceGroup()` made. */
+  groups?: readonly ResourceGroup[];
   /**
    * What `dehydrate()` gave on the server. It becomes the answer for its source
    * value, if that is the first source value here, and is fresh for the first start
@@ -151,7 +154,7 @@ interface Request {
 }
 
 /** Why the source was looked at. */
-type Kind = 'start' | 'rerun' | 'refetch' | 'focus' | 'load' | 'set' | 'clear';
+type Kind = 'start' | 'rerun' | 'refetch' | 'invalidate' | 'focus' | 'load' | 'set' | 'clear';
 
 /** A source value: `undefined` is idle, `null` is a source that threw (the request reports it). */
 type Key = string | null | undefined;
@@ -168,9 +171,10 @@ type Key = string | null | undefined;
  *
  * `current`, `loading` and `error` change one version: a reader of one of them runs
  * again when another changes. `Current` is the type of `current`: `T` when `resource()`
- * is given an `initial` that cannot be `undefined`, `T | undefined` otherwise.
+ * is given an `initial` that cannot be `undefined`, `T | undefined` otherwise. `Source` is
+ * what the source gives when it is not idle, which `for` of `set` and `update` takes.
  */
-export class Resource<T, Current extends T | undefined = T | undefined> {
+export class Resource<T, Current extends T | undefined = T | undefined, Source = unknown> {
   readonly #source: (() => unknown) | undefined;
   readonly #fetcher: (...args: any[]) => Promise<T>;
   readonly #name: string;
@@ -269,6 +273,16 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
       // A Server Component makes one for its request, and renders once.
       onServer(),
     );
+    for (const group of options?.groups ?? []) {
+      if (!(group instanceof ResourceGroup)) {
+        throw new TypeError(
+          `re-runes: the groups option of ${this.#name} takes what resourceGroup() gives, such as ` +
+            "const orders = resourceGroup('orders'), not a name.",
+        );
+      }
+      // A group of a module would lead from one request to the resources of another.
+      if (!onServer()) group[JOIN](this);
+    }
   }
 
   /** The data of the current source value, or `initial` (`undefined` without it) if it has none. */
@@ -356,7 +370,8 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
   /**
    * Marks every cached answer stale, so that it is fetched again when its source
    * value is read next. If something reads the resource now, the current one is
-   * fetched again at once.
+   * fetched again as soon as the code that is running has ended, unless the reader has
+   * gone by then. Several calls make one request, and a `set` after it makes none.
    */
   invalidate(): Promise<void> {
     for (const entry of this.#entries.values()) entry.stale = true;
@@ -366,7 +381,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
       this.#write(() => (this.#loading = this.#projected()));
     }
     if (onServer() || !this.#stopEffect || this.#stopping) return Promise.resolve();
-    return this.refetch();
+    return untrack(() => this.#sync('invalidate'));
   }
 
   /**
@@ -397,19 +412,53 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
 
   /**
    * Writes the data of the current source value, for an optimistic update or the
-   * answer to a write. A request that is running is dropped: its answer would
-   * overwrite this one.
+   * answer to a write. It is as fresh as an answer, and a request that is running is
+   * dropped: its answer would overwrite this one.
+   *
+   * After an `await` the source may have moved on. `for` says which source value the data
+   * belongs to: it is kept for that one, and shown only if it is the current one. Nothing is
+   * written for a value that means "do not fetch".
    */
-  set(value: T): void {
+  set(value: T, options?: { for: Source }): void {
     this.#state.check();
-    // With no reader the source may have moved since: write under the key that it gives now.
-    if (!this.#stopEffect) untrack(() => this.#sync('set'));
+    const key = this.#written(options);
+    if (options && key !== this.#key) {
+      if (typeof key === 'string') this.#store(key, value);
+      return;
+    }
+    if (options && key === undefined) return;
     this.#cancel();
     this.#write(() => {
       this.#current = value;
       this.#error = undefined;
       this.#loading = false;
       if (typeof this.#key === 'string') this.#store(this.#key, value);
+    });
+  }
+
+  /**
+   * Changes the answer of the current source value, or of the one that `for` names, when only
+   * a part of it is known: a price that was pushed, a line of a list. The answer stays as old as
+   * it was, so it is fetched again when it would have been, and a request that is running goes on
+   * and replaces it. `fn` is given the answer and returns the next one, without changing the one
+   * it is given. With no answer for that source value it is not called.
+   */
+  update(fn: (current: T) => T, options?: { for: Source }): void {
+    this.#state.check();
+    const key = this.#written(options);
+    const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
+    if (!entry) return;
+    const next = untrack(() => fn(entry.value));
+    entry.value = next;
+    if (key === this.#key) this.#write(() => (this.#current = next));
+  }
+
+  /** The key that a write is for. With no reader the source may have moved since: the current one is what it gives now. */
+  #written(options: { for: unknown } | undefined): Key {
+    return untrack(() => {
+      if (!this.#stopEffect) void this.#sync('set');
+      if (!options) return this.#key;
+      return isIdle(options.for) ? undefined : this.#keyOf(options.for);
     });
   }
 
@@ -555,6 +604,8 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
   #store(key: string, value: T, seeded = false): void {
     this.#entries.delete(key);
     this.#entries.set(key, { value, at: Date.now(), stale: false, seeded });
+    // One that is not shown must not push out the one that is.
+    if (key !== this.#key && typeof this.#key === 'string') this.#touch(this.#key);
     while (this.#entries.size > this.#max) this.#entries.delete(this.#entries.keys().next().value!);
   }
 
@@ -604,7 +655,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
       // What hydration gave was for the first start only.
       this.#spend(this.#key);
       need = key !== undefined && this.#isMissing(key);
-    } else if (kind === 'refetch' || kind === 'load' || kind === 'clear') {
+    } else if (kind === 'refetch' || kind === 'invalidate' || kind === 'load' || kind === 'clear') {
       need = key !== undefined;
     } else if (kind === 'rerun') {
       // The source read something that changed, and gives the same value.
@@ -621,7 +672,8 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
         this.#error = undefined;
         this.#key = key;
       }
-      if (need) this.#fetch(key, kind === 'clear' ? this.#later(launch) : launch, kind === 'load');
+      const later = kind === 'clear' || kind === 'invalidate';
+      if (need) this.#fetch(key, later ? this.#later(launch) : launch, kind === 'load');
       this.#loading = key !== undefined && this.#request !== undefined;
     });
   }
@@ -692,21 +744,21 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
 export function resource<T>(
   fetcher: (context: ResourceContext) => Promise<T>,
   options: ResourceOptions<T> & { initial: NoInfer<T> },
-): Resource<T, T>;
+): Resource<T, T, never>;
 export function resource<T>(
   fetcher: (context: ResourceContext) => Promise<T>,
   options?: ResourceOptions<T>,
-): Resource<T>;
+): Resource<T, T | undefined, never>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, ResourceIdle>, context: ResourceContext) => Promise<T>,
   options: ResourceOptions<T> & { initial: NoInfer<T> },
-): Resource<T, T>;
+): Resource<T, T, Exclude<S, ResourceIdle>>;
 export function resource<S, T>(
   source: () => S,
   fetcher: (source: Exclude<S, ResourceIdle>, context: ResourceContext) => Promise<T>,
   options?: ResourceOptions<T>,
-): Resource<T>;
-export function resource(first: any, second?: any, third?: any): Resource<unknown> {
+): Resource<T, T | undefined, Exclude<S, ResourceIdle>>;
+export function resource(first: any, second?: any, third?: any): Resource<any, any, any> {
   return new Resource(first, second, third);
 }

@@ -72,7 +72,7 @@ The `react-server` form of this entry has the same names.
 
 ### `@re-runes/react/reactivity`, `@re-runes/vue/reactivity`, `@re-runes/angular/reactivity`
 
-See [reactivity](reactivity.md) and [`resource`](resource.md). `Persisted`, `Resource` and `SearchParam` are what `persisted`, `resource`, `searchParam` and `entryState` give; making one with `new`, and testing with `instanceof`, are not promised.
+See [reactivity](reactivity.md) and [`resource`](resource.md). `Persisted`, `Resource`, `ResourceGroup` and `SearchParam` are what `persisted`, `resource`, `resourceGroup`, `searchParam` and `entryState` give; making one with `new`, and testing with `instanceof`, are not promised.
 
 - `ReactiveMap`
 - `ReactiveSet`
@@ -82,9 +82,11 @@ See [reactivity](reactivity.md) and [`resource`](resource.md). `Persisted`, `Res
 - `MediaQuery`
 - `Persisted`
 - `Resource`
+- `ResourceGroup`
 - `SearchParam`
 - `persisted`
 - `resource`
+- `resourceGroup`
 - `searchParam`
 - `entryState`
 - `createSubscriber`

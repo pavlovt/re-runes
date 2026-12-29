@@ -17,6 +17,8 @@ export {
   ReactiveURLSearchParams,
   resource,
   Resource,
+  ResourceGroup,
+  resourceGroup,
   searchParam,
   SearchParam,
   type PersistedOptions,

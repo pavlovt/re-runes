@@ -37,6 +37,7 @@ Import the runes by name from `@re-runes/vue`, and the reactive built-ins from `
 11. **`$effect` is not `watch`.** It runs once at the start, then after every change, with no previous value. Use `watch(() => x, (now, before) => …)` for the old value. At module level put an effect in `$effect.root`: a bare one never stops, and development warns. [More](vue-derived-and-effect.md#effect)
 12. **Effects do not run on the server.** Do server work in setup (silent). [More](vue-server-rendering.md)
 13. **State in a module is shared by every request on the server.** Keep one user's state in `createContextStore`. A write to module state while a request renders throws. [More](vue-server-rendering.md#a-store-per-request)
+14. **Fetch with `resource(source, fetcher)` from `@re-runes/vue/reactivity`, not with `$effect` and `fetch`.** The source is a getter. After a write, `set(value)` shows a whole answer and `update(fn)` changes a part of it. After an `await` name what the data belongs to, `set(value, { for: id })`: without it the answer lands on the page that is open now (silent). Give resources that change together a `resourceGroup('…')` in `groups`, and call its `invalidate()` or `clear()`. [More](resource.md#writing-data)
 
 ## Samples
 

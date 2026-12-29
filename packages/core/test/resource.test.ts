@@ -960,8 +960,11 @@ describe('resource', () => {
       api.last().resolve('A');
       await flush();
       const done = data.invalidate();
-      expect(api.requests).toHaveLength(2);
       expect(seen.at(-1)).toEqual(['A', true]);
+      // Sent once what called it has ended.
+      expect(api.requests).toHaveLength(1);
+      await Promise.resolve();
+      expect(api.requests).toHaveLength(2);
       api.last().resolve('A2');
       await done;
       expect(seen.at(-1)).toEqual(['A2', false]);
@@ -1275,12 +1278,13 @@ describe('resource', () => {
       second.stop();
     });
 
-    test('hydrate: invalidate fetches at once', async () => {
+    test('hydrate: invalidate fetches', async () => {
       const api = backend<number>();
       const client = resource(() => 1, api.fetcher, { hydrate: { key: '1', data: 'one' }, staleTime: Infinity });
       const { stop } = watching(() => client.current);
       expect(api.requests).toHaveLength(0);
       void client.invalidate();
+      await Promise.resolve();
       expect(api.requests).toHaveLength(1);
       stop();
     });
@@ -1906,12 +1910,15 @@ describe('resource', () => {
           return Promise.resolve(['a']);
         },
       );
-      expectTypeOf(withSource).toEqualTypeOf<Resource<string[]>>();
+      expectTypeOf(withSource).toEqualTypeOf<Resource<string[], string[] | undefined, { page: number }>>();
       expectTypeOf(withSource.current).toEqualTypeOf<string[] | undefined>();
       expectTypeOf(withSource.loading).toEqualTypeOf<boolean>();
       expectTypeOf(withSource.error).toEqualTypeOf<unknown>();
       expectTypeOf(withSource.refetch).toEqualTypeOf<() => Promise<void>>();
-      expectTypeOf(withSource.set).toEqualTypeOf<(value: string[]) => void>();
+      expectTypeOf(withSource.set).toEqualTypeOf<(value: string[], options?: { for: { page: number } }) => void>();
+      expectTypeOf(withSource.update).toEqualTypeOf<
+        (fn: (current: string[]) => string[], options?: { for: { page: number } }) => void
+      >();
       expectTypeOf(withSource.load).toEqualTypeOf<() => Promise<string[] | undefined>>();
       expectTypeOf(withSource.dehydrate).toEqualTypeOf<() => { key: string; data: string[] } | undefined>();
       expectTypeOf(withSource.invalidate).toEqualTypeOf<() => Promise<void>>();
@@ -1921,10 +1928,10 @@ describe('resource', () => {
         expectTypeOf(context.signal).toEqualTypeOf<AbortSignal>();
         return Promise.resolve(1);
       });
-      expectTypeOf(alone).toEqualTypeOf<Resource<number>>();
+      expectTypeOf(alone).toEqualTypeOf<Resource<number, number | undefined, never>>();
 
       const withInitial = resource(() => Promise.resolve('x'), { initial: 'y' });
-      expectTypeOf(withInitial).toEqualTypeOf<Resource<string, string>>();
+      expectTypeOf(withInitial).toEqualTypeOf<Resource<string, string, never>>();
       expectTypeOf(withInitial.current).toEqualTypeOf<string>();
 
       resource(() => 1, () => Promise.resolve('x'), {
@@ -1951,7 +1958,7 @@ describe('resource', () => {
       // An `initial` that may be undefined does not make `current` definite.
       const maybe = undefined as string[] | undefined;
       const optional = resource(() => Promise.resolve([] as string[]), { initial: maybe });
-      expectTypeOf(optional).toEqualTypeOf<Resource<string[]>>();
+      expectTypeOf(optional).toEqualTypeOf<Resource<string[], string[] | undefined, never>>();
       expectTypeOf(optional.current).toEqualTypeOf<string[] | undefined>();
 
       const typed = resource(() => Promise.resolve([] as string[]), { initial: [] as string[] });

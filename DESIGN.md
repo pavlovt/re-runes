@@ -463,6 +463,13 @@ A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e
 - **`transform/index.ts` is split around `class Transform`, not through it.** The names, the collected shapes, the syntax helpers and the preflight checks are their own files (`names.ts`, `types.ts`, `syntax.ts`, `preflight.ts`). The class itself is about 1,900 lines of methods that all read the same fields; splitting it would need public fields or a context passed through about 50 methods, which is not a move of code.
 - **`proxy.ts` gives up what has no cycle with it**: the render mode (`render-mode.ts`), `Meta` and its helpers (`meta.ts`) and `$state.snapshot` (`snapshot.ts`). The instance section and the five `Reflect.ownKeys` loops stay: they need the proxy's internals, which a new file could only reach by making them public, and each loop copies differently.
 
+### Decisions from M62 (`resource` after an app was built with it)
+
+- **`update` keeps the age.** What is known is a part of the answer, so it says nothing about the rest. Making it fresh would put off the request that corrects it, and dropping the request that runs would lose a newer whole for an older one with a patch. `set` stays the call for a whole answer.
+- **`for` takes the source value, not a key.** The key is an inner matter (JSON with its own marks), and the source value can be typed. That is the third type parameter of `Resource`; it is last and has the default `unknown`, so that annotations with one or two compile, and take any `for`. For a resource with only a fetcher it is `never`.
+- **A group is an object with weak members, and there is no list of groups.** Names in a registry would be shared by every request of a server, and a misspelt name would do nothing. For the same reason a resource made on the server does not join. A member stays only as long as something else holds it.
+- **`invalidate` asks in a microtask**, as `clear` does since the visitor's page can be left in the same handler; it also joins several calls, and lets a `set` after it stand.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
