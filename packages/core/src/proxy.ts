@@ -532,15 +532,16 @@ class HoldingSignal extends Signal<number> {
   }
 }
 
-/** Whether any `#private` field has held an instance. Never on a server, which starts nothing and has no commits. */
-let hidesInstance = false;
+/** Counts the reads by a computed of a `#private` field that holds an instance and that is not marked. */
+let computedReads = 0;
 
-function noteHidden(field: FieldSignal<unknown>): void {
-  if (!SERVER && field.isPrivate && metaOf(field.peek())?.fields) hidesInstance = true;
+/** The instances with a `#private` field that a render read first, until the next commit. Weakly: it may not come. */
+const readHidden = new Set<WeakRef<Meta>>();
+
+/** Whether `field` is a `#private` one that holds an instance and that is not marked. A server has no commits. */
+function isUnread(field: FieldSignal<unknown>): boolean {
+  return !SERVER && field.isPrivate && metaOf(field.peek())?.fields !== undefined && !field.meta.hidden?.has(field);
 }
-
-/** The instances with a `#private` field that a render read first, until the next commit. */
-const readHidden = new Set<Meta>();
 
 /**
  * Notes that a render read a `#private` field. The mark stays, also of a render that was thrown away
@@ -549,20 +550,24 @@ const readHidden = new Set<Meta>();
  * back.
  */
 function markRead(field: FieldSignal<unknown>): void {
-  const { meta } = field;
-  if (!field.isPrivate || meta.hidden?.has(field) || !metaOf(field.peek())?.fields) return;
-  (meta.hidden ??= new Set()).add(field);
-  readHidden.add(meta);
+  (field.meta.hidden ??= new Set()).add(field);
+  readHidden.add(field.meta.ref);
   Source.afterSubscribe = followRead;
 }
 
-/** Whoever follows a holder already, maybe through a computed, now runs what it holds in the marked fields too. */
+/**
+ * Whoever follows a holder already, maybe through a computed, now runs what it holds in the marked
+ * fields too. The one that subscribes may have nothing to do with them, so it hears of no error.
+ */
 function followRead(): void {
   if (rendering()) return;
   Source.afterSubscribe = null;
-  const metas = [...readHidden];
+  const refs = [...readHidden];
   readHidden.clear();
-  for (const meta of metas) refollow(meta);
+  for (const ref of refs) {
+    const meta = ref.deref();
+    if (meta) refollow(meta, (error) => console.error(error));
+  }
 }
 
 /** The versions that run while followed, of the instances held in the rune fields of `meta`, however deep. */
@@ -579,9 +584,14 @@ function collectHeld(meta: Meta, seen: Set<Meta>, out: Set<WatchedSignal>): void
 }
 
 /** After a rune field was set to or from an instance: the holders of it, and theirs, follow what they hold now. */
-function refollow(meta: Meta): void {
+function refollow(meta: Meta, onError?: (error: unknown) => void): void {
   visitAncestors(meta, (holder) => {
-    if (holder.version instanceof HoldingSignal) holder.version.follow();
+    try {
+      if (holder.version instanceof HoldingSignal) holder.version.follow();
+    } catch (error) {
+      if (!onError) throw error;
+      onError(error);
+    }
     return false;
   });
 }
@@ -897,7 +907,6 @@ class FieldSignal<T> extends Signal<T> {
   ) {
     super(deep ? proxy(unview(value) as T) : value);
     link(this.peek(), meta);
-    noteHidden(this);
   }
 
   override get(): T {
@@ -906,7 +915,11 @@ class FieldSignal<T> extends Signal<T> {
       readHook?.(this.meta, this);
       checkHeld(this.meta.target);
     }
-    if (hidesInstance && this.isPrivate && !currentObserver() && rendering()) markRead(this);
+    if (this.isPrivate && isUnread(this)) {
+      const observer = currentObserver();
+      if (observer instanceof Computed) computedReads++;
+      else if (!observer && rendering()) markRead(this);
+    }
     // An instance in a `$state.raw` field is seen by its version too, so that what a compiled
     // component computes from it is computed again when it changes.
     return (this.deep || metaOf(value)?.fields !== undefined) && snapshotMode() ? frozenSnapshot(value) : value;
@@ -921,7 +934,6 @@ class FieldSignal<T> extends Signal<T> {
       unlink(previous, this.meta);
       link(value, this.meta);
       super.set(value);
-      noteHidden(this);
       invalidate(this.meta);
       if (metaOf(previous) || metaOf(value)) refollow(this.meta);
     });
@@ -953,13 +965,16 @@ export function derivedField<T>(instance: object, name: string, fn: () => T) {
   const meta = instanceMeta(instance);
   const live = computed(fn);
   const render = computed(() => withSnapshots(() => frozenView(live.get())));
+  // The `computedReads` when a render last looked for what this reads.
+  let lookedAt = 0;
   const source = {
     get: () => {
       if (DEV && rendering() && !currentObserver()) checkHeld(instance);
       const value = snapshotMode() ? render.get() : live.get();
       // The component follows the instance, not this, so what is read here has to run through it.
-      if (hidesInstance && !currentObserver() && rendering()) {
-        for (const read of readBy([live.deps])) if (read instanceof FieldSignal) markRead(read);
+      if (lookedAt !== computedReads && !currentObserver() && rendering()) {
+        lookedAt = computedReads;
+        for (const read of readBy([live.deps])) if (read instanceof FieldSignal && isUnread(read)) markRead(read);
       }
       return value;
     },

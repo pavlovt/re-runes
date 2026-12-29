@@ -2,8 +2,8 @@
 // What a class instance holds in its rune fields and runs while it is followed (a `resource`, a
 // `MediaQuery`, a class that holds one) runs while the holder is followed.
 import { afterEach, expect, test, vi } from 'vitest';
-import { effect } from '../src/graph';
-import { derivedField, field, proxyVersion, rawField, reactiveInstance, setRenderCheck } from '../src/proxy';
+import { effect, signal } from '../src/graph';
+import { derivedField, field, proxy, proxyVersion, rawField, reactiveInstance, setRenderCheck } from '../src/proxy';
 
 /** An instance that runs while followed, as `resource()` and the reactive built-ins do. */
 class Ext {
@@ -267,4 +267,113 @@ test('a #private field is followed once a render has read it, by who subscribes 
   expect([ext.stops, next.starts]).toEqual([1, 1]);
   version.unsubscribe(component);
   expect([ext.starts, next.starts, next.stops]).toEqual([1, 1, 1]);
+});
+
+/** An instance with a `#private` field, and what a component does with one. */
+class Private {
+  #held: ReturnType<typeof rawField<any>>;
+  constructor(held: unknown) {
+    this.#held = rawField<any>(this, '#held', held);
+  }
+  get held() {
+    return this.#held.get();
+  }
+}
+function render<T>(read: () => T): T {
+  setRenderCheck(() => true);
+  try {
+    return read();
+  } finally {
+    setRenderCheck(() => false);
+  }
+}
+
+test('a render that reads a $derived field again does not look through what it read again', () => {
+  const list = proxy(Array.from({ length: 50 }, (_, n) => ({ n })));
+  class Totals {
+    #held = rawField(this, '#held', new Ext());
+    #total = derivedField(this, 'total', () => list.reduce((sum, item) => sum + item.n, 0) + this.#held.get().starts);
+    get total() {
+      return this.#total.get();
+    }
+  }
+  const totals = new Totals();
+  const stop = follow(totals);
+  expect(render(() => totals.total)).toBe(1225);
+  const keys = vi.spyOn(Map.prototype, 'keys');
+  for (let n = 0; n < 20; n++) render(() => totals.total);
+  const calls = keys.mock.calls.length;
+  keys.mockRestore();
+  expect(calls).toBe(0);
+  stop();
+});
+
+test('a $derived field that reads another #private field without a new value is looked through again', () => {
+  class Switch {
+    #first = rawField(this, '#first', new Ext());
+    #second = rawField(this, '#second', new Ext());
+    #on = field(this, 'on', false);
+    #inner = derivedField(this, 'inner', () => ((this.#on.get() ? this.#second : this.#first).get(), 'same'));
+    #outer = derivedField(this, 'outer', () => this.#inner.get() + '!');
+    get outer() {
+      return this.#outer.get();
+    }
+    turn() {
+      this.#on.set(true);
+    }
+    get starts() {
+      return [this.#first.peek().starts, this.#second.peek().starts];
+    }
+  }
+  const it = new Switch();
+  const version = proxyVersion(it)!;
+  const component = { notify() {} };
+  version.subscribe(component);
+  render(() => it.outer);
+  version.subscribe(component);
+  expect(it.starts).toEqual([1, 0]);
+  it.turn();
+  render(() => it.outer);
+  version.subscribe(component);
+  expect(it.starts).toEqual([1, 1]);
+  version.unsubscribe(component);
+});
+
+test('a held instance that fails to start harms neither who subscribes then nor the other holders', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  class Broken {
+    #s = reactiveInstance(this, () => {
+      throw new Error('no start');
+    });
+  }
+  const broken = new Private(new Broken());
+  const ext = new Ext();
+  const fine = new Private(ext);
+  const stops = [follow(broken), follow(fine)];
+  render(() => [broken.held, fine.held]);
+
+  const n = signal(0);
+  const seen: number[] = [];
+  const stop = effect(() => void seen.push(n.get()));
+  n.set(1);
+  expect(seen).toEqual([0, 1]);
+  expect(ext.starts).toBe(1);
+  expect(error.mock.calls.map(String)).toEqual([expect.stringContaining('no start')]);
+  error.mockRestore();
+  stop();
+  for (const end of stops) end();
+});
+
+test('an instance that a render read is not kept when no commit follows', async () => {
+  let ref: WeakRef<object>;
+  (() => {
+    const one = new Private(new Ext());
+    render(() => one.held);
+    ref = new WeakRef(one);
+  })();
+  for (let n = 0; n < 10 && ref!.deref(); n++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    globalThis.gc!();
+  }
+  expect(ref!.deref()).toBeUndefined();
 });
