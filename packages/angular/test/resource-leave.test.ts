@@ -1,9 +1,10 @@
 // `clear()` just after the page that reads the resource was left, as packages/react/test/react/runes/resource-leave.test.tsx.
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { resource, type Resource } from '../src/reactivity.ts';
 
+// What has to appear is waited for: Angular renders in tasks of its own. `settle` is only for what must not happen after.
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
 
 const requests: AbortSignal[] = [];
@@ -24,12 +25,13 @@ it('asks for the page that was left: Angular renders the next page in a later ta
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
   const fixture = TestBed.createComponent(App);
   fixture.autoDetectChanges();
-  await settle();
-  expect(fixture.nativeElement.textContent).toContain('two shirts');
+  const shows = (text: string) =>
+    vi.waitFor(() => expect(fixture.nativeElement.textContent).toContain(text), { timeout: 5000 });
+  await shows('two shirts');
   expect(requests).toHaveLength(1);
   path.set('/');
   cart.clear();
+  await shows('home');
   await settle();
-  expect(fixture.nativeElement.textContent).toContain('home');
   expect(requests).toHaveLength(2);
 });
