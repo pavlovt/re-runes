@@ -160,7 +160,7 @@ export async function rate(id: string, stars: number) {
 }
 ```
 
-`for` is what the source gives for that answer, so for a query it is the variables, and the order of their keys does not matter. Without it the answer is written for the variables of now: if the user has gone to another product meanwhile, it would show there under the wrong address.
+`for` is what the source gives for that answer, so for a query it is the variables, and the order of their keys does not matter. A variable that is `undefined` does: `{ id, after: undefined }` is another key than `{ id }`. Without it the answer is written for the variables of now: if the user has gone to another product meanwhile, it would show there under the wrong address.
 
 Write the fragment once and use it in the query and in the mutation. The answer then has the fields that `set()` needs, and TypeScript reports it when one is missing.
 

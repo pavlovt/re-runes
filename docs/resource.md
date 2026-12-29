@@ -132,7 +132,7 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 | `loading` | A request is running, or one will start because the answer is stale. It can be `true` with `error` set: a request runs again after one failed. With no reader, it is what the first reader will see. |
 | `error` | What the last request threw, until a later one succeeds or the source changes. The data stays when a refetch fails. A request that rejects with `undefined` gives an `Error` that says so, so `error` is set whenever a request failed. |
 | `refetch()` | Fetches again for the source as it is now. The promise ends with the answer, and never rejects. |
-| `invalidate()` | Marks every kept answer stale. If something reads the resource, the current one is fetched again, just after the code that called it. The promise ends with the answer, and never rejects. |
+| `invalidate()` | Marks every kept answer stale. If something reads the resource, the current one is fetched again, just after the code that called it. The promise ends with the answer, or at once if another `invalidate()` in the same moment replaced the request, and never rejects. |
 | `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
 | `set(value, { for })` | Writes the answer of the current source value, as fresh as one of the server, and drops a request that is running. With `for`, the answer of that source value: see [Writing data](#writing-data). |
 | `update(fn, { for })` | Changes the answer that is kept, with a function that gets it and returns the next one. The answer keeps its age, and a request that is running goes on and replaces it. Without an answer it does nothing. `for` is as in `set`. |
@@ -258,7 +258,7 @@ If the write is a form, keep a `pending` flag in your own `$state`. There is no 
 
 ### The answer of another source value: `for`
 
-A write takes time, and the user may have gone to another page before it answers. `set()` would then write the answer of one product as the data of another. `for` names the source value that the data belongs to. It is what the source gives, and TypeScript checks it. The answer is kept for that value, and shown only if it is the current one. A value that means "do not fetch" (`undefined`, `null` or `false`) writes nothing.
+A write takes time, and the user may have gone to another page before it answers. `set()` would then write the answer of one product as the data of another. `for` names the source value that the data belongs to. It is what the source gives, and TypeScript checks it. The answer is kept for that value, and shown only if it is the current one. A value that means "do not fetch" (`undefined`, `null` or `false`) writes nothing, but the types leave it out, so check an id that may be missing first. A field whose value is `undefined` makes another key than a missing field: give `for` the same shape as the source.
 
 ```ts file=product.rune.ts
 import { $state } from '@re-runes/react';
@@ -319,7 +319,7 @@ export async function signOut() {
 }
 ```
 
-- `invalidate()` and `clear()` call the same method of each member. The promise of `invalidate()` ends when all of the requests have.
+- `invalidate()` and `clear()` call the same method of each member. The promise of `invalidate()` ends when all of the requests have (a request that was replaced meanwhile is not waited for).
 - To keep the answer that a write gave for one member, call `set()` on it after `invalidate()` of the group: no request is made for that one.
 - A group is an object that you import, not a name: `groups: ['visitor']` is a TypeScript error and throws. Two groups with the same name are two groups.
 - It does not keep its members in memory: a resource that a component made goes with the component.
