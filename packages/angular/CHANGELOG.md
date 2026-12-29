@@ -1,5 +1,27 @@
 # @re-runes/angular
 
+## 0.16.0
+
+### Minor Changes
+
+- 7801c8c: One rune file for React, Vue and Angular: import from `@re-runes/core/runes`, `@re-runes/core/runes/reactivity` and `@re-runes/core/runes/reactivity/window`, and the plugin or builder of each app reads the import as one of its own package. A store that several apps share is no longer written once for each. It holds what all three packages have.
+  
+  An app of React or Angular that is bundled with esbuild or webpack and uses `ReactiveMap` and no `persisted` is about 1.1 kB (gzip) smaller.
+- 525bda4: `resource.begin()` and `resourceGroup.begin()` give a write its place in the order before its request is sent. `set()` of what they give writes the answer and returns `true`, or writes nothing and returns `false` when a write that began later has written, or when the resource or its group was cleared since. The late answer of an older mutation no longer replaces a newer one, and the answer for a user who has left is not shown to the next.
+- 08c9e5c: `resourceGroup(name, { clearOnRestore, tabs })`: `clearOnRestore: true` clears the group when the browser shows the page again from its back/forward cache, and `tabs: 'my-app/visitor'` passes each `clear()` of the group on to the groups with that name in the other tabs of the origin. Without them nothing changes.
+- 989320f: `resource(fetcher, { when: () => router.path === '/cart' })`: a resource that asks only while `when` gives `true`. Meanwhile the kept answer shows and can be written, with no `for`. It takes the place of a source made up for a query without variables, which a resource of a module needs in Vue and Angular, where it is followed for ever once it was read.
+
+### Patch Changes
+
+- 9fbdab5: Deep `$state` in React and Angular is made and first read in about 40 % less time.
+- Updated dependencies [9fbdab5]
+- Updated dependencies [7801c8c]
+- Updated dependencies [525bda4]
+- Updated dependencies [08c9e5c]
+- Updated dependencies [989320f]
+  - @re-runes/core@0.16.0
+  - @re-runes/transform@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes

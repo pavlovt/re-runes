@@ -629,7 +629,7 @@ What M61 found, checked by the review against `packages/core`:
 
 Hino's stores in React, Vue and Angular (M52 there) were built with 0.15.0 and audited on 2026-12-29 (`AUDIT-APPS.md` in that repository). Five of its suggestions are for re-runes. The decisions are in `DESIGN.md`, "Decisions from M63".
 
-**Result (2026-12-29): built, not released.**
+**Result (2026-12-29): built, reviewed twice, and released as 0.16.0.**
 
 1. `begin()` of a resource and of a group: a write whose late answer is refused.
 2. `resourceGroup(name, { clearOnRestore, tabs })`: cleared when the page comes from the back/forward cache, and in the other tabs. Tried in Chrome with two tabs and a restored page.
