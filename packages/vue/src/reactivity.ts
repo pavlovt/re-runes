@@ -115,7 +115,7 @@ export function searchParam<T>(name: string, options?: core.SearchParamOptions<T
  * A source that reads Vue's state is not followed by core's graph, so Vue's own `watch` tells it
  * when the source may have a new value. It runs while the resource is followed.
  */
-function followed(source: () => unknown): () => unknown {
+function followed<T>(source: () => T): () => T {
   const read = core.createSubscriber((update) => {
     // Not in the scope of the component that read it first: that one may go while others still read.
     const scope = effectScope(true);
@@ -175,12 +175,11 @@ function alone(fetcher: (context: core.ResourceContext) => Promise<unknown>, nam
 
 /** The arguments of a resource, with a source that Vue's state can change followed. */
 function followedArgs(args: unknown[]): [never, never, never] {
-  if (typeof args[1] !== 'function') {
-    const fetcher = alone(args[0] as (context: core.ResourceContext) => Promise<unknown>, (args[1] as core.ResourceOptions<unknown> | undefined)?.name);
-    return [fetcher, args[1], args[2]] as [never, never, never];
-  }
+  const hasSource = typeof args[1] === 'function';
+  const options = { ...(args[hasSource ? 2 : 1] as core.ResourceOptions<unknown> | undefined) };
+  if (options.when) options.when = followed(options.when);
+  if (!hasSource) return [alone(args[0] as (context: core.ResourceContext) => Promise<unknown>, options.name), options] as unknown as [never, never, never];
   const source = args[0] as () => unknown;
-  const options = { ...(args[2] as core.ResourceOptions<unknown> | undefined) };
   options.name ??= source.name || undefined;
   return [followed(source), args[1], options] as [never, never, never];
 }

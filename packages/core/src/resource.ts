@@ -47,6 +47,14 @@ export interface ResourceOptions<T> {
    * returns. Listened to only while something reads the resource. Default `false`.
    */
   refetchOnFocus?: boolean;
+  /**
+   * Asks only while this gives `true`, such as while the page that shows the data is open. It is
+   * followed like the source. While it gives `false` no request is made, by `refetch` and `load`
+   * neither, the one that runs is aborted and `loading` is `false`; the answer that is kept
+   * shows, and `set`, `update`, `invalidate` and `clear` act on it as ever. When it turns `true`,
+   * a stale answer is fetched again, as for a first reader.
+   */
+  when?: () => boolean;
   /** Names the resource in error messages. Default: the name of the source function. */
   name?: string;
   /** What it is invalidated and cleared with: groups that `resourceGroup()` made. */
@@ -156,6 +164,14 @@ interface Request {
 /** Why the source was looked at. */
 type Kind = 'start' | 'rerun' | 'refetch' | 'invalidate' | 'focus' | 'load' | 'set' | 'clear';
 
+/** What a look at the source and at `when` gave. */
+interface Look<T> {
+  key: Key;
+  /** `when` holds, or there is none. */
+  on: boolean;
+  launch: (signal: AbortSignal) => Promise<T>;
+}
+
 /** A source value: `undefined` is idle, `null` is a source that threw (the request reports it). */
 type Key = string | null | undefined;
 
@@ -176,6 +192,7 @@ type Key = string | null | undefined;
  */
 export class Resource<T, Current extends T | undefined = T | undefined, Source = unknown> {
   readonly #source: (() => unknown) | undefined;
+  readonly #when: (() => boolean) | undefined;
   readonly #fetcher: (...args: any[]) => Promise<T>;
   readonly #name: string;
   #warned = false;
@@ -191,6 +208,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #entries = new Map<string, Entry<T>>();
   /** The source value that `current`, `loading` and `error` are for. */
   #key: Key;
+  /** What `when` gave. */
+  #on: boolean;
   #current: T | undefined;
   #loading: boolean;
   #error: unknown = undefined;
@@ -238,7 +257,10 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#refetchOnFocus = options?.refetchOnFocus ?? false;
     this.#initial = this.#current = options?.initial;
     // Known now, so that the first start changes nothing while it is being read.
-    this.#key = this.#firstKey = untrack(() => this.#evaluate().key);
+    this.#when = options?.when;
+    const start = untrack(() => this.#evaluate());
+    this.#key = this.#firstKey = start.key;
+    this.#on = start.on;
     if (options?.initial !== undefined && typeof this.#key === 'string') {
       this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false, initial: true });
     }
@@ -323,7 +345,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    */
   get error(): unknown {
     this.#state.watch();
-    return this.#fallback() || this.#unfollowed() ? undefined : this.#error;
+    return this.#fallback() || this.#unfollowed()?.moved ? undefined : this.#error;
   }
 
   /**
@@ -515,14 +537,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * With no reader, the source may have moved since the last one: what shows then is
    * for the source value that it gives now, without writing anything.
    */
-  #unfollowed(): { current: T | undefined; loading: boolean } | undefined {
-    if (this.#stopEffect || onServer() || isHydrating() || !this.#source) return undefined;
-    const key = untrack(() => this.#evaluate().key);
-    if (key === this.#key) return undefined;
+  #unfollowed(): { current: T | undefined; loading: boolean; moved: boolean } | undefined {
+    if (this.#stopEffect || onServer() || isHydrating() || !(this.#source || this.#when)) return undefined;
+    const { key, on } = untrack(() => this.#evaluate());
+    const moved = key !== this.#key;
+    if (!moved && on === this.#on) return undefined;
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
     return {
-      current: entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
-      loading: key !== undefined && this.#isMissing(key),
+      current: !moved ? this.#current : entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
+      loading: on && key !== undefined && this.#isMissing(key),
+      moved,
     };
   }
 
@@ -535,11 +559,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   /** `loading` on the server and while hydrating: only what was given to it is an answer. */
   #fallbackLoading(): boolean {
     if (this.#key === undefined || this.#seeded()) return false;
-    return this.#key !== this.#firstKey || this.#initialLoading;
+    return this.#key !== this.#firstKey ? this.#on : this.#initialLoading;
   }
 
   #projected(): boolean {
-    return this.#key !== undefined && (this.#request !== undefined || this.#isMissing(this.#key));
+    return this.#on && this.#key !== undefined && (this.#request !== undefined || this.#isMissing(this.#key));
   }
 
   /** Follows the source: starts with the first reader. */
@@ -549,8 +573,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     const stopEffect = effect(() => {
       const kind: Kind = first ? 'start' : 'rerun';
       first = false;
-      const { key, launch } = this.#evaluate();
-      this.#move(key, launch, kind);
+      this.#move(this.#evaluate(), kind);
     });
     const unlisten = this.#listen();
     this.#stopEffect = () => {
@@ -606,16 +629,19 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * the source is followed, and so is every deep read that the copy makes. A
    * fetcher alone follows nothing.
    */
-  #evaluate(): { key: Key; launch: (signal: AbortSignal) => Promise<T> } {
-    if (!this.#source) return { key: '', launch: (signal) => this.#alone(signal) };
+  #evaluate(): Look<T> {
+    let on = true;
     let value: unknown;
     try {
-      value = this.#source();
+      on = !this.#when || !!this.#when();
+      // Also while it is off: a write is for the source value of now.
+      value = this.#source?.();
     } catch (error) {
-      return { key: null, launch: () => Promise.reject(error) };
+      return { key: null, on, launch: () => Promise.reject(error) };
     }
-    if (isIdle(value)) return { key: undefined, launch: () => Promise.reject(new Error('idle')) };
-    return { key: this.#keyOf(value), launch: (signal) => untrack(() => this.#fetcher(value, { signal })) };
+    if (!this.#source) return { key: '', on, launch: (signal) => this.#alone(signal) };
+    if (isIdle(value)) return { key: undefined, on, launch: () => Promise.reject(new Error('idle')) };
+    return { key: this.#keyOf(value), on, launch: (signal) => untrack(() => this.#fetcher(value, { signal })) };
   }
 
   #keyOf(value: unknown): string {
@@ -677,8 +703,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   #sync(kind: Kind): Promise<void> {
-    const { key, launch } = this.#evaluate();
-    this.#move(key, launch, kind);
+    this.#move(this.#evaluate(), kind);
     return this.#request?.promise ?? Promise.resolve();
   }
 
@@ -687,10 +712,13 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * shows the cached answer for the new value (or `initial`) in the same step, and
    * leaves out the error of the old one. The same value again changes nothing, but
    * for a start or a focus when its answer is stale; one request runs for a value
-   * at a time, and a start that finds it running joins it.
+   * at a time, and a start that finds it running joins it. `when` turning `true` is a start.
    */
-  #move(key: Key, launch: (signal: AbortSignal) => Promise<T>, kind: Kind): void {
+  #move({ key, on, launch }: Look<T>, kind: Kind): void {
     const moved = key !== this.#key;
+    const begins = on && (kind === 'start' || !this.#on);
+    this.#on = on;
+    if (!on) this.#cancel();
     let need: boolean;
     if (moved) {
       this.#cancel();
@@ -699,14 +727,14 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       need = key !== undefined && this.#isMissing(key);
     } else if (kind === 'refetch' || kind === 'invalidate' || kind === 'load' || kind === 'clear') {
       need = key !== undefined;
-    } else if (kind === 'rerun') {
+    } else if (kind === 'rerun' && !begins) {
       // The source read something that changed, and gives the same value.
       need = false;
     } else {
       need = key !== undefined && !this.#request && this.#isMissing(key);
     }
-    if (kind === 'set') need = false;
-    if (kind === 'start') this.#spend(key);
+    if (kind === 'set' || !on) need = false;
+    if (begins && kind !== 'set') this.#spend(key);
     this.#write(() => {
       if (moved) {
         const entry = typeof key === 'string' ? this.#touch(key) : undefined;

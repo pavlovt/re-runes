@@ -259,9 +259,9 @@ export function LiveStock({ id, listen }: Props) {
 
 ## Vue and Angular
 
-A resource made outside a component (in Angular, or a service) is never stopped once it has been read: it goes on following its source after the page that showed it is left. So an `invalidate()` or a `clear()` sends its request although nothing shows the answer. In React it stops when no component reads it.
+A resource made outside a component is never stopped once it has been read: it goes on following its source after the page that showed it is left. So an `invalidate()` or a `clear()` sends its request although nothing shows the answer. In React it stops when no component reads it.
 
-Make the resource in `setup` or a service, or give it a source that is `undefined` on other pages, also when the query has no variables:
+Make the resource in the component, or say with [`when`](resource.md#only-on-its-page-when) on which page it is asked for:
 
 ```ts file=pages.rune.ts
 import { $state } from '@re-runes/vue';
@@ -270,15 +270,15 @@ import { resource } from '@re-runes/vue/reactivity';
 export const view = $state({ page: 'home' });
 
 export const cart = resource(
-  () => (view.page === 'cart' ? {} : undefined),
-  async (_, { signal }) => {
+  async ({ signal }) => {
     const response = await fetch('/api/cart', { signal });
     return (await response.json()) as { itemCount: number };
   },
+  { when: () => view.page === 'cart' },
 );
 
-// From another page, `for` keeps the answer for when the cart is opened.
-export const cartIs = (answer: { itemCount: number }) => cart.set(answer, { for: {} });
+// Works from another page too: the answer is kept for when the cart is opened.
+export const cartIs = (answer: { itemCount: number }) => cart.set(answer);
 ```
 
 In Angular the same code imports from `@re-runes/angular`.

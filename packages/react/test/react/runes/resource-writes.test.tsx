@@ -3,8 +3,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { useInsertionEffect } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Page, Product } from '../sources/resource-writes';
-import { asked, cart, product, route, visitor } from '../sources/resource-writes.rune';
+import { Page, Product, Wishes } from '../sources/resource-writes';
+import { asked, cart, product, route, visitor, wishes } from '../sources/resource-writes.rune';
 
 const text = (id: string) => screen.getByTestId(id).textContent;
 
@@ -54,6 +54,23 @@ test('a pushed part, a late answer of a write, and a group', async () => {
   act(() => cart.set({ lines: 8 }));
   await act(async () => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
   expect(text('product')).toBe('shirt 5, cart 1');
+});
+
+test('a resource asks only while `when` holds', async () => {
+  route.id = 'shirt';
+  asked.length = 0;
+  const { unmount } = render(<Wishes />);
+  await act(async () => {});
+  expect([text('wishes'), asked]).toEqual(['none', []]);
+  await act(async () => void (route.id = 'wishes'));
+  expect([text('wishes'), asked]).toEqual(['1', ['wishes']]);
+  await act(async () => {
+    route.id = 'shirt';
+    wishes.clear();
+    wishes.set(5);
+  });
+  expect([text('wishes'), asked]).toEqual(['5', ['wishes']]);
+  unmount();
 });
 
 const listeners = new Set<() => void>();

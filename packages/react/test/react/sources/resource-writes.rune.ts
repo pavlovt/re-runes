@@ -21,3 +21,6 @@ export const cart = resource(
   },
   { staleTime: Infinity, groups: [visitor] },
 );
+
+/** Asked for on its own page only, wherever it is read. */
+export const wishes = resource(async () => (asked.push('wishes'), 1), { when: () => route.id === 'wishes' });

@@ -83,6 +83,30 @@ it('a pushed part, a late answer of a write, and a group', async () => {
   w.unmount();
 });
 
+it('a resource of a module asks only while `when` holds, though it is followed for ever', async () => {
+  const page = ref('home');
+  const asked: string[] = [];
+  // As in a module: nothing ever stops it.
+  const cart = resource(async () => (asked.push('cart'), asked.length), { when: () => page.value === 'cart' });
+  const w = mount(defineComponent(() => () => h('p', `${cart.current} ${cart.loading}`)));
+  await tick();
+  expect([w.text(), asked]).toEqual(['undefined false', []]);
+  page.value = 'cart';
+  await tick();
+  expect(w.text()).toBe('1 false');
+  w.unmount();
+  page.value = 'home';
+  cart.set(9);
+  void cart.invalidate();
+  cart.clear();
+  cart.set(10);
+  await tick();
+  expect([cart.current, asked]).toEqual([10, ['cart']]);
+  page.value = 'cart';
+  await tick();
+  expect([cart.current, asked]).toEqual([2, ['cart', 'cart']]);
+});
+
 it('searchParam hears a router', async () => {
   let tell = () => {};
   (globalThis as { navigation?: unknown }).navigation = {

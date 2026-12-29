@@ -149,6 +149,7 @@ The three reads are state like any other: a component, a `$derived` and an `$eff
 | `initial` | `undefined` | `current` before the first answer, for a source value with no answer, and on the server. It counts as data: it is also the answer for the first source value, so with a `staleTime` above `0`, `initial: []` means that the first fetch is not made. Use it for data that you have, not as a placeholder (TanStack Query's `initialData` and `placeholderData` are the two). `dehydrate()` does not carry it: it is not an answer of the server. |
 | `staleTime` | `0` | For how long, in milliseconds, an answer is shown without fetching again. |
 | `keepPrevious` | `false` | While a new source value has no answer, show the data of the previous one. |
+| `when` | | A function: ask only while it gives `true`. See [Only on its page](#only-on-its-page-when). |
 | `max` | `50` | How many source values are kept. The least recently used go first. |
 | `refetchOnFocus` | `false` | Fetch again, if stale, when the tab is shown again or the network returns. |
 | `hydrate` | | What `dehydrate()` gave on the server. |
@@ -433,6 +434,36 @@ export const related = resource(
 
 `details` is the resource of the page above, shared: reading `related` starts it too, so nothing runs for the two until a component reads `related`.
 
+### Only on its page: `when`
+
+A query with no variables has no source to be `undefined`. `when` says when it may ask: while the page that shows it is open, while the user is signed in, while a panel is unfolded. It is followed like a source, and it can stand beside one.
+
+```ts file=saved.rune.ts
+import { $state } from '@re-runes/react';
+import { resource } from '@re-runes/react/reactivity';
+
+export const router = $state({ path: '/' });
+
+export const saved = resource(
+  ({ signal }) => fetch('/api/saved', { signal }).then((r) => r.json() as Promise<string[]>),
+  { when: () => router.path === '/saved' },
+);
+
+/** From any page: the answer of a write is kept for when the page is opened. */
+export async function save(id: string) {
+  const write = saved.begin();
+  const response = await fetch('/api/saved', { method: 'POST', body: id });
+  if (!write.set((await response.json()) as string[])) void saved.invalidate();
+}
+```
+
+- **While it gives `false`** nothing is requested, by `refetch()` and `load()` neither. The request that runs is aborted, and `loading` is `false`. The answer that is kept is still shown, with its `error` if there is one.
+- **When it turns `true`** it is as if a first reader came: a stale answer is shown and fetched again behind it, and a fresh one (`staleTime`) is shown alone.
+- `set()`, `update()`, `invalidate()` and `clear()` work as ever, and need no `for` where there is no source. `invalidate()` and `clear()` send nothing: the answer is fetched when `when` turns `true`.
+- **With a source**, both must hold. The source is followed while `when` is `false` too, so `set()` writes for the source value of now. An idle source has no answer to show, and one that `when` holds back has: that is the difference between the two.
+
+It matters most where a resource is followed though its page is not open: at [module level in Vue and Angular](#lifetime-and-the-frameworks), and in a class in React, whose resources start when a component reads the class.
+
 ## Lists, search and pagination
 
 Put the page and the search in the source, as one object. Each page and query is a key of its own, so a page you have seen is shown at once when you go back.
@@ -638,7 +669,7 @@ Do not write `resource(...)` in a component's body, as for any state: it would b
 - **Vue.** The source may read `$state`, refs and `reactive` objects: Vue's own `watch` tells the resource when the source may have a new value, while the resource runs. A resource made in `setup` stops with the component.
 - **Angular.** The source may read signals and `$state`. A resource made in a component or a service stops with it. `@angular/core` has a `resource()` of its own, with another meaning: check that your editor imports it from `@re-runes/angular/reactivity`.
 - **A resource in a class is started through the class, with two limits.** A component that reads a class instance also starts the resources that the instance holds in rune fields (`$state` or `$state.raw`), and those that they hold in turn, though it reads them only through it. A resource in a `#private` rune field starts when a component first reads it while rendering, through a getter, a method or a `$derived` field of the class. In an array or a plain object it is not found this way: it starts when a component reads it, as `products.current`. In a plain field of a class (`#products = resource(…)`) it never starts for a component in React, and development warns: write `#products = $state.raw(resource(…))`.
-- **A resource made at module level in Vue or Angular is never stopped.** Nothing tells it that its last reader has gone, so it keeps following its source, and keeps its last request running, for as long as the page lives. Make the resource in `setup` or in a service if you need it to stop.
+- **A resource made at module level in Vue or Angular is never stopped.** Nothing tells it that its last reader has gone, so it keeps following its source, and keeps its last request running, for as long as the page lives. So `invalidate()` and `clear()` send its request again though no page shows it. Give it [`when`](#only-on-its-page-when), or make the resource in `setup` or in a component if you need it to stop.
 
 ## When to use `resource`
 

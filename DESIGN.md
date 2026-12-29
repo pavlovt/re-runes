@@ -481,6 +481,9 @@ A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e
 - **`tabs` is a name, not `true`.** The channel is shared by the whole origin, and names of groups such as `visitor` are the same in many apps. The group's own name is for a debugger and says nothing about identity.
 - **The channel is closed on `pagehide` and opened on `pageshow`.** A browser may keep a page with an open `BroadcastChannel` out of the back/forward cache. A restored page has then missed what was sent, so `tabs` clears on restore as well.
 - **The listeners hold the group weakly, and members hold such a group.** A group made inline in `groups` still hears, and one of a module that was replaced in development goes.
+- **`when` keeps the source value; it does not make it idle.** The stores made a source up that gave `{}` or `undefined`, and had to name `{}` in every write. With `when` the key stays, so a write needs no name for it, and the kept answer is there on the next visit in the same step.
+- **`refetch()` does not ask while `when` gives `false`**, unlike with `enabled` of TanStack Query. An idle source does not let it either, and one rule is easier to remember. The word is `when` and not `on`, which reads as the name of an event.
+- **Turning `true` is a start, not a change of source**: `staleTime` decides, and what hydration gave is used up then.
 
 ## Build integration
 

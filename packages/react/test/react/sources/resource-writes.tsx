@@ -1,4 +1,4 @@
-import { cart, page, product } from './resource-writes.rune';
+import { cart, page, product, wishes } from './resource-writes.rune';
 
 export function Product() {
   return (
@@ -10,4 +10,8 @@ export function Product() {
 
 export function Page() {
   return <p data-testid="page">{page.current}</p>;
+}
+
+export function Wishes() {
+  return <p data-testid="wishes">{wishes.current ?? 'none'}</p>;
 }

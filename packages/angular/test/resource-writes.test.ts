@@ -80,6 +80,31 @@ it('a pushed part, a late answer of a write, and a group', async () => {
   void wrong;
 });
 
+it('a resource of a module asks only while `when` holds, though it is followed for ever', async () => {
+  const page = signal('home');
+  const asked: string[] = [];
+  // As in a module: nothing ever stops it.
+  const cart = resource(async () => (asked.push('cart'), asked.length), { when: () => page() === 'cart' });
+  const text = computed(() => `${cart.current} ${cart.loading}`);
+  void text();
+  await tick();
+  expect([text(), asked]).toEqual(['undefined false', []]);
+  page.set('cart');
+  await tick();
+  expect(text()).toBe('1 false');
+  page.set('home');
+  await tick();
+  cart.set(9);
+  void cart.invalidate();
+  cart.clear();
+  cart.set(10);
+  await tick();
+  expect([cart.current, asked]).toEqual([10, ['cart']]);
+  page.set('cart');
+  await tick();
+  expect([cart.current, asked]).toEqual([2, ['cart', 'cart']]);
+});
+
 it('searchParam hears a router', async () => {
   let tell = () => {};
   (globalThis as { navigation?: unknown }).navigation = {
