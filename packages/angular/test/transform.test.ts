@@ -9,7 +9,7 @@ describe('the Angular target', () => {
   it('makes the source map only when it is read', () => {
     const out = transform(`import { $state } from '@re-runes/angular';\nexport const s = $state(1);\n`, 'c.ts')!;
     expect(Object.getOwnPropertyDescriptor(out, 'map')!.get).toBeTypeOf('function');
-    expect(out.map.sources).toEqual(['c.ts']);
+    expect(out.map!.sources).toEqual(['c.ts']);
     expect(out.map).toBe(out.map);
   });
 

@@ -10,7 +10,7 @@ import reRunes from '../src/vite.ts';
 apiTests(ts, 'vue');
 
 // Through the plugin, which also takes a whole single-file component.
-const plugin = reRunes()[0] as unknown as {
+const plugin = reRunes().find(({ name }) => name === 're-runes:vue') as unknown as {
   transform: (this: typeof context, code: string, id: string, options: { ssr: boolean }) => { code: string } | null;
 };
 const context = {

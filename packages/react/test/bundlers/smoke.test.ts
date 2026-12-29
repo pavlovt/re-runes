@@ -13,10 +13,9 @@ import forRspack from '../../src/rspack';
 import forWebpack from '../../src/webpack';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
-const entry = path('./fixture/main.js');
-const external = ['react', '@re-runes/react', '@re-runes/react/internal'];
+const external = ['react', '@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity'];
 
-async function withEsbuild() {
+async function withEsbuild(entry: string) {
   const result = await esbuild.build({
     entryPoints: [entry],
     bundle: true,
@@ -28,14 +27,14 @@ async function withEsbuild() {
   return result.outputFiles[0]!.text;
 }
 
-async function withRollup() {
+async function withRollup(entry: string) {
   const bundle = await rollup({ input: entry, external, plugins: [forRollup()] });
   const { output } = await bundle.generate({ format: 'es' });
   return output[0].code;
 }
 
 /** webpack and Rspack take the same config. */
-async function withWebpackLike(name: string, compile: (config: any) => any, plugin: unknown) {
+async function withWebpackLike(entry: string, name: string, compile: (config: any) => any, plugin: unknown) {
   const folder = path(`../../node_modules/.cache/re-runes-smoke/${name}/`);
   const compiler = compile({
     mode: 'none',
@@ -54,13 +53,22 @@ async function withWebpackLike(name: string, compile: (config: any) => any, plug
   return readFile(`${folder}main.js`, 'utf8');
 }
 
-test.each<[string, () => Promise<string>]>([
+const bundlers: [string, (entry: string) => Promise<string>][] = [
   ['esbuild', withEsbuild],
   ['Rollup', withRollup],
-  ['webpack', () => withWebpackLike('webpack', webpack, forWebpack())],
-  ['Rspack', () => withWebpackLike('rspack', rspack, forRspack())],
-])('%s', { timeout: 60_000 }, async (_, build) => {
-  const code = await build();
+  ['webpack', (entry) => withWebpackLike(entry, 'webpack', webpack, forWebpack())],
+  ['Rspack', (entry) => withWebpackLike(entry, 'rspack', rspack, forRspack())],
+];
+
+test.each(bundlers)('%s takes a file that imports @re-runes/core/runes', { timeout: 60_000 }, async (_, build) => {
+  const code = await build(path('./fixture/runes.js'));
+  expect(code).toContain('@re-runes/react/reactivity');
+  expect(code).toContain('proxy');
+  expect(code).not.toMatch(/\$state\(|@re-runes\/core/);
+});
+
+test.each(bundlers)('%s', { timeout: 60_000 }, async (_, build) => {
+  const code = await build(path('./fixture/main.js'));
   expect(code).toContain('useModuleRune');
   expect(code).toContain('proxy');
   expect(code).not.toContain('$state(');

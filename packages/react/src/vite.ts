@@ -1,4 +1,5 @@
-import { terminalWarnings } from '@re-runes/core/vite';
+import { ownRunes, terminalWarnings } from '@re-runes/core/vite';
+import { PACKAGE } from './transform/names.ts';
 import { unplugin } from './unplugin.ts';
 
 /**
@@ -6,5 +7,5 @@ import { unplugin } from './unplugin.ts';
  * the terminal (not in `unplugin.ts`: its filter skips `node_modules`, where Vite's client is).
  */
 export default function reRunes(): { name: string }[] {
-  return [unplugin.vite(), terminalWarnings()].flat();
+  return [ownRunes(PACKAGE, 'react'), unplugin.vite(), terminalWarnings()].flat();
 }

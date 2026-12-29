@@ -27,7 +27,7 @@ const SPECIFIER =
   /(?:^|;)[ \t]*(?:import|export)\b(?!\s+type\s+[\w{*])[^'"`;()=]*?['"]([^'"\n]+)['"]/gm;
 
 /** What a file with shared state is imported as, from outside the app. */
-const WINDOW = '@re-runes/react/reactivity/window';
+const WINDOW = ['@re-runes/react/reactivity/window', '@re-runes/core/runes/reactivity/window'];
 
 /** Only plain files in the app are looked into. */
 const PLAIN_FILE = /\.[cm]?[jt]s$/;
@@ -129,7 +129,9 @@ async function leadsToRune(
 ): Promise<boolean> {
   if (RUNE_IMPORT.test(specifier)) return true;
   // The transform knows an import of it. Only what a file passes on is news.
-  if (throughFile && specifier === WINDOW) return true;
+  if (throughFile && WINDOW.includes(specifier)) return true;
+  // Read as this package by the transform, and perhaps not installed beside the file.
+  if (/^@re-runes\/core\/runes(\/|$)/.test(specifier)) return false;
   const target = await files.resolve(specifier, folderOf(file), file);
   if (!target || seen.has(target) || (await inPackage(target))) return false;
   seen.add(target);

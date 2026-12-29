@@ -83,3 +83,55 @@ export function terminalWarnings(): TerminalWarningsPlugin {
     },
   };
 }
+
+const RUNES = '@re-runes/core/runes';
+/** A comment, a template literal or a string: an import in one of the first two is only text. */
+const TOKEN = /\/\/.*|\/\*[\s\S]*?\*\/|`(?:[^\\`]|\\[\s\S])*`|(['"])(?:(?!\1)[^\\\n]|\\.)*\1/g;
+
+/**
+ * A rune file for every framework imports from `@re-runes/core/runes`. Here such an import becomes
+ * one of `own`, the package of this app, before anything else reads the file. Only the specifier
+ * changes, so every line stays where it is.
+ */
+export function ownImports(code: string, own: string): string {
+  if (!code.includes(RUNES)) return code;
+  return code.replace(TOKEN, (text: string, quote: string | undefined, at: number) => {
+    const rest = quote && text.startsWith(RUNES, 1) ? text.slice(1 + RUNES.length) : '';
+    if (rest !== quote && !rest.startsWith('/')) return text;
+    return /\b(?:from|import)\s*\(?\s*$/.test(code.slice(Math.max(0, at - 80), at)) ? quote + own + rest : text;
+  });
+}
+
+interface Resolver {
+  resolve(source: string, importer: string, options: object): Promise<object | null>;
+}
+
+/**
+ * The Vite plugin that does it, before the compiler. Such a file may be in a package of a workspace
+ * where the app's framework is not installed (pnpm), so what the file does not find is looked up
+ * from the app: the package `own`, and `framework`, which compiled code imports.
+ */
+export function ownRunes(own: string, framework: string) {
+  const files = new Set<string>();
+  let root = '';
+  const found = (source: string) => [own, framework].some((name) => source === name || source.startsWith(`${name}/`));
+  return {
+    name: 're-runes:runes',
+    enforce: 'pre' as const,
+    configResolved(config: { root: string }) {
+      root = config.root;
+    },
+    transform(code: string, id: string) {
+      if (/[\\/]node_modules[\\/]/.test(id)) return null;
+      const out = ownImports(code, own);
+      if (out === code) return null;
+      files.add(id.split('?')[0]!);
+      return { code: out, map: null };
+    },
+    async resolveId(this: Resolver, source: string, importer: string | undefined, options: object): Promise<any> {
+      if (!importer || !found(source) || !files.has(importer.split('?')[0]!)) return null;
+      const skip = { ...options, skipSelf: true };
+      return (await this.resolve(source, importer, skip)) ?? this.resolve(source, `${root}/index.html`, skip);
+    },
+  };
+}

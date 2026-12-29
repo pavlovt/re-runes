@@ -7,6 +7,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import * as _traverse from '@babel/traverse';
 import type { Binding, NodePath, Scope } from '@babel/traverse';
 import * as t from '@babel/types';
+import { ownImports } from '@re-runes/core/vite';
 import { RuneError } from './errors.ts';
 import { defaultFunction } from './interop.ts';
 import {
@@ -82,7 +83,8 @@ const NESTED_COMPONENT =
 
 export interface TransformResult {
   code: string;
-  map: SourceMap;
+  /** Null when only the name of a package changed, which moves no line. */
+  map: SourceMap | null;
 }
 
 export interface TransformOptions {
@@ -111,10 +113,15 @@ function awaits(path: NodePath): boolean {
   return found;
 }
 
-export function transform(
+export function transform(source: string, filename: string, options: TransformOptions = {}): TransformResult | null {
+  const code = ownImports(source, PACKAGE);
+  return compile(code, filename, options) ?? (code === source ? null : { code, map: null });
+}
+
+function compile(
   code: string,
   filename: string,
-  { marked = false, shared = new Set(), retainLines = false, inputMap = null }: TransformOptions = {},
+  { marked = false, shared = new Set(), retainLines = false, inputMap = null }: TransformOptions,
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 

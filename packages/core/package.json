@@ -79,6 +79,36 @@
         "default": "./dist/vite.cjs"
       }
     },
+    "./runes": {
+      "import": {
+        "types": "./dist/runes.d.ts",
+        "default": "./dist/runes.js"
+      },
+      "require": {
+        "types": "./dist/runes.d.cts",
+        "default": "./dist/runes.cjs"
+      }
+    },
+    "./runes/reactivity": {
+      "import": {
+        "types": "./dist/runes-reactivity.d.ts",
+        "default": "./dist/runes-reactivity.js"
+      },
+      "require": {
+        "types": "./dist/runes-reactivity.d.cts",
+        "default": "./dist/runes-reactivity.cjs"
+      }
+    },
+    "./runes/reactivity/window": {
+      "import": {
+        "types": "./dist/runes-window.d.ts",
+        "default": "./dist/runes-window.js"
+      },
+      "require": {
+        "types": "./dist/runes-window.d.cts",
+        "default": "./dist/runes-window.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {

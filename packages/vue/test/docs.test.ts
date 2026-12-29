@@ -16,7 +16,7 @@ const pages = [
     .map((name) => `docs/${name}`),
 ];
 
-const plugin = reRunes()[0] as unknown as {
+const plugin = reRunes().find(({ name }) => name === 're-runes:vue') as unknown as {
   transform(this: { error(error: { message: string }): never }, code: string, id: string): unknown;
 };
 const context = {

@@ -10,7 +10,7 @@ function runes() {
     name: 're-runes:angular',
     enforce: 'pre' as const,
     transform(code: string, id: string) {
-      return /[\\/]test[\\/]sources[\\/][^?]*\.ts$|[\\/]examples[\\/]shop-resource-angular[\\/]src[\\/]app[\\/]shop[\\/][^?]*\.rune\.ts$/.test(id) ? transform(code, id) : null;
+      return /[\\/]test[\\/]sources[\\/][^?]*\.ts$|[\\/]core[\\/]test[\\/]runes[\\/][^?]*\.rune\.ts$|[\\/]examples[\\/]shop-resource-angular[\\/]src[\\/]app[\\/]shop[\\/][^?]*\.rune\.ts$/.test(id) ? transform(code, id) : null;
     },
   };
 }

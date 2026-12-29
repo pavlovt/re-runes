@@ -132,3 +132,9 @@ describe('imports from modules named like Object.prototype members', () => {
     for (const message of messages) expect(message.fatal, message.message).toBeFalsy();
   });
 });
+
+test('a name of `@re-runes/core/runes/reactivity` is known, under its own name or another', () => {
+  const code = (from: string) => `import { persisted as kept } from '${from}/reactivity';\n${component("const theme = kept('theme', 'light');\nreturn <b>{theme.current}</b>;")}`;
+  expect(complaints(code('@re-runes/core/runes'))).toEqual(complaints(code('@re-runes/react')));
+  expect(complaints(code('@re-runes/core/runes'))).not.toEqual([]);
+});

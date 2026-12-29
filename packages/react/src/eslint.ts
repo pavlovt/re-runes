@@ -13,7 +13,7 @@ const RUNE_SOURCE = /\.rune(\.[cm]?[jt]sx?)?$/;
 const COMPONENT_OR_HOOK = /^([A-Z]|use[A-Z0-9])/;
 const FACTORY_NAME = /^(create|make)[A-Z0-9]/;
 /** Entries of this package whose classes and factories create state. */
-const STATE_ENTRIES = ['@re-runes/react/reactivity', '@re-runes/react/query'];
+const STATE_ENTRIES = ['@re-runes/react/reactivity', '@re-runes/react/query', '@re-runes/core/runes/reactivity'];
 /** Factories that do not start with `create` or `make`. */
 const STATE_FACTORIES = new Set(['persisted', 'searchParam', 'entryState', 'resource']);
 /** What the other entries have that creates state. */

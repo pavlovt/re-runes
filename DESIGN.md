@@ -484,6 +484,9 @@ A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e
 - **`when` keeps the source value; it does not make it idle.** The stores made a source up that gave `{}` or `undefined`, and had to name `{}` in every write. With `when` the key stays, so a write needs no name for it, and the kept answer is there on the next visit in the same step.
 - **`refetch()` does not ask while `when` gives `false`**, unlike with `enabled` of TanStack Query. An idle source does not let it either, and one rule is easier to remember. The word is `when` and not `on`, which reads as the name of an event.
 - **Turning `true` is a start, not a change of source**: `staleTime` decides, and what hydration gave is used up then.
+- **A rune file for every framework imports from `@re-runes/core/runes`, and each compiler reads that as its own package.** The specifier is replaced in the source before anything else looks at it, so the transforms, the check of rune files and the request guard know one name only. An alias in the bundler was left out: Angular's builder has no place for one, and TypeScript would not see it. It is in core because core is the one package that all three depend on; the entry holds types, and functions that throw. It is not `@re-runes/core/reactivity`, which has the same types: in a file that no plugin has seen, that would be core's own `resource`, which Vue and Angular do not follow, with no error.
+- **Only an import counts, not text**: a page that shows code has the name in a template literal, and must keep it.
+- **Its types are those that all three meet**, checked in each package's `runes-file.test`. `ReactiveMap` and `ReactiveSet` are a `Map` and a `Set` there, since Vue's are its own classes.
 
 ## Build integration
 

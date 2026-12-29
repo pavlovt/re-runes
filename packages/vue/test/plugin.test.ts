@@ -8,7 +8,7 @@ import { createContextStore, hydration } from '../src/index.ts';
 import { createSubscriber } from '../src/reactivity.ts';
 
 type Hook = (this: { error: (e: unknown) => never }, code: string, id: string) => unknown;
-const plugin = reRunes()[0] as unknown as { enforce: string; transform: unknown };
+const plugin = reRunes().find(({ name }) => name === 're-runes:vue') as unknown as { enforce: string; transform: unknown };
 const run = (code: string, id: string) => {
   const error = vi.fn((e: unknown): never => {
     throw Object.assign(new Error('stopped'), { detail: e });

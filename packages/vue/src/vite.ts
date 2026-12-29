@@ -1,5 +1,5 @@
 // The plugin for Vite, and so for Nuxt: `plugins: [reRunes(), vue()]`.
-import { terminalWarnings } from '@re-runes/core/vite';
+import { ownRunes, terminalWarnings } from '@re-runes/core/vite';
 import { babelParse, parse } from 'vue/compiler-sfc';
 import { PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
 
@@ -50,7 +50,7 @@ interface ReRunesPlugin {
 
 /** Goes into Vite's `plugins`. How many plugins these are, and what each does, may change. */
 export default function reRunes(): { name: string }[] {
-  return [compiler(), terminalWarnings()];
+  return [ownRunes(PACKAGE, 'vue'), compiler(), terminalWarnings()];
 }
 
 function compiler(): ReRunesPlugin {

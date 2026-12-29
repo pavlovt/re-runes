@@ -136,6 +136,59 @@ See [TanStack Query](tanstack-query.md).
 - type `UrlParam`
 - type `SearchParamOptions`
 
+### `@re-runes/core/runes`
+
+For a rune file that several frameworks compile: see [One rune file for several frameworks](frameworks.md#one-rune-file-for-several-frameworks). Its `/reactivity` and `/reactivity/window` are below.
+
+- `$state`
+- `$derived`
+- `$effect`
+- `$inspect`
+- `untrack`
+- `batch`
+- `getAbortSignal`
+
+### `@re-runes/core/runes/reactivity`
+
+- `ReactiveMap`
+- `ReactiveSet`
+- `ReactiveDate`
+- `ReactiveURL`
+- `ReactiveURLSearchParams`
+- `MediaQuery`
+- `persisted`
+- `resource`
+- `resourceGroup`
+- `searchParam`
+- `entryState`
+- `createSubscriber`
+- type `Persisted`
+- type `PersistedOptions`
+- type `Resource`
+- type `ResourceContext`
+- type `ResourceDehydrated`
+- type `ResourceGroup`
+- type `ResourceGroupOptions`
+- type `ResourceGroupWrite`
+- type `ResourceIdle`
+- type `ResourceOptions`
+- type `ResourceWrite`
+- type `SearchParam`
+- type `SearchParamOptions`
+
+### `@re-runes/core/runes/reactivity/window`
+
+- `innerWidth`
+- `innerHeight`
+- `outerWidth`
+- `outerHeight`
+- `scrollX`
+- `scrollY`
+- `screenLeft`
+- `screenTop`
+- `online`
+- `devicePixelRatio`
+
 ## Build tools
 
 Each plugin entry gives a function without options. What it returns goes into the tool's `plugins`; how many plugins that is, and what each does, is not promised. With `require`, the function is `require(…).default`.

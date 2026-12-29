@@ -1,0 +1,41 @@
+// `@re-runes/core/runes/reactivity`: what `reactivity` of all three packages has, for a rune file that
+// is written once. See runes.ts. The classes that the functions give are types here, as `api.md` says.
+import type * as real from './reactivity';
+import { refused } from './refused';
+
+export type {
+  PersistedOptions,
+  ResourceContext,
+  ResourceDehydrated,
+  ResourceGroupOptions,
+  ResourceGroupWrite,
+  ResourceIdle,
+  ResourceOptions,
+  ResourceWrite,
+  SearchParamOptions,
+} from './reactivity';
+
+// Vue's are not core's, so what is promised is what a `Map` and a `Set` have.
+export interface ReactiveMap<K, V> extends Map<K, V> {}
+export interface ReactiveSet<T> extends Set<T> {}
+export type ReactiveDate = real.ReactiveDate;
+export type ReactiveURL = real.ReactiveURL;
+export type ReactiveURLSearchParams = real.ReactiveURLSearchParams;
+export type MediaQuery = real.MediaQuery;
+export type Persisted<T> = real.Persisted<T>;
+export type Resource<T, Current extends T | undefined = T | undefined, Source = unknown> = real.Resource<T, Current, Source>;
+export type ResourceGroup = real.ResourceGroup;
+export type SearchParam<T> = real.SearchParam<T>;
+
+export const ReactiveMap = /* @__PURE__ */ refused<new <K, V>(entries?: Iterable<readonly [K, V]> | null) => ReactiveMap<K, V>>('ReactiveMap');
+export const ReactiveSet = /* @__PURE__ */ refused<new <T>(values?: Iterable<T> | null) => ReactiveSet<T>>('ReactiveSet');
+export const ReactiveDate = /* @__PURE__ */ refused<typeof real.ReactiveDate>('ReactiveDate');
+export const ReactiveURL = /* @__PURE__ */ refused<typeof real.ReactiveURL>('ReactiveURL');
+export const ReactiveURLSearchParams = /* @__PURE__ */ refused<typeof real.ReactiveURLSearchParams>('ReactiveURLSearchParams');
+export const MediaQuery = /* @__PURE__ */ refused<typeof real.MediaQuery>('MediaQuery');
+export const persisted = /* @__PURE__ */ refused<typeof real.persisted>('persisted');
+export const resource = /* @__PURE__ */ refused<typeof real.resource>('resource');
+export const resourceGroup = /* @__PURE__ */ refused<typeof real.resourceGroup>('resourceGroup');
+export const searchParam = /* @__PURE__ */ refused<typeof real.searchParam>('searchParam');
+export const entryState = /* @__PURE__ */ refused<typeof real.entryState>('entryState');
+export const createSubscriber = /* @__PURE__ */ refused<typeof real.createSubscriber>('createSubscriber');

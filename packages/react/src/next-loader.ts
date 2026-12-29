@@ -55,7 +55,7 @@ export default function reRunesLoader(this: LoaderContext, source: string, input
       if (!inputMap) throw error;
       out = transform(source, file, options);
     }
-    if (out) done(null, out.code, out.map);
+    if (out) done(null, out.code, out.map ?? inputMap);
     else done(null, source, inputMap);
   };
   run().catch((error: Error) => done(error));
