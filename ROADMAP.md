@@ -573,11 +573,11 @@ A "Rules for AI coding assistants" page for each framework (docs/ai-rules.md, do
 
 ### M61 — A store on a GraphQL back end, in React (a trial)
 
-Asked for by the owner on 2026-12-29. No page and no example here uses GraphQL: the shop examples talk to a fake REST server in the page. Hino (`D:\work\hino`) has a store of middle size whose data all goes through GraphQL (`integrations/store-api`, with a SvelteKit front end in `integrations/store`). The owner wants that store with re-runes too, in React, Vue and Angular. This trial comes first and decides how. It is M52 of Hino's `PLAN.md`, step 1, and is built here.
+Asked for by the owner on 2026-12-29. No page and no example here uses GraphQL: the shop examples talk to a fake REST server in the page. [Hino](https://github.com/pavlovt/hino) has a store of middle size whose data all goes through GraphQL (`integrations/store-api`, with a SvelteKit front end in `integrations/store`). The owner wants that store with re-runes too, in React, Vue and Angular. This trial comes first and decides how. It is M52 of Hino's `PLAN.md`, step 1, and is built here.
 
-**Planned, not built.**
+**Result (2026-12-29): done, in `examples/store-graphql` (c72676d, d1929da, 2232f2a).** It works on the unchanged `store-api`: 21 browser tests, each on the dev server and on a production build. Reviewed, and what the review found in the example is fixed. Not run in CI, which has no clone of Hino. Server rendering was not tried.
 
-What is built: `examples/store-graphql`, React with Vite, the shop without the admin: the catalogue, the search with its suggestions, a product with its stock as it changes, the cart, the checkout, sign-in and the orders. The back end is `store-api` unchanged, read from a clone of Hino beside this repository (`../../hino`, as the owner decided); it is not published.
+What is built: `examples/store-graphql`, React with Vite, the shop without the admin: the catalogue, the search with its suggestions, a product with its stock as it changes, the cart, the checkout, sign-in and the orders. The back end is `store-api` unchanged, read from a clone of Hino beside this repository, as the owner decided (`HINO_DIR` names another place); it is not published.
 
 How it reaches GraphQL, decided for the trial:
 
@@ -596,11 +596,30 @@ What it has to answer, each with the code that showed it:
 
 *Done when* the example passes the shop part of Hino's browser test (`integrations/e2e/store.spec.ts`) and its own tests here, and the five answers are written under this milestone. Ask the owner before a change of the public API that an answer calls for.
 
+**The five answers.**
+
+1. **What a mutation names** (`src/store/actions.ts`, 12 resources): a cart change 3, placing an order 8, paying or cancelling 5, a review 4, sign-in, sign-up and sign-out 7. Writable by hand only because three helpers group the names (`cartIs`, `productsChanged`, `visitorIs`). It is error-prone: a forgotten name shows old data with no error, and the review found one (the product after a payment) and a late answer written after sign-out. `set()` with a mutation's answer works well when query and mutation share a fragment. A way to drop several resources by a name would replace the helpers.
+2. **The cursor list:** one key for each page works; Back and "First page" make no request. With `keepPrevious` nothing says whose data `current` is, so the answer is tagged by hand. A list that grows was not tried; the answers of other keys are private, so kept pages cannot be joined.
+3. **`data` and `errors` together:** the home page asks with `partial: true`, so the errors are part of `current`; `error` is left for a failed request. Drawback: a partial answer replaces a complete older one and counts as fresh for the whole `staleTime`.
+4. **Server rendering (read, not tried):** the shop is made at module level and its router reads `window`, so it needs `createContextStore`, the URL passed in and a client for each request. `load()`, `dehydrate()` and `hydrate` work on one resource each, so a page of several needs a map by name passed through every class. `load()` never rejects, so a 404 or a redirect is read from `error` and `current`.
+5. **Lines and requests** (measured before the review's fixes): 2481 lines in 32 files against 2364 in 61 for the SvelteKit store, without admin, styles, schema, generated files and tests. One flow from home to sign-out: 21 requests against 18.
+
 ### M62 — What the trial found
 
 What M61 finds in re-runes is fixed here, each as a step of its own with a test; what it finds in Hino goes to Hino's plan. Then a page of the docs, "GraphQL", from the example. Only after this do the stores in Vue and Angular follow (Hino's M52, step 3), in this repository or in Hino's `integrations/`, as the owner decides then.
 
-**Planned, not built.**
+**Planned, not built.** What M61 found, checked by the review against `packages/core`. The ones that change the public API are asked of the owner first.
+
+| # | Found | Workaround in the example |
+| --- | --- | --- |
+| 1 | An effect that uses a class instance read in render runs again on every change of it, with no warning (a subscription reopened without end) | read `shop.search` inside the effect |
+| 2 | A resource in a `#private` field behind a getter never starts for a component; `loading` stays true. `docs/resource.md` reads as if it starts | a public field |
+| 3 | Reading a class starts every resource in its public rune fields (documented), so `/cart` also fetched the checkout and the account | resources without a source as fields of the root |
+| 4 | `set()` drops a running refetch and marks the old data as fresh | wait for `loading` |
+| 5 | `set()` after an `await` writes under the source of that moment (a shirt's data shown for a lamp) | check the id first |
+| 6 | `clear()` just after leaving a page sends a request that is then aborted | `flushSync` |
+| 7 | Smaller: two resources with one query share nothing; no debounce; no router, and `searchParam` does not hear `pushState` | written in the example |
+| 8 | `set()` of a part of an answer (the live stock) restamps the whole answer as fresh, so an old price can be shown (point 4 again) | none |
 
 ## Before 1.0 (2026-12-18)
 
