@@ -71,6 +71,16 @@ describe('inputs of an effect', () => {
     expect(out).not.toContain('$$fresh');
   });
 
+  test('those that it uses through a $derived come again apart', () => {
+    const code = `${HEAD}export function C({ a, b, c }) {
+  const d = $derived(a.x + b);
+  const read = () => d + c;
+  $effect(() => log(a.x, read()));
+}`;
+    const out = transform(code, 'a.tsx')!.code;
+    expect(out).toContain('useEffectRune(() => log(a.x, read()), [a?.x, b, c], [a?.x, b]);');
+  });
+
   test('$effect.pre has them too', () => {
     const code = `${HEAD}export function C({ a }) { $effect.pre(() => log(a)); }`;
     expect(transform(code, 'a.tsx')!.code).toContain('usePreEffectRune(() => log(a), [a]);');

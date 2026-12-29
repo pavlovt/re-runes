@@ -68,7 +68,7 @@ export function Logger() {
 }
 ```
 
-`ref.current`, `window` and other changeable things that are not state never run an effect again. An object or array that the component builds while rendering, such as `const options = { limit }`, a sorted copy or the default in `{ tags = [] }`, counts as changed only when what is in it changes. A prop, or what a hook returns, counts as changed when it is another object, as in React. A function that is new on every render, also one inside such an object, runs the effect on every render.
+`ref.current`, `window` and other changeable things that are not state never run an effect again. An object or array that the component builds while rendering, such as `const options = { limit }`, a sorted copy or the default in `{ tags = [] }`, counts as changed only when what is in it changes. A prop, or what a hook returns, counts as changed when it is another object, as in React. An instance of a class with runes, and what a [factory](#effects-in-factories) made, is the same one after a change inside it: the effect follows what it reads of it, and starts again only for another instance. A function that is new on every render, also one inside such an object, runs the effect on every render.
 
 Declare what an effect uses above it. An effect that uses a variable declared later is a compile error.
 

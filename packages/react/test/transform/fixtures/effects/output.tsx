@@ -33,7 +33,7 @@ function Title$({
     return () => {
       document.title = '';
     };
-  }, [title, user?.name]);
+  }, [title, user?.name], [title]);
   usePreEffectRune(() => {
     input.current!.dataset.clicks = String(clicks.get());
   }, [input]);

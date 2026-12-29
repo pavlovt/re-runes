@@ -15,6 +15,8 @@ export interface Effect {
   unit: Unit | null;
   /** For such a hook: the values that restart it. */
   inputs: t.Expression[];
+  /** Those that it uses through a `$derived`. */
+  derivedInputs: t.Expression[];
 }
 
 /** A component or custom hook declared at the top level of the file. */

@@ -12,6 +12,7 @@ import {
   deferred,
   effect,
   isPlain,
+  unwrap,
 } from '@re-runes/core';
 import { outsideRender } from './render';
 // Replaced by the bundler, as in React.
@@ -68,13 +69,45 @@ export function fresh(value: unknown): unknown {
   return new Fresh(value);
 }
 
+/** What an object with getters or methods that a component got in render stands for. */
+const standsFor = new WeakMap<object, object>();
+
+export function markStandIn<T extends object>(standIn: T, live: object): T {
+  standsFor.set(standIn, live);
+  return standIn;
+}
+
+/**
+ * What an effect depends on, for a value that it uses. Render sees a class
+ * instance, and what a factory made, through an object that is replaced after
+ * every change inside. An effect reads the live state through it and follows what
+ * it reads, so it starts again only for another instance. A frozen snapshot of a
+ * plain object stays what it is: nothing read of it is followed.
+ */
+function liveState(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  try {
+    return standsFor.get(value) ?? unwrap(value);
+  } catch {
+    // The window of a frame from another origin refuses to be asked.
+    return value;
+  }
+}
+
+const same = (value: unknown): unknown => value;
+
 /**
  * Whether two values hold the same. Plain data, dates, regular expressions, maps
  * and sets are compared inside, and anything else, such as a function or a class
- * instance, by identity.
+ * instance, by the identity of what `stands` gives for it.
  */
-function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>>()): boolean {
-  if (Object.is(a, b)) return true;
+function sameContents(
+  a: unknown,
+  b: unknown,
+  stands: (value: unknown) => unknown,
+  seen = new Map<object, Set<object>>(),
+): boolean {
+  if (Object.is(stands(a), stands(b))) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
   const kind = Object.getPrototypeOf(a);
   if (kind !== Object.getPrototypeOf(b)) return false;
@@ -89,7 +122,7 @@ function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>
   if (!peers) seen.set(a, (peers = new Set()));
   peers.add(b);
   if (isCollection) {
-    return sameContents([...(a as Set<unknown>)], [...(b as Set<unknown>)], seen);
+    return sameContents([...(a as Set<unknown>)], [...(b as Set<unknown>)], stands, seen);
   }
   const keys = Reflect.ownKeys(a);
   return (
@@ -98,7 +131,7 @@ function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>
       const left = Object.getOwnPropertyDescriptor(a, key)!;
       const right = Object.getOwnPropertyDescriptor(b, key);
       // A getter is not called, so an object with one counts as changed.
-      return !!right && 'value' in left && 'value' in right && sameContents(left.value, right.value, seen);
+      return !!right && 'value' in left && 'value' in right && sameContents(left.value, right.value, stands, seen);
     })
   );
 }
@@ -106,14 +139,16 @@ function sameContents(a: unknown, b: unknown, seen = new Map<object, Set<object>
 /**
  * The deps to give React: each fresh input stays what it was while what is in it
  * does not change. Staged during render and committed in `useInsertionEffect` so
- * a thrown-away concurrent render never clobbers committed inputs.
+ * a thrown-away concurrent render never clobbers committed inputs. The first
+ * `live` of them are compared by the state that they stand for.
  */
-export function useInputs(inputs: unknown[]): unknown[] {
+export function useInputs(inputs: unknown[], live = 0): unknown[] {
   const [kept] = useState(() => new Map<number, unknown>());
   const pending = new Map<number, unknown>();
   const next = inputs.map((input, i) => {
-    if (!(input instanceof Fresh)) return input;
-    const value = kept.has(i) && sameContents(kept.get(i), input.value) ? kept.get(i) : input.value;
+    const stands = i < live ? liveState : same;
+    if (!(input instanceof Fresh)) return stands(input);
+    const value = kept.has(i) && sameContents(kept.get(i), input.value, stands) ? kept.get(i) : input.value;
     pending.set(i, value);
     return value;
   });
@@ -126,16 +161,19 @@ export function useInputs(inputs: unknown[]): unknown[] {
 
 /**
  * Starts effects after the commit, and again when `inputs` change. What they
- * read brings re-runs through the commit queue.
+ * read brings re-runs through the commit queue. `derivedInputs` are those that
+ * they use through a `$derived`: compared as the `$derived` compares them, so that
+ * an effect starts again when it is replaced by a new one.
  */
 export function useStarted(
   useAfter: typeof useEffect,
   start: (scheduler: Scheduler) => Cleanup,
   inputs: unknown[],
+  derivedInputs: unknown[] = [],
 ): void {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [queue] = useState(() => new CommitQueue(rerender));
-  const deps = useInputs(inputs);
+  const deps = useInputs([...inputs, ...derivedInputs], inputs.length);
   useAfter(() => outsideRender(() => queue.flush()));
   // `inputs` says when to restart with `start`.
   useAfter(() => {
@@ -148,7 +186,12 @@ export function useStarted(
  * Each run takes the function of the latest commit, not the one the effect
  * started with: after Fast Refresh, it is the edited code that runs next.
  */
-function useLatestStarted(useAfter: typeof useEffect, fn: EffectFn, inputs: unknown[]): void {
+function useLatestStarted(
+  useAfter: typeof useEffect,
+  fn: EffectFn,
+  inputs: unknown[],
+  derivedInputs?: unknown[],
+): void {
   const [latest] = useState(() => {
     const kept = { fn, start: undefined as unknown as (scheduler: Scheduler) => Cleanup };
     kept.start = deferred(() => effect(() => kept.fn())).start;
@@ -157,12 +200,12 @@ function useLatestStarted(useAfter: typeof useEffect, fn: EffectFn, inputs: unkn
   useAfter(() => {
     latest.fn = fn;
   });
-  useStarted(useAfter, latest.start, inputs);
+  useStarted(useAfter, latest.start, inputs, derivedInputs);
 }
 
-/** `$effect`. `inputs` are the values `fn` uses that are not state. */
-export function useEffectRune(fn: EffectFn, inputs: unknown[]): void {
-  useLatestStarted(useEffect, fn, inputs);
+/** `$effect`. `inputs` are the values `fn` uses that are not state, `derivedInputs` those through a `$derived`. */
+export function useEffectRune(fn: EffectFn, inputs: unknown[], derivedInputs?: unknown[]): void {
+  useLatestStarted(useEffect, fn, inputs, derivedInputs);
 }
 
 /** `$inspect` in a component: an effect that logs. Nothing in production. */
@@ -180,11 +223,11 @@ export const useInspectRune: (
         },
         [kept],
       );
-      useEffectRune(inspection(read, inspector, kept), inputs);
+      useEffectRune(inspection(read, inspector, kept), [], inputs);
     }
   : () => {};
 
 /** `$effect.pre`: before the browser paints. */
-export function usePreEffectRune(fn: EffectFn, inputs: unknown[]): void {
-  useLatestStarted(useLayoutEffect, fn, inputs);
+export function usePreEffectRune(fn: EffectFn, inputs: unknown[], derivedInputs?: unknown[]): void {
+  useLatestStarted(useLayoutEffect, fn, inputs, derivedInputs);
 }

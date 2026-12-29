@@ -217,6 +217,10 @@ class Transform {
       if (!effect.unit) continue;
       const args = effect.call.get('arguments') as NodePath[];
       effect.inputs = this.effectInputs(effect.rune, effect.call, args);
+      // `$inspect` compares them all as a `$derived` does its own.
+      if (effect.rune !== '$inspect') {
+        effect.derivedInputs = this.effectInputs(effect.rune, effect.call, args, false, true);
+      }
     }
 
     for (const declaration of this.declarations) {
@@ -606,7 +610,7 @@ class Transform {
         this.fail(`${written} needs a function and nothing else: \`${written}(() => …)\``, call.node);
       }
       const rune = written as Effect['rune'];
-      this.effects.push({ rune, call, outer: call, unit: null, inputs: [] });
+      this.effects.push({ rune, call, outer: call, unit: null, inputs: [], derivedInputs: [] });
       return;
     }
     if (written === '$state.snapshot') {
@@ -655,7 +659,7 @@ class Transform {
       }
       outer = applied;
     }
-    this.effects.push({ rune: '$inspect', call, outer, unit: null, inputs: [] });
+    this.effects.push({ rune: '$inspect', call, outer, unit: null, inputs: [], derivedInputs: [] });
   }
 
   /** Checks where a rune is, and works out what kind of code declares it. */
@@ -1133,7 +1137,8 @@ class Transform {
   /**
    * The values, other than state, that a component's effect uses: its deps. State
    * is left out because the effect follows what it reads of it while running. A
-   * `$derived` or a local function stands for what it uses in turn.
+   * `$derived` or a local function stands for what it uses in turn. With
+   * `throughDerived`, only what is used through a `$derived`.
    */
   private effectInputs(
     rune: Effect['rune'] | '$derived',
@@ -1146,18 +1151,21 @@ class Transform {
     call: NodePath<t.CallExpression>,
     code: NodePath[],
     lenient?: boolean,
+    throughDerived?: boolean,
   ): t.Expression[];
   private effectInputs(
     rune: Effect['rune'] | '$derived',
     call: NodePath<t.CallExpression>,
     code: NodePath[],
     lenient = false,
+    throughDerived = false,
   ): t.Expression[] | null {
     const found: { binding: Binding; names: string[]; at: number }[] = [];
-    const seen = new Set<t.Node>();
-    const collect = (code: NodePath) => {
-      if (seen.has(code.node)) return;
-      seen.add(code.node);
+    // Apart, since one function can be used by the effect and by a `$derived`.
+    const seen = { directly: new Set<t.Node>(), throughDerived: new Set<t.Node>() };
+    const collect = (code: NodePath, via: keyof typeof seen) => {
+      if (seen[via].has(code.node)) return;
+      seen[via].add(code.node);
       // Only what is declared around `code`, not inside it.
       let scope: Scope | undefined = code.scope;
       if (scope.path.node === code.node) scope = scope.parent;
@@ -1165,22 +1173,23 @@ class Transform {
         for (const binding of Object.values(scope.bindings)) {
           for (const reference of binding.referencePaths) {
             if (reference.node !== code.node && !reference.isDescendant(code)) continue;
-            if (!inTypePosition(reference)) use(binding, reference);
+            if (!inTypePosition(reference)) use(binding, reference, via);
           }
         }
       }
     };
-    const use = (binding: Binding, reference: NodePath) => {
+    const use = (binding: Binding, reference: NodePath, via: keyof typeof seen) => {
       const rune = this.runes.get(binding);
       if (rune) {
-        if (rune.rune.startsWith('$derived')) collect(rune.call.get('arguments')[0] as NodePath);
+        if (rune.rune.startsWith('$derived')) collect(rune.call.get('arguments')[0] as NodePath, 'throughDerived');
         return;
       }
       const fn = localFunction(binding);
-      if (fn) return collect(fn);
+      if (fn) return collect(fn, via);
+      if (throughDerived && via === 'directly') return;
       found.push({ binding, names: pathRead(binding, reference), at: reference.node.start! });
     };
-    for (const each of code) collect(each);
+    for (const each of code) collect(each, 'directly');
 
     // `a` covers `a.b`; of two equal paths the first one stays.
     found.sort((a, b) => a.at - b.at);
@@ -1221,7 +1230,7 @@ class Transform {
     });
   }
 
-  private rewriteEffect({ rune, call, outer, unit, inputs }: Effect): void {
+  private rewriteEffect({ rune, call, outer, unit, inputs, derivedInputs }: Effect): void {
     if (rune === '$inspect') {
       // The values are read each time, by the effect that logs them.
       const values = t.arrayExpression(call.node.arguments as t.Expression[]);
@@ -1234,6 +1243,7 @@ class Transform {
     } else if (unit) {
       call.node.callee = this.hook(rune === '$effect.pre' ? 'usePreEffectRune' : 'useEffectRune');
       call.node.arguments.push(t.arrayExpression(inputs));
+      if (derivedInputs.length > 0) call.node.arguments.push(t.arrayExpression(derivedInputs));
     } else {
       call.node.callee = this.helper(rune === '$effect.root' ? 'effectRoot' : 'effect');
     }

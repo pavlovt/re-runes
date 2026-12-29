@@ -49,7 +49,7 @@ import {
   withSnapshots,
   deferred,
 } from '@re-runes/core';
-import { useInputs, useStarted } from './effects';
+import { markStandIn, useInputs, useStarted } from './effects';
 import {
   isRendering,
   isServerRenderDispatcher,
@@ -918,10 +918,10 @@ export function standIn(
         },
       });
     }
-    return out;
+    return markStandIn(out, live);
   }
 
-  return new Proxy(live, {
+  return markStandIn(new Proxy(live, {
     get(target, key) {
       if (snapshotMode() && view) {
         const descriptor = Object.getOwnPropertyDescriptor(target, key);
@@ -942,7 +942,7 @@ export function standIn(
     set(target, key, value) {
       return Reflect.set(target, key, value, target);
     },
-  });
+  }), live);
 }
 
 /**
