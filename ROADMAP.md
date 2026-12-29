@@ -608,7 +608,21 @@ What it has to answer, each with the code that showed it:
 
 What M61 finds in re-runes is fixed here, each as a step of its own with a test; what it finds in Hino goes to Hino's plan. Then a page of the docs, "GraphQL", from the example. Only after this do the stores in Vue and Angular follow (Hino's M52, step 3), in this repository or in Hino's `integrations/`, as the owner decides then.
 
-**Planned, not built.** What M61 found, checked by the review against `packages/core`. The ones that change the public API are asked of the owner first.
+**Result (2026-12-29): findings 1, 2 and 6 are fixed** (ad07a1f, 65ec38b, bdbebec, f1190b2, 5652aff, 1077429), with tests and changesets, after two reviews; the core size budget went from 30,000 to 30,500 B. Not released. **Open, for the owner:** findings 3, 4, 5, 7 and 8, by the proposals below, and then the "GraphQL" page of the docs.
+
+What is left of the fixed ones: an effect that uses an instance through a `$derived` still runs on each change of it; a plain `#x = resource()` (no `$state.raw`) never starts and only warns; a class instance passed as a prop can still warn without cause; `clear()` still sends the request for a page that is left after the next microtask (a transition of React, Angular).
+
+| Proposal | For | Advised |
+| --- | --- | --- |
+| A. `update(fn)`: change the current answer, keep its age and a running request | 4, 8 | do |
+| B. `set(value, { for })`: write under the source value it was asked for | 5 | do, with A |
+| C. `start: 'read'`: start only what is read | 3 | leave, document |
+| D. `resourceGroup()`: invalidate or clear several by a name | answer 1 of M61 | do, after A and B |
+| E. `searchParam` hears `pushState`; sharing, debounce and a router stay out | 7 | do the first |
+| F. `invalidate()` sends in a microtask, as `clear()` does now | 6 | do |
+| G. an assigned `$derived` of a component is reset by an unrelated change | found on the way | leave, document |
+
+What M61 found, checked by the review against `packages/core`:
 
 | # | Found | Workaround in the example |
 | --- | --- | --- |
