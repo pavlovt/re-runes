@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // What a class instance holds in its rune fields and runs while it is followed (a `resource`, a
 // `MediaQuery`, a class that holds one) runs while the holder is followed.
 import { afterEach, expect, test, vi } from 'vitest';

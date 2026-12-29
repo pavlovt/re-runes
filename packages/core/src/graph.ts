@@ -73,6 +73,12 @@ export function getAbortSignal(): AbortSignal {
 }
 
 export abstract class Source<T> {
+  /**
+   * What a render left for the next commit. A component subscribes to all that it follows at each
+   * commit, also to what it is subscribed to already.
+   */
+  static afterSubscribe: (() => void) | null = null;
+
   version = 0;
   readonly subs = new Set<Subscriber>();
 
@@ -82,7 +88,11 @@ export abstract class Source<T> {
   refresh(): void {}
 
   subscribe(sub: Subscriber): void {
-    if (this.subs.has(sub)) return;
+    if (!this.subs.has(sub)) this.add(sub);
+    Source.afterSubscribe?.();
+  }
+
+  private add(sub: Subscriber): void {
     const first = this.subs.size === 0;
     this.subs.add(sub);
     if (first) {

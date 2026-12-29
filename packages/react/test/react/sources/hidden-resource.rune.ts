@@ -1,4 +1,4 @@
-import { $state } from '@re-runes/react';
+import { $derived, $state } from '@re-runes/react';
 import { resource } from '@re-runes/react/reactivity';
 
 /** The names of the resources that were fetched, in order. */
@@ -62,3 +62,21 @@ export function createParts() {
     list: ask('part'),
   };
 }
+
+/** A resource that only a `$derived` field reads. */
+export class Counted {
+  #list = $state.raw(ask('counted'));
+  #other = $state.raw(ask('uncounted'));
+  length = $derived.by(() => this.#list.current?.length ?? -1);
+  double = $derived(this.length * 2);
+  n = $state(0);
+  otherLength() {
+    return this.#other.current?.length;
+  }
+}
+export const createCounted = () => new Counted();
+
+/** Instances in a plain object: a component follows them through it. */
+export const stores = { first: new Hidden(), second: new Hidden() };
+export const createStores = () => ({ first: new Hidden(), second: new Hidden() });
+export const createAsk = () => ask('prop');
