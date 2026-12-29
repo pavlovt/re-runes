@@ -568,6 +568,8 @@ export { createSubscriber, MediaQuery } from './subscriber';
 export { entryState, Persisted, persisted, type PersistedOptions } from './persisted';
 export { ResourceGroup, resourceGroup, type ResourceGroupOptions, type ResourceGroupWrite, type ResourceWrite } from './resource-group';
 export { SearchParam, searchParam, type SearchParamOptions } from './search-params';
+export { bindResource, bindWith, type BoundResource, type ResourceClient } from './resource-client';
+export { fetchClient, HttpError, type FetchCall, type FetchClientOptions } from './fetch-client';
 export {
   Resource,
   resource,

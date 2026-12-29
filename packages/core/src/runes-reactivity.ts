@@ -4,7 +4,11 @@ import type * as real from './reactivity';
 import { refused } from './refused';
 
 export type {
+  BoundResource,
+  FetchCall,
+  FetchClientOptions,
   PersistedOptions,
+  ResourceClient,
   ResourceContext,
   ResourceDehydrated,
   ResourceGroupOptions,
@@ -35,6 +39,10 @@ export const ReactiveURLSearchParams = /* @__PURE__ */ refused<typeof real.React
 export const MediaQuery = /* @__PURE__ */ refused<typeof real.MediaQuery>('MediaQuery');
 export const persisted = /* @__PURE__ */ refused<typeof real.persisted>('persisted');
 export const resource = /* @__PURE__ */ refused<typeof real.resource>('resource');
+export const bindResource = /* @__PURE__ */ refused<typeof real.bindResource>('bindResource');
+export const fetchClient = /* @__PURE__ */ refused<typeof real.fetchClient>('fetchClient');
+export const HttpError = /* @__PURE__ */ refused<typeof real.HttpError>('HttpError');
+export type HttpError = real.HttpError;
 export const resourceGroup = /* @__PURE__ */ refused<typeof real.resourceGroup>('resourceGroup');
 export const searchParam = /* @__PURE__ */ refused<typeof real.searchParam>('searchParam');
 export const entryState = /* @__PURE__ */ refused<typeof real.entryState>('entryState');

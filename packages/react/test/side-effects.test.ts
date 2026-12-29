@@ -107,3 +107,24 @@ test('an app that uses ReactiveMap alone has nothing of resource, resourceGroup 
     for (const text of ['cache key of its answer', 're-runes:clear:', 'BroadcastChannel', 'AbortController', '_reload']) expect(code, text).not.toContain(text);
   }
 });
+
+// `fetchClient` and `bindResource` are in the entry of `resource`: an app that uses neither has neither.
+test('an app that uses resource alone has nothing of fetchClient or bindResource', async () => {
+  for (const entry of [`${react}dist/reactivity.js`, `${vue}dist/reactivity.js`, `${here('../../core/')}dist/reactivity.js`]) {
+    const build = (names: string) =>
+      esbuild.build({
+        stdin: { contents: `import { ${names} } from ${JSON.stringify(entry)}; console.log(${names});`, resolveDir: react },
+        bundle: true,
+        minify: true,
+        format: 'esm',
+        write: false,
+        external: ['react', 'vue', '@vue/*'],
+      });
+    const alone = (await build('resource')).outputFiles[0]!.text;
+    expect(alone).toContain('cache key of its answer');
+    // The name of the error of `fetchClient`, its `accept` header, and the client's `follow` of a bound resource.
+    for (const text of ['HttpError', 'application/json', '.follow?.(']) expect(alone, `${entry}: ${text}`).not.toContain(text);
+    const both = (await build('bindResource, fetchClient')).outputFiles[0]!.text;
+    for (const text of ['HttpError', 'application/json', '.follow?.(']) expect(both, `${entry}: ${text}`).toContain(text);
+  }
+});

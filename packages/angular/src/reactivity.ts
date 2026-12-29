@@ -7,8 +7,8 @@ import { snapshot } from '@re-runes/core';
 import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 import { DEV } from './dev';
 
-export { ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
+export { fetchClient, HttpError, ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
+export type { BoundResource, FetchCall, FetchClientOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);
@@ -205,6 +205,9 @@ export function resource<S, T>(
 export function resource(...args: unknown[]): core.Resource<any, any, any> {
   return new (Resource as new (...args: unknown[]) => Resource<any, any, any>)(...args);
 }
+
+/** A `resource` for an HTTP client; see `bindResource` of `@re-runes/core/reactivity`. */
+export const bindResource = /* @__PURE__ */ core.bindWith(resource);
 
 /** Whether a media query matches, followed while its component lives. */
 export class MediaQuery extends core.MediaQuery {

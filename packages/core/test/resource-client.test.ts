@@ -1,0 +1,212 @@
+// `bindResource(client)`: a resource whose source gives the call, with no fetcher.
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
+import { effect, signal } from '../src/graph';
+import { bindResource, type Resource, type ResourceClient } from '../src/reactivity';
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+interface Todo {
+  id: number;
+  title: string;
+}
+type Call = string | { url: string; query?: Record<string, string | boolean> };
+
+/** A client that answers with the call it was sent, and can say that its answers are old. */
+function client() {
+  const sent: { call: Call; signal: AbortSignal }[] = [];
+  const followers = new Set<{ old: () => void; shown: () => Call | undefined }>();
+  const made: ResourceClient<Call> = {
+    async send(call, { signal }) {
+      sent.push({ call, signal });
+      return { call, n: sent.length };
+    },
+    follow(old, shown) {
+      const one = { old, shown };
+      followers.add(one);
+      return () => followers.delete(one);
+    },
+  };
+  return { made, sent, followers };
+}
+
+beforeEach(() => vi.stubGlobal('document', {}));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('bindResource', () => {
+  test('the source gives the call, which the client sends with the signal', async () => {
+    const { made, sent } = client();
+    const resource = bindResource(made);
+    const done = signal(false);
+    const todos = resource<{ n: number }>(() => ({ url: '/todos', query: { done: done.get() } }));
+    const stop = effect(() => void todos.current);
+    await settle();
+    expect(sent[0]!.call).toEqual({ url: '/todos', query: { done: false } });
+    expect(sent[0]!.signal).toBeInstanceOf(AbortSignal);
+    expect(todos.current).toMatchObject({ n: 1 });
+
+    // The call is the key: another one is another request, and the first is kept.
+    done.set(true);
+    await settle();
+    expect(sent[1]!.call).toEqual({ url: '/todos', query: { done: true } });
+    done.set(false);
+    expect(todos.current).toMatchObject({ n: 1 });
+    stop();
+  });
+
+  test('a source that is idle sends nothing', async () => {
+    const { made, sent } = client();
+    const id = signal<number | undefined>(undefined);
+    const todo = bindResource(made)(() => (id.get() === undefined ? null : `/todos/${id.get()}`));
+    const stop = effect(() => void todo.current);
+    await settle();
+    expect([sent.length, todo.loading]).toEqual([0, false]);
+    id.set(7);
+    await settle();
+    expect(sent[0]!.call).toBe('/todos/7');
+    stop();
+  });
+
+  test('it is a resource: the options, `set`, `for` and `refetch` are those of one', async () => {
+    const { made, sent } = client();
+    const page = signal(1);
+    const list = bindResource(made)<string>(() => `/list/${page.get()}`, { initial: 'none', keepPrevious: true });
+    expect(list.current).toBe('none');
+    const stop = effect(() => void list.current);
+    await settle();
+    list.set('written', { for: '/list/2' });
+    page.set(2);
+    expect(list.current).toBe('written');
+    await list.refetch();
+    expect(sent.at(-1)!.call).toBe('/list/2');
+    stop();
+  });
+
+  test('the client is told while the resource is read, and what it calls old is asked for again', async () => {
+    const { made, sent, followers } = client();
+    const done = signal(false);
+    const todos = bindResource(made)<{ n: number }>(() => ({ url: '/todos', query: { done: done.get() } }), {
+      staleTime: Infinity,
+    });
+    expect(followers.size).toBe(0);
+    const stop = effect(() => void todos.current);
+    await settle();
+    const [follower] = [...followers];
+    // The call that is shown now, for a client that drops by path or by tag.
+    expect(follower!.shown()).toEqual({ url: '/todos', query: { done: false } });
+    done.set(true);
+    await settle();
+    expect(follower!.shown()).toEqual({ url: '/todos', query: { done: true } });
+
+    follower!.old();
+    await settle();
+    expect(sent).toHaveLength(3);
+    expect(todos.current).toMatchObject({ n: 3 });
+    // Every kept answer is old, also that of the other call.
+    done.set(false);
+    await settle();
+    expect(sent).toHaveLength(4);
+
+    stop();
+    await settle();
+    expect(followers.size).toBe(0);
+  });
+
+  test('`shown` gives nothing for a source that is idle', async () => {
+    const { made, followers } = client();
+    const on = signal(false);
+    const todos = bindResource(made)(() => on.get() && '/todos');
+    const stop = effect(() => void todos.current);
+    expect([...followers][0]!.shown()).toBeUndefined();
+    on.set(true);
+    expect([...followers][0]!.shown()).toBe('/todos');
+    stop();
+  });
+
+  test('a `follow` of the options runs beside that of the client, and both end', async () => {
+    const { made, followers } = client();
+    let own = 0;
+    const todos = bindResource(made)(() => '/todos', {
+      follow: () => {
+        own++;
+        return () => void own--;
+      },
+    });
+    const stop = effect(() => void todos.current);
+    expect([own, followers.size]).toEqual([1, 1]);
+    stop();
+    await settle();
+    expect([own, followers.size]).toEqual([0, 0]);
+  });
+
+  test('a client whose `follow` throws leaves no `follow` of the options behind', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let own = 0;
+    const todos = bindResource({
+      send: async () => 'answer',
+      follow: () => {
+        throw new Error('no cache');
+      },
+    })(() => '/todos', {
+      follow: () => {
+        own++;
+        return () => void own--;
+      },
+    });
+    const stop = effect(() => void todos.current);
+    await settle();
+    expect([own, todos.current, said.mock.calls.length]).toEqual([0, 'answer', 1]);
+    stop();
+    said.mockRestore();
+  });
+
+  test('a client with no `follow` and options with none: nothing follows', async () => {
+    const todos = bindResource({ send: async (call: string) => call })(() => '/todos');
+    const stop = effect(() => void todos.current);
+    await settle();
+    expect(todos.current).toBe('/todos');
+    stop();
+  });
+
+  test('the name of the resource is that of its source, for its messages', () => {
+    const { made } = client();
+    expect(() =>
+      bindResource(made)(function basket() {
+        return { url: '/x', at: new Map() } as never;
+      }),
+    ).toThrow(/the source of basket gave/);
+  });
+
+  test('a call that is not plain data is refused where the source gives it', () => {
+    const { made } = client();
+    expect(() => bindResource(made)(() => ({ url: '/todos', query: new URLSearchParams('a=1') }) as never)).toThrow(
+      /cannot be turned into JSON/,
+    );
+  });
+
+  test('the types: named, carried by the call, or that of `initial`', () => {
+    const resource = bindResource(client().made);
+    expectTypeOf(resource<Todo[]>(() => '/todos')).toEqualTypeOf<Resource<Todo[], Todo[] | undefined, Call>>();
+    expectTypeOf(resource<Todo[]>(() => '/todos', { initial: [] }).current).toEqualTypeOf<Todo[]>();
+    expectTypeOf(resource(() => '/todos').current).toEqualTypeOf<unknown>();
+    expectTypeOf(resource(() => '/todos', { initial: 0 }).current).toEqualTypeOf<number>();
+    // `for` takes what the source gives.
+    const one = resource((): { url: string; query: { done: boolean } } | null => null);
+    one.set(1, { for: { url: '/todos', query: { done: true } } });
+    // @ts-expect-error: not a call of this source
+    one.set(1, { for: '/todos' });
+    // @ts-expect-error: not a call of this client
+    resource(() => 7);
+    // @ts-expect-error: a source is a function
+    resource('/todos');
+
+    // A call that a typed client made carries the type of its answer.
+    interface Described<T> {
+      url: string;
+      '~data'?: T;
+    }
+    const typed = bindResource({ send: async (call: { url: string }) => call.url });
+    const describe = (): Described<Todo[]> => ({ url: '/todos' });
+    expectTypeOf(typed(() => describe()).current).toEqualTypeOf<Todo[] | undefined>();
+    expectTypeOf(typed(() => (Math.random() ? null : describe()), { initial: [] }).current).toEqualTypeOf<Todo[]>();
+  });
+});
