@@ -1,5 +1,66 @@
 # @re-runes/angular
 
+## 0.15.0
+
+### Minor Changes
+
+- d861e55: Clean-ups of the public API before 1.0, which can break code that used what no page named:
+  
+  - React: `@re-runes/react/devtools` exports `devtools` and `DevtoolsOptions` alone, no longer `applyState`, `connectDevtools` and `DevtoolsState`.
+  - React: the ESLint rule `re-runes/no-shared-call-in-render`, which has reported nothing since 0.2.0, is removed. Take it out of a config that names it.
+  - Vue: the entry that server builds import is now `@re-runes/vue/internal/guarded`, no longer `@re-runes/vue/guarded`. Build the server code again.
+  - Vue: `@re-runes/vue/vite` no longer exports the type `ReRunesPlugin`. Its plugin is typed as `{ name: string }[]`.
+  - `Persisted` no longer shows `reload()` or takes a function as its key, and `ReactiveURLSearchParams` no longer has the static `attach` and `follow`.
+  - React and Vue: the Vite plugin is typed as a list of plugins (`{ name: string }[]`). It goes into `plugins` as before.
+  
+  `searchParam` of Vue and `useSearchParam` of React take `{ default: null }` in TypeScript, as the documentation says.
+- 02edfca: `stop()` of `$effect.root` now stops the effects first and then runs the root's own cleanup, as `@re-runes/react` and `@re-runes/core` do. Before, the root's cleanup ran first; change a cleanup that expects the effects to be still running.
+  
+  In Angular, `stop()` also runs once, goes on when a cleanup throws (the first error is thrown), and the effects that were made are stopped when the function of `$effect.root` throws.
+- c4c1396: A component now updates for a change inside an object key of a `ReactiveMap`, as it does for a value of it or an item of a `ReactiveSet`.
+  
+  **This can break code.** In a render, `keys()`, `entries()`, `forEach` and iteration now give an object key as a read-only snapshot, as they give a value, so a handler that writes to a key it took from a render (`[...map.keys()].map((p) => <button onClick={() => p.n++}>)`) now throws. In the handler, take the key from the map again, or use the state itself. In the same way, an effect that iterates entries runs again for a change inside a key, and one that writes to the keys it iterates must iterate `keys()`.
+  
+  In Angular, what reads such a map runs again for a change inside an object key too. There an effect that writes into a key of a map it reads runs without end, also when it iterates `keys()`: read the map inside `untrack`, and the effect then does not run again when the map changes.
+  
+  React: in the browser, a component without runes may write the state its own `useFactory` made while it renders. The warning for a plain `Map` or `Set` in state no longer names the React package in Vue and Angular.
+- 14ecd7e: `resource.set(value, { for })` and `update(fn, { for })` write the answer of the source value that `for` names, and show it only if it is the current one. An answer that comes after the user went to another page no longer lands on that page. `for` is typed by what the source gives: `Resource` has a third type parameter for it, with a default, so an annotation such as `Resource<Todo[]>` compiles as before.
+- 14ecd7e: `resourceGroup(name)` and the `groups` option of `resource`: a group invalidates or clears all of its members, so that a write or a sign-out does not list them by name. A group does not keep its members in memory, and has none on the server.
+- 14ecd7e: `resource.update(fn)` changes a part of the answer that is kept, such as a price that the server pushed. Unlike `set()`, it does not make the answer fresh, and it lets a request that is running finish and replace it. Without an answer it does nothing.
+- 3d8e47b: `searchParam` follows `history.pushState` and `replaceState` of a router, a link or your own code, in a browser with the Navigation API. Before, it followed only its own changes and Back and Forward.
+
+### Patch Changes
+
+- 3cd1eb6: Angular: `ng add` can be run a second time, reads an `angular.json` with a byte order mark, and gives the dev server of a project whose `browser` build was migrated before the webpack builder. A `.d.mts` or `.d.cts` file is left as it is, like a `.d.ts`. The mistake of a file that was deleted no longer fails the builds after it. The compiler makes a source map only when one is read.
+- bdbebec: `resource`: the request that `clear()` makes for what is still read is now sent in a microtask after the call, not inside it, and not at all if the last reader has gone by then. In React, going to another page and then calling `clear()` no longer sends a request for the page that was left, as long as React renders the next page at once: a route that changes in a transition, or later, still sends it. In Vue the same holds for a resource made in the page's `setup`. In Angular, and for a resource made at module level in Vue, the request is still sent.
+  
+  `current` and `loading` change at once, as before. A test that counts requests right after `clear()` has to wait for that microtask.
+- 14ecd7e: `resource`: the request of `invalidate()` is sent in a microtask after the call, as that of `clear()` is. Several calls make one request, a `set()` that follows makes none, and nothing is sent if the last reader has gone by then. `loading` changes at once, as before. A test that counts requests right after `invalidate()` has to wait for that microtask.
+- e619a20: A `$derived` that is assigned, such as a draft that a visitor types over (`let draft = $derived(search.label())`), loses the assigned value only when something that it read changes, as in Svelte.
+  
+  - **React.** Any change of a class instance, or of an object of a `$state` list used as a whole (`$derived(describe(todo))`), reset it, also of a field that it did not read. And another instance or item that gives the same value did not reset it; now it does.
+  - **Angular.** Any change inside a `$state` object, a `ReactiveMap` or a `ReactiveSet` that it read reset it, also of another field or key.
+  
+  The compiled form of an assigned `$derived` changed: code that was compiled by an earlier version, such as a library that ships compiled output, has to be compiled again.
+  
+  A plain object that is not state is still told by the value that was read of it. In React, an object of a `$state` list that is used only through a function or another `$derived` of the component still counts as a whole. Both are in the docs, under "Overriding a derived value".
+- 4307f6e: The `constructor` of a reactive built-in such as `ReactiveDate` is its class again, not a new bound function on each read. `new ReactiveDate()` and `new ReactiveDate(2024, 0)` type-check. Vue: `createContextStore` needs no argument for a store that takes none, and a plain `<script>` that only mentions a rune in a comment or a string is no longer a compile error.
+- Updated dependencies [3cd1eb6]
+- Updated dependencies [d861e55]
+- Updated dependencies [bdbebec]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [e619a20]
+- Updated dependencies [f3e4b73]
+- Updated dependencies [65ec38b]
+- Updated dependencies [c4c1396]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [3d8e47b]
+- Updated dependencies [b134562]
+  - @re-runes/transform@0.15.0
+  - @re-runes/core@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes

@@ -1,5 +1,57 @@
 # @re-runes/vue
 
+## 0.15.0
+
+### Minor Changes
+
+- d861e55: Clean-ups of the public API before 1.0, which can break code that used what no page named:
+  
+  - React: `@re-runes/react/devtools` exports `devtools` and `DevtoolsOptions` alone, no longer `applyState`, `connectDevtools` and `DevtoolsState`.
+  - React: the ESLint rule `re-runes/no-shared-call-in-render`, which has reported nothing since 0.2.0, is removed. Take it out of a config that names it.
+  - Vue: the entry that server builds import is now `@re-runes/vue/internal/guarded`, no longer `@re-runes/vue/guarded`. Build the server code again.
+  - Vue: `@re-runes/vue/vite` no longer exports the type `ReRunesPlugin`. Its plugin is typed as `{ name: string }[]`.
+  - `Persisted` no longer shows `reload()` or takes a function as its key, and `ReactiveURLSearchParams` no longer has the static `attach` and `follow`.
+  - React and Vue: the Vite plugin is typed as a list of plugins (`{ name: string }[]`). It goes into `plugins` as before.
+  
+  `searchParam` of Vue and `useSearchParam` of React take `{ default: null }` in TypeScript, as the documentation says.
+- 02edfca: `stop()` of `$effect.root` now stops the effects first and then runs the root's own cleanup, as `@re-runes/react` and `@re-runes/core` do. Before, the root's cleanup ran first; change a cleanup that expects the effects to be still running.
+  
+  In Angular, `stop()` also runs once, goes on when a cleanup throws (the first error is thrown), and the effects that were made are stopped when the function of `$effect.root` throws.
+- 34b4639: The oldest versions that are declared to work are now ones that do:
+  
+  - `@re-runes/vue` needs Vue 3.5.12 or later. Up to 3.5.11, Vue runs a watcher once during a server render, so an `$effect` ran on the server.
+  - `withReRunes` needs Next.js 15.0.4 or later (or 16). Earlier 15.0 releases ask for a release candidate of React 19, and cannot be installed beside the React that `@re-runes/react` needs.
+- 14ecd7e: `resource.set(value, { for })` and `update(fn, { for })` write the answer of the source value that `for` names, and show it only if it is the current one. An answer that comes after the user went to another page no longer lands on that page. `for` is typed by what the source gives: `Resource` has a third type parameter for it, with a default, so an annotation such as `Resource<Todo[]>` compiles as before.
+- 14ecd7e: `resourceGroup(name)` and the `groups` option of `resource`: a group invalidates or clears all of its members, so that a write or a sign-out does not list them by name. A group does not keep its members in memory, and has none on the server.
+- 14ecd7e: `resource.update(fn)` changes a part of the answer that is kept, such as a price that the server pushed. Unlike `set()`, it does not make the answer fresh, and it lets a request that is running finish and replace it. Without an answer it does nothing.
+- 3d8e47b: `searchParam` follows `history.pushState` and `replaceState` of a router, a link or your own code, in a browser with the Navigation API. Before, it followed only its own changes and Back and Forward.
+- b134562: The `re-runes: ` warnings of the browser now reach the terminal of a Vite 5, 6 or 7 dev server too, when an AI coding assistant runs it, as Vite 8 does on its own. A production build has none of it.
+  
+  The Vite plugins of `@re-runes/react` and `@re-runes/vue` now return a list of two plugins. `plugins: [reRunes()]` works as before; code that reads `reRunes().name` or another property of the plugin must take the first item.
+
+### Patch Changes
+
+- bdbebec: `resource`: the request that `clear()` makes for what is still read is now sent in a microtask after the call, not inside it, and not at all if the last reader has gone by then. In React, going to another page and then calling `clear()` no longer sends a request for the page that was left, as long as React renders the next page at once: a route that changes in a transition, or later, still sends it. In Vue the same holds for a resource made in the page's `setup`. In Angular, and for a resource made at module level in Vue, the request is still sent.
+  
+  `current` and `loading` change at once, as before. A test that counts requests right after `clear()` has to wait for that microtask.
+- 14ecd7e: `resource`: the request of `invalidate()` is sent in a microtask after the call, as that of `clear()` is. Several calls make one request, a `set()` that follows makes none, and nothing is sent if the last reader has gone by then. `loading` changes at once, as before. A test that counts requests right after `invalidate()` has to wait for that microtask.
+- 4307f6e: The `constructor` of a reactive built-in such as `ReactiveDate` is its class again, not a new bound function on each read. `new ReactiveDate()` and `new ReactiveDate(2024, 0)` type-check. Vue: `createContextStore` needs no argument for a store that takes none, and a plain `<script>` that only mentions a rune in a comment or a string is no longer a compile error.
+- Updated dependencies [3cd1eb6]
+- Updated dependencies [d861e55]
+- Updated dependencies [bdbebec]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [e619a20]
+- Updated dependencies [f3e4b73]
+- Updated dependencies [65ec38b]
+- Updated dependencies [c4c1396]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [14ecd7e]
+- Updated dependencies [3d8e47b]
+- Updated dependencies [b134562]
+  - @re-runes/transform@0.15.0
+  - @re-runes/core@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes

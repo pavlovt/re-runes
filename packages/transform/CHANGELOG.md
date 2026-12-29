@@ -1,5 +1,12 @@
 # @re-runes/transform
 
+## 0.15.0
+
+### Patch Changes
+
+- 3cd1eb6: Angular: `ng add` can be run a second time, reads an `angular.json` with a byte order mark, and gives the dev server of a project whose `browser` build was migrated before the webpack builder. A `.d.mts` or `.d.cts` file is left as it is, like a `.d.ts`. The mistake of a file that was deleted no longer fails the builds after it. The compiler makes a source map only when one is read.
+- f3e4b73: Update `magic-string` to 1.x.
+
 ## 0.14.0
 
 ### Minor Changes
