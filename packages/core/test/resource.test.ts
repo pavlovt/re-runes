@@ -1679,7 +1679,7 @@ describe('resource', () => {
       stop();
     });
 
-    test('with a reader it fetches again at once, for the source as it is now', async () => {
+    test('with a reader it fetches again, for the source as it is now', async () => {
       const api = backend<string>();
       const id = signal('a');
       const data = resource(() => id.get(), api.fetcher, { staleTime: Infinity });
@@ -1689,9 +1689,10 @@ describe('resource', () => {
       expect(seen.at(-1)![2]).toBeInstanceOf(Error);
 
       data.clear();
+      expect(seen.at(-1)).toEqual([undefined, true, undefined]);
+      await settle();
       expect(api.requests).toHaveLength(2);
       expect(api.last().arg).toBe('a');
-      expect(seen.at(-1)).toEqual([undefined, true, undefined]);
       api.last().resolve('A');
       await settle();
       expect(seen.at(-1)).toEqual(['A', false, undefined]);
@@ -1700,6 +1701,7 @@ describe('resource', () => {
       api.last().resolve('B');
       await settle();
       data.clear();
+      await settle();
       expect(api.last().arg).toBe('b');
       id.set('a');
       expect(api.requests).toHaveLength(5);
@@ -1768,6 +1770,69 @@ describe('resource', () => {
       const second = watching(() => data.current);
       expect(api.requests).toHaveLength(2);
       second.stop();
+    });
+
+    test('a reader that goes after the clear, before the current code has ended, causes no request', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
+      const { seen, stop } = watching(() => [data.current, data.loading] as const);
+      api.last().resolve('A');
+      await settle();
+      // As React does after `router.go(path); data.clear()`: it renders the next page in a microtask.
+      queueMicrotask(stop);
+      data.clear();
+      expect(seen.at(-1)).toEqual([undefined, true]);
+      await settle();
+      expect(api.requests).toHaveLength(1);
+      expect([data.current, data.loading]).toEqual([undefined, true]);
+      const second = watching(() => data.current);
+      expect(api.requests).toHaveLength(2);
+      second.stop();
+    });
+
+    test('a reader that takes the place of the one that went makes the one request', async () => {
+      const api = backend<string>();
+      const data = resource(() => 'a', api.fetcher, { staleTime: Infinity });
+      const first = watching(() => data.current);
+      api.last().resolve('A');
+      await settle();
+      let second: { stop(): void } | undefined;
+      queueMicrotask(() => {
+        first.stop();
+        // After the clear has seen that nobody reads.
+        queueMicrotask(() => (second = watching(() => data.current)));
+      });
+      data.clear();
+      await settle();
+      expect(api.requests).toHaveLength(2);
+      expect(api.last().signal.aborted).toBe(false);
+      second!.stop();
+    });
+
+    test('a set, a refetch or another source value right after it takes the place of its request', async () => {
+      const api = backend<string>();
+      const id = signal('a');
+      const data = resource(() => id.get(), api.fetcher, { staleTime: Infinity });
+      const { seen, stop } = watching(() => [data.current, data.loading] as const);
+      api.last().resolve('A');
+      await settle();
+      data.clear();
+      data.set('mine');
+      await settle();
+      expect(api.requests).toHaveLength(1);
+      expect(seen.at(-1)).toEqual(['mine', false]);
+
+      data.clear();
+      void data.refetch();
+      await settle();
+      expect(api.requests).toHaveLength(2);
+
+      data.clear();
+      id.set('b');
+      await settle();
+      expect(api.requests).toHaveLength(3);
+      expect(api.last().arg).toBe('b');
+      stop();
     });
 
     test('on the server it empties the cache and fetches nothing', async () => {

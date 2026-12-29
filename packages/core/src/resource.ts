@@ -151,7 +151,7 @@ interface Request {
 }
 
 /** Why the source was looked at. */
-type Kind = 'start' | 'rerun' | 'refetch' | 'focus' | 'load' | 'set';
+type Kind = 'start' | 'rerun' | 'refetch' | 'focus' | 'load' | 'set' | 'clear';
 
 /** A source value: `undefined` is idle, `null` is a source that threw (the request reports it). */
 type Key = string | null | undefined;
@@ -373,8 +373,9 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
    * Drops every cached answer, `initial` as the answer for the first source value
    * and what `load` or `hydrate` gave included, and the request that is running; the
    * data shows as `initial` (`undefined` without it) and the error is gone. If
-   * something reads the resource now, the current source value is fetched again at
-   * once; otherwise the next reader fetches. Call it when the data belongs to a user
+   * something reads the resource now, the current source value is fetched again as soon
+   * as the code that is running has ended, unless the reader has gone by then (a page that
+   * was left just before); otherwise the next reader fetches. Call it when the data belongs to a user
    * who goes (sign-out): answers are cached by source value only, so the next user
    * must not find them. On the server it empties the cache and fetches nothing.
    */
@@ -390,7 +391,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
       if (this.#stopping) this.#dropped = true;
       if (onServer() || !this.#stopEffect || this.#stopping) return;
       // Not `keepPrevious`: nothing is kept, and the source may have moved.
-      untrack(() => this.#sync('refetch'));
+      untrack(() => this.#sync('clear'));
     });
   }
 
@@ -603,7 +604,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
       // What hydration gave was for the first start only.
       this.#spend(this.#key);
       need = key !== undefined && this.#isMissing(key);
-    } else if (kind === 'refetch' || kind === 'load') {
+    } else if (kind === 'refetch' || kind === 'load' || kind === 'clear') {
       need = key !== undefined;
     } else if (kind === 'rerun') {
       // The source read something that changed, and gives the same value.
@@ -620,7 +621,7 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
         this.#error = undefined;
         this.#key = key;
       }
-      if (need) this.#fetch(key, launch, kind === 'load');
+      if (need) this.#fetch(key, kind === 'clear' ? this.#later(launch) : launch, kind === 'load');
       this.#loading = key !== undefined && this.#request !== undefined;
     });
   }
@@ -628,6 +629,24 @@ export class Resource<T, Current extends T | undefined = T | undefined> {
   #spend(key: Key): void {
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
     if (entry) entry.once = false;
+  }
+
+  /**
+   * `launch` in a microtask, after a render that waits in one: the page that was left just
+   * before is then gone, and its request would only be aborted. Asked for already, so that
+   * readers see it as loading and whatever replaces it cancels it.
+   */
+  #later(launch: (signal: AbortSignal) => Promise<T>): (signal: AbortSignal) => Promise<T> {
+    return async (signal) => {
+      await undefined;
+      if (this.#stopping && !signal.aborted) {
+        // A reader that still comes fetches.
+        this.#cancel();
+        this.#dropped = true;
+      }
+      // Cancelled, so its answer is dropped.
+      return signal.aborted ? (undefined as T) : launch(signal);
+    };
   }
 
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded = false): void {

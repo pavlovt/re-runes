@@ -133,7 +133,7 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 | `error` | What the last request threw, until a later one succeeds or the source changes. The data stays when a refetch fails. A request that rejects with `undefined` gives an `Error` that says so, so `error` is set whenever a request failed. |
 | `refetch()` | Fetches again for the source as it is now. The promise ends with the answer, and never rejects. |
 | `invalidate()` | Marks every kept answer stale. If something reads the resource, the current one is fetched again at once. |
-| `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again at once. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
+| `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
 | `set(value)` | Writes `current` for the current source value, and drops a request that is running. |
 | `load()` | Fetches on the server too: see [Server rendering](#server-rendering). |
 | `dehydrate()` | The answer as plain data for the page: see [Server rendering](#server-rendering). |
@@ -204,7 +204,7 @@ export function signOut() {
 }
 ```
 
-`clear()` also forgets `initial` as the answer for the first source value and what `load()` or `hydrate` gave. If something reads the resource when it is called, the current source value is fetched again at once; with the source `undefined` there is nothing to fetch. On the server it empties the cache and fetches nothing.
+`clear()` also forgets `initial` as the answer for the first source value and what `load()` or `hydrate` gave. If something reads the resource when it is called, the current source value is fetched again; with the source `undefined` there is nothing to fetch. That request is sent in a microtask, just after the code that called `clear()`, so a sign-out that goes to another page first and then clears asks nothing for the page that it left. On the server it empties the cache and fetches nothing.
 
 ## Writing data
 
