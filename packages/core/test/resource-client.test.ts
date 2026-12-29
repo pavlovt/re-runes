@@ -176,6 +176,16 @@ describe('bindResource', () => {
     ).toThrow(/the source of basket gave/);
   });
 
+  test('on a server `load()` sends the call, and the client is not asked to follow', async () => {
+    vi.unstubAllGlobals();
+    const { made, sent, followers } = client();
+    const todos = bindResource(made)<{ n: number }>(() => '/todos');
+    expect(await todos.load()).toMatchObject({ n: 1 });
+    expect([sent[0]!.call, followers.size]).toEqual(['/todos', 0]);
+    // What it loaded goes to the page, by the call.
+    expect(JSON.stringify(todos.dehydrate())).toContain('/todos');
+  });
+
   test('a call that is not plain data is refused where the source gives it', () => {
     const { made } = client();
     expect(() => bindResource(made)(() => ({ url: '/todos', query: new URLSearchParams('a=1') }) as never)).toThrow(
@@ -189,6 +199,11 @@ describe('bindResource', () => {
     expectTypeOf(resource<Todo[]>(() => '/todos', { initial: [] }).current).toEqualTypeOf<Todo[]>();
     expectTypeOf(resource(() => '/todos').current).toEqualTypeOf<unknown>();
     expectTypeOf(resource(() => '/todos', { initial: 0 }).current).toEqualTypeOf<number>();
+    // A named type is the answer's, also one that could be a call: `string` here.
+    expectTypeOf(resource<string>(() => '/text').current).toEqualTypeOf<string | undefined>();
+    expectTypeOf(resource<string>(() => '/text', { initial: '' }).current).toEqualTypeOf<string>();
+    // With options and no `initial`, the answer may still be missing.
+    expectTypeOf(resource(() => '/todos', { staleTime: 5 }).current).toEqualTypeOf<unknown>();
     // `for` takes what the source gives.
     const one = resource((): { url: string; query: { done: boolean } } | null => null);
     one.set(1, { for: { url: '/todos', query: { done: true } } });
@@ -207,6 +222,7 @@ describe('bindResource', () => {
     const typed = bindResource({ send: async (call: { url: string }) => call.url });
     const describe = (): Described<Todo[]> => ({ url: '/todos' });
     expectTypeOf(typed(() => describe()).current).toEqualTypeOf<Todo[] | undefined>();
+    expectTypeOf(typed(() => describe(), { staleTime: 5 }).current).toEqualTypeOf<Todo[] | undefined>();
     expectTypeOf(typed(() => (Math.random() ? null : describe()), { initial: [] }).current).toEqualTypeOf<Todo[]>();
   });
 });

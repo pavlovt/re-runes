@@ -1,6 +1,9 @@
 import { transformAsync } from '@babel/core';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { sharedImports, type Files } from './src/follow.ts';
 import { transform } from './src/transform/index.ts';
 
 const FIXTURE = /[\\/]test[\\/]react[\\/](fixtures|sources)[\\/][^?]*\.tsx$/;
@@ -26,13 +29,27 @@ const packageAliases = [
   { find: /^next\/navigation$/, replacement: '/test/react/stubs/next-navigation.ts' },
 ];
 
+/** The files of the fixtures, for the scan of imports: a relative import of a `.ts` file beside the importer. */
+const onDisk: Files = {
+  resolve: async (specifier, folder) => {
+    const file = `${folder.replaceAll('\\', '/')}/${specifier.replace(/^\.\//, '')}.ts`;
+    return specifier.startsWith('./') && existsSync(file) ? file : null;
+  },
+  read: (file) => readFile(file, 'utf8'),
+  watch: () => {},
+};
+
 // Rewrites the runes in test/react/sources, as the bundler plugin will.
 function runesTransform() {
   return {
     name: 're-runes:transform',
     enforce: 'pre' as const,
-    transform(code: string, id: string) {
-      return SOURCE.test(id) ? transform(code, id) : null;
+    async transform(code: string, id: string) {
+      if (!SOURCE.test(id)) return null;
+      // The fixtures of a resource bound in a plain file are scanned as a bundler does, for what the scan finds there.
+      if (!/bound-plain/.test(id)) return transform(code, id);
+      const shared = await sharedImports(onDisk, id, code);
+      return transform(code, id, { marked: shared.size > 0, shared });
     },
   };
 }

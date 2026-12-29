@@ -655,7 +655,7 @@ import { bindResource, fetchClient } from '@re-runes/react/reactivity';
 export const resource = bindResource(fetchClient({ baseURL: '/api' }));
 ```
 
-A rune file imports that `resource`:
+A rune file imports that `resource`. (In React the compiler finds a bound resource by the import of `http.ts`, which must be a `.ts` or `.js` file of the app, not a `.tsx` file and not a package: see [Shared modules](shared-modules.md).)
 
 ```ts file=tasks.rune.ts
 import { $state } from '@re-runes/react';

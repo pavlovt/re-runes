@@ -29,6 +29,12 @@ const SPECIFIER =
 /** What a file with shared state is imported as, from outside the app. */
 const WINDOW = ['@re-runes/react/reactivity/window', '@re-runes/core/runes/reactivity/window'];
 
+/** Where `bindResource` is from, and a call of it. */
+const REACTIVITY = ['@re-runes/react/reactivity', '@re-runes/core/runes/reactivity'];
+const BINDS = /\bbindResource\s*(<[^()]*>)?\s*\(/;
+/** The entry that another package has for this one, as `torioki/re-runes/react`: what it gives makes shared state. */
+const FOR_RUNES = /^(@[\w.-]+\/)?[\w.-]+\/re-runes\/react$/;
+
 /** Only plain files in the app are looked into. */
 const PLAIN_FILE = /\.[cm]?[jt]s$/;
 const PACKAGE_FILE = /[\\/]node_modules[\\/]/;
@@ -130,6 +136,8 @@ async function leadsToRune(
   if (RUNE_IMPORT.test(specifier)) return true;
   // The transform knows an import of it. Only what a file passes on is news.
   if (throughFile && WINDOW.includes(specifier)) return true;
+  // A plain file that uses such an entry may make state with it, as with `bind(api)`.
+  if (throughFile && FOR_RUNES.test(specifier)) return true;
   // Read as this package by the transform, and perhaps not installed beside the file.
   if (/^@re-runes\/core\/runes(\/|$)/.test(specifier)) return false;
   const target = await files.resolve(specifier, folderOf(file), file);
@@ -151,7 +159,11 @@ async function leadsToRune(
     if (typeof code === 'string' && code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
     return false;
   }
-  for (const next of specifiersOf(content)) {
+  const specifiers = specifiersOf(content);
+  // What `bindResource` gives makes shared state wherever it is called, and no name says so. A file
+  // that binds one is taken for a rune file, and so is what imports it.
+  if (BINDS.test(withoutComments(content)) && specifiers.some((one) => REACTIVITY.includes(one))) return true;
+  for (const next of specifiers) {
     if (await leadsToRune(files, target, next, seen)) return true;
   }
   return false;

@@ -23,7 +23,10 @@ export interface ResourceClient<Call = any> {
 type Carried<S> = S extends { '~data'?: infer T } ? (unknown extends T ? never : T) : never;
 
 /** What a bound resource holds: the type that its call carries, or else the type of `initial`. */
-type Answer<S, I> = [Carried<S>] extends [never] ? ([I] extends [undefined] ? unknown : I) : Carried<S>;
+type Answer<S, I> = [Carried<S>] extends [never] ? (None<I> extends true ? unknown : I) : Carried<S>;
+
+/** Whether there is no `initial`: `I` is then `unknown`, as nothing gave it, or `undefined`. */
+type None<I> = unknown extends I ? true : [I] extends [undefined] ? true : false;
 
 /**
  * The `resource` that `bindResource(client)` gives: `resource<Todo[]>(() => '/todos')`. The source
@@ -31,13 +34,18 @@ type Answer<S, I> = [Carried<S>] extends [never] ? ([I] extends [undefined] ? un
  * The options and what it returns are those of `resource`.
  */
 export interface BoundResource<Call> {
-  /** The type of the answer is the one that the call carries, or else that of `initial`, or `unknown`. */
-  <S extends Call | ResourceIdle, I = undefined>(
+  /**
+   * The type of the answer is the one that the call carries, or else that of `initial`, or `unknown`.
+   * `I` has no default on purpose: with one, `resource<string>(…)` would name the call and not the
+   * answer wherever a call can be a string. Two type parameters leave a single named type to the
+   * signatures below.
+   */
+  <S extends Call | ResourceIdle, I>(
     source: () => S,
     options?: Omit<ResourceOptions<Answer<S, I>>, 'initial'> & { initial?: I },
   ): Resource<
     Answer<S, I>,
-    [I] extends [undefined] ? Answer<S, I> | undefined : Answer<S, I>,
+    None<I> extends true ? Answer<S, I> | undefined : Answer<S, I>,
     Exclude<S, ResourceIdle>
   >;
   /** The type of the answer is named: `resource<Todo[]>(() => '/todos', { initial: [] })`. */

@@ -178,3 +178,40 @@ describe('packages', () => {
     expect(shared.size).toBe(0);
   });
 });
+
+// What `bindResource` gives makes shared state where it is called, and the compiler cannot know it by a name.
+describe('a file that binds a resource', () => {
+  const http = "import { bindResource, fetchClient } from '@re-runes/react/reactivity';\nexport const resource = bindResource(fetchClient());";
+  const where = { './http': '/app/http.ts', './store': '/app/store.ts' };
+  const shared = async (files: Record<string, string>, code: string) =>
+    [...(await sharedImports(project(files, where).found, '/app/page.tsx', code))];
+
+  test('is taken for shared state, and so is a plain file that imports it', async () => {
+    const files = { '/app/http.ts': http, '/app/store.ts': "import { resource } from './http';\nexport const todos = resource(() => '/todos');" };
+    expect(await shared(files, "import { todos } from './store';")).toEqual(['./store']);
+    expect(await shared(files, "import { resource } from './http';")).toEqual(['./http']);
+  });
+
+  test('with a type argument, and from the entry for every framework', async () => {
+    const code = "import { bindResource } from '@re-runes/core/runes/reactivity';\nexport const resource = bindResource<string>(client);";
+    expect(await shared({ '/app/http.ts': code }, "import { resource } from './http';")).toEqual(['./http']);
+  });
+
+  test('not for the name in a comment, or with no import of the entry', async () => {
+    const commented = "import { resource } from '@re-runes/react/reactivity';\n// bindResource(client) would do\nexport const a = 1;";
+    expect(await shared({ '/app/http.ts': commented }, "import { a } from './http';")).toEqual([]);
+    const other = "import { bindResource } from './mine';\nexport const a = bindResource(1);";
+    expect(await shared({ '/app/http.ts': other }, "import { a } from './http';")).toEqual([]);
+  });
+
+  test("a plain file that uses another package's entry for re-runes is taken for shared state", async () => {
+    const api = "import { createClient } from 'torioki';\nimport { bind } from 'torioki/re-runes/react';\nexport const { query, resource } = bind(createClient());";
+    expect(await shared({ '/app/http.ts': api }, "import { query } from './http';")).toEqual(['./http']);
+    const scoped = "import { bind } from '@acme/http/re-runes/react';\nexport const bound = bind();";
+    expect(await shared({ '/app/http.ts': scoped }, "import { bound } from './http';")).toEqual(['./http']);
+    // A file that imports the entry itself is not marked by that: it is compiled for what it does with it.
+    expect(await shared({}, "import { query } from 'torioki/re-runes/react';")).toEqual([]);
+    const vue = "import { bind } from 'torioki/re-runes/vue';\nexport const bound = bind();";
+    expect(await shared({ '/app/http.ts': vue }, "import { bound } from './http';")).toEqual([]);
+  });
+});
