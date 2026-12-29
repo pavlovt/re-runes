@@ -133,6 +133,15 @@ declare module 'react-redux' {
   export function useSelector<S, U>(selector: (state: S) => U): U;
   export function useDispatch(): (action: { type: string }) => void;
 }
+// The GraphQL client and the types of queries of the GraphQL page.
+declare module 'hinojs/client' {
+  export function createGraphqlClient(options: { path: string }): {
+    send<D, V>(document: { types?: [D, V] }, variables: V, options?: { signal?: AbortSignal }): Promise<D>;
+  };
+}
+declare module 'gql.tada' {
+  export function graphql(query: string): { types?: [{ [field: string]: any }, { [name: string]: unknown }] };
+}
 declare module 'mobx' {
   export function makeAutoObservable<T extends object>(target: T): T;
 }
