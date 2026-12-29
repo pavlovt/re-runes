@@ -365,6 +365,16 @@ export function pathRead(binding: Binding, reference: NodePath): string[] {
   return names;
 }
 
+/** `a?.b?.c` for the names that `pathRead` gives. */
+export function memberPath(names: string[]): t.Expression {
+  return names
+    .slice(1)
+    .reduce<t.Expression>(
+      (object, name) => t.optionalMemberExpression(object, t.identifier(name), false, true),
+      t.identifier(names[0]!),
+    );
+}
+
 export function containsJsx(path: NodePath): boolean {
   let found = false;
   path.traverse({

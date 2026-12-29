@@ -5,13 +5,18 @@
 import { useEffect, useInsertionEffect, useLayoutEffect, useReducer, useState } from 'react';
 import {
   type Cleanup,
+  type Computed,
   type EffectFn,
   type Scheduler,
   inspection,
   type Inspector,
+  computed,
   deferred,
   effect,
+  emptyLike,
   isPlain,
+  isProxy,
+  stateOf,
   unwrap,
 } from '@re-runes/core';
 import { outsideRender } from './render';
@@ -92,6 +97,109 @@ function liveState(value: unknown): unknown {
     // The window of a frame from another origin refuses to be asked.
     return value;
   }
+}
+
+/** The plain copy that a component got of an array that a factory made, with what it was made of. */
+const copyOf = new WeakMap<object, object>();
+
+export function markCopy(copy: object, live: object): void {
+  copyOf.set(copy, live);
+}
+
+/**
+ * The state that a value from render stands for, if it stands for any. What is read through a view
+ * is followed; a snapshot and a copy are plain data, and count only with `copies`.
+ */
+function stateBehind(value: unknown, copies: boolean): unknown {
+  if (typeof value !== 'object' || value === null) return undefined;
+  try {
+    const live = standsFor.get(value) ?? (isProxy(value) ? unwrap(value) : undefined);
+    if (live || !copies) return live;
+    const state = copyOf.get(value) ?? stateOf(value);
+    return state === value ? undefined : state;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `value` with the state itself in place of what render sees of it, also inside plain objects that
+ * the component got or built. `found` hears of a snapshot or a copy.
+ */
+function withState(value: unknown, found: () => void, done = new Map<object, unknown>()): unknown {
+  const state = stateBehind(value, true);
+  if (state) {
+    if (!stateBehind(value, false)) found();
+    return state;
+  }
+  // A React element leads to the whole tree.
+  if (!isPlain(value) || '$$typeof' in value) return value;
+  if (done.has(value)) return done.get(value);
+  const out = emptyLike(value);
+  done.set(value, out);
+  for (const key of Object.keys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if ('value' in descriptor) descriptor.value = withState(descriptor.value, found, done);
+    Object.defineProperty(out, key, descriptor);
+  }
+  return out;
+}
+
+/**
+ * What the expression of an assigned `$derived` uses, as the transform gives it: for `a.b.c`, the
+ * values of `a`, `a.b` and `a.b.c`.
+ */
+export type Path = unknown[];
+
+const last = (path: Path): unknown => path[path.length - 1];
+
+/** The deps of an assigned `$derived`: each value, and which state it was read from. */
+export function usePaths(paths: Path[]): unknown[] {
+  const values = useInputs(paths.map(last));
+  return [...values, ...paths.flatMap((path) => path.slice(0, -1).map((value) => stateBehind(value, true)))];
+}
+
+/**
+ * Whether two renders gave an expression the same state to read from, and the same values beside
+ * it. What it read inside that state is not looked at: the graph follows it. With `copies` false a
+ * snapshot is a value like any other.
+ */
+export function sameSources(before: Path[], after: Path[], copies: boolean): boolean {
+  const stands = (value: unknown) => stateBehind(value, copies) ?? value;
+  return after.every((path, i) => {
+    const old = before[i]!;
+    for (const [j, step] of path.entries()) {
+      const [a, b] = [old[j], step].map((each) => (each instanceof Fresh ? each.value : each));
+      const state = stateBehind(b, true);
+      if (stateBehind(a, true) !== state) return false;
+      if (stateBehind(b, copies)) return true;
+      if (j < path.length - 1) continue;
+      return step instanceof Fresh ? sameContents(a, b, stands) : Object.is(a, b);
+    }
+    return true;
+  });
+}
+
+/**
+ * What `fn` reads of the state behind the snapshots among `args`, which are plain data in what it
+ * computes: a computed that has a new version after a change of any of it. Null if there are none,
+ * and false if it cannot be told, as `fn` fails with the state itself.
+ */
+export function readsBehind(fn: (...args: any[]) => unknown, args: unknown[]): Computed<object> | false | null {
+  let copies = false;
+  const live = args.map((arg) => withState(arg, () => (copies = true)));
+  if (!copies) return null;
+  let failed = false;
+  const reads = computed(() => {
+    try {
+      fn(...live);
+    } catch {
+      failed = true;
+    }
+    return {};
+  });
+  reads.refresh();
+  return failed ? false : reads;
 }
 
 const same = (value: unknown): unknown => value;

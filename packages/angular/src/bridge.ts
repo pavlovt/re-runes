@@ -7,6 +7,7 @@
 
 import { signal, untracked, type WritableSignal } from '@angular/core';
 import { graphEffect, isHydrating, SERVER, untrack } from '@re-runes/core';
+import { followWhole } from './exact';
 import { lifetime } from './internal';
 
 interface Bridge {
@@ -55,8 +56,11 @@ export function bridgeRead(owner: object, key: PropertyKey, read: () => unknown)
   let bridge = byKey.get(key);
   if (!bridge) byKey.set(key, (bridge = { version: signal(0), read, stop: undefined, dead: gone.has(owner) }));
   bridge.read = read;
-  bridge.version(); // Angular follows this
-  if (isHydrating()) stood.add(bridge);
+  // Angular follows this. What was read while hydrating is read again after it, though core saw no change.
+  if (isHydrating()) {
+    bridge.version();
+    stood.add(bridge);
+  } else followWhole(bridge.version);
   if (!bridge.stop && !bridge.dead) start(bridge);
 }
 

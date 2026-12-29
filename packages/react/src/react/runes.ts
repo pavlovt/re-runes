@@ -49,7 +49,16 @@ import {
   withSnapshots,
   deferred,
 } from '@re-runes/core';
-import { markStandIn, useInputs, useStarted } from './effects';
+import {
+  markCopy,
+  markStandIn,
+  type Path,
+  readsBehind,
+  sameSources,
+  useInputs,
+  usePaths,
+  useStarted,
+} from './effects';
 import {
   isRendering,
   isServerRenderDispatcher,
@@ -385,6 +394,8 @@ interface Derived<T> {
   render: Computed<T>;
   /** Live results, for event handlers and effects. */
   live: Computed<T>;
+  /** Called after each assignment, for one that a component declares. */
+  assigned?(): void;
 }
 
 class DerivedHandle<T> implements StateRune<T> {
@@ -397,6 +408,7 @@ class DerivedHandle<T> implements StateRune<T> {
   // For a derived whose `render` follows `live`: the transform writes no other.
   set(next: T): T {
     this.derived.live.set(stateOf(next) as T);
+    this.derived.assigned?.();
     return next;
   }
 }
@@ -546,21 +558,79 @@ function useAbortDerived(derived: Derived<unknown>): void {
   }, [derived]);
 }
 
+/** A `$derived` that is assigned, with what says whether an assigned value still stands. */
+class Writable<T> implements Derived<T> {
+  readonly live: Computed<T>;
+  readonly render: Computed<T>;
+  /** What the expression reads behind the snapshots that it uses, from the first assignment on. */
+  private reads: ReturnType<typeof readsBehind> | undefined;
+  private readsAt = 0;
+
+  constructor(
+    private readonly fn: (...args: any[]) => T,
+    readonly deps: unknown[],
+    private readonly paths: Path[],
+    private readonly args: unknown[],
+    private readonly indirect: Path[],
+  ) {
+    this.live = computed(() => fn(...args));
+    this.render = renderView(() => this.live.get());
+  }
+
+  assigned(): void {
+    if (this.reads === undefined) this.reads = readsBehind(this.fn, this.args);
+    if (!this.reads) return;
+    // What changed before the assignment does not undo it.
+    this.reads.refresh();
+    this.readsAt = this.reads.version;
+  }
+
+  /** What was assigned stands in a render that uses `paths`: nothing that the expression read has changed. */
+  stands(paths: Path[], indirect: Path[]): boolean {
+    this.live.refresh();
+    if (!this.live.assigned) return false;
+    if (this.reads) {
+      this.reads.refresh();
+      if (this.reads.version !== this.readsAt) return false;
+    }
+    return sameSources(this.paths, paths, this.reads !== false) && sameSources(this.indirect, indirect, false);
+  }
+
+  /** Has the component follow those reads, so that they are not forgotten when another reader stops. */
+  follow(scope: RuneScope): void {
+    if (this.reads && this.live.assigned) register(scope, this.reads);
+  }
+}
+
 /**
- * A `$derived` that is assigned. `inputs` are the values `fn` uses that are not
- * state: while they stay the same it is one computed, which keeps what it was
- * given until the state it reads changes.
+ * A `$derived` that is assigned. `paths` are the values `fn` uses that are not state, each with
+ * those that lead to it, and `args` the variables they start at, which `fn` takes as arguments:
+ * `indirect` are those that it uses through a function or another `$derived` of the component.
+ *
+ * While the values stay the same it is one computed, as any `$derived` is. Render sees state
+ * through views and snapshots that are new after each change inside, and a new computed is made for
+ * a new one, since what it gives may hold the old one (a closure, a `Map`). What was assigned holds
+ * none, so it is kept as long as the expression would read the same: from the same state, with
+ * nothing changed of what it read there.
  */
 export function useWritableDerivedRune<T>(
   scope: RuneScope,
-  fn: () => T,
-  inputs: unknown[],
+  fn: (...args: any[]) => T,
+  paths: Path[],
+  args: unknown[] = [],
+  indirect: Path[] = [],
 ): StateRune<T> {
-  const deps = useInputs(inputs);
-  const derived = useMemo<Derived<T>>(() => {
-    const live = computed(fn);
-    return { render: renderView(() => live.get()), live };
-  }, deps);
+  const deps = usePaths([...paths, ...indirect]);
+  const [kept] = useState<{ current?: Writable<T> }>(() => ({}));
+  const before = kept.current;
+  const derived = useMemo(
+    () => new Writable(fn, deps, paths, args, indirect),
+    before?.stands(paths, indirect) ? before.deps : deps,
+  );
+  useInsertionEffect(() => {
+    kept.current = derived;
+  });
+  derived.follow(scope);
   useAbortDerived(derived);
   return useDerived(scope, derived);
 }
@@ -821,6 +891,7 @@ function liveViewOf(live: object): LiveView {
     const view = computed(() => {
       held.clear();
       const out = expand(live, new Map(), held) as Fields;
+      markCopy(out, live);
       // Reading what the state is makes this follow it.
       withSnapshots(() => frozenView(out));
       return out;

@@ -272,6 +272,8 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
   private stale = true;
   private checkedAt = -1;
   private notifiedAt = -1;
+  /** What it holds was given by `set`, and no dependency has changed since. */
+  assigned = false;
 
   constructor(private readonly fn: () => T) {
     super();
@@ -295,6 +297,7 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
     this.refresh();
     if (!this.failure && Object.is(this.value, next)) return next;
     this.value = next;
+    this.assigned = true;
     this.failure = null;
     this.version++;
     epoch++;
@@ -335,6 +338,7 @@ export class Computed<T> extends Source<T> implements Observer, Subscriber {
     const before = this.deps;
     const previousObserver = activeObserver;
     this.deps = new Map();
+    this.assigned = false;
     abort(this);
     activeObserver = this;
     this.running = true;
@@ -601,14 +605,17 @@ class Probe implements Observer {
   deps = new Map<Source<unknown>, number>();
 }
 
-/** Runs `fn` with nothing following what it reads, and says whether it read state. */
-export function probe<T>(fn: () => T): { value: T; read: boolean } {
+/**
+ * Runs `fn` with nothing following what it reads, and says whether it read state. `changed`
+ * looks, each time that it is called, whether any of it has changed since.
+ */
+export function probe<T>(fn: () => T): { value: T; read: boolean; changed: () => boolean } {
   const previousObserver = activeObserver;
   const node = new Probe();
   activeObserver = node;
   try {
     const value = fn();
-    return { value, read: node.deps.size > 0 };
+    return { value, read: node.deps.size > 0, changed: () => depsChanged(node) };
   } finally {
     activeObserver = previousObserver;
   }
@@ -616,6 +623,11 @@ export function probe<T>(fn: () => T): { value: T; read: boolean } {
 
 export function isTracking(): boolean {
   return activeObserver !== null;
+}
+
+/** Whether what is running has read `source` already. */
+export function hasRead(source: Source<unknown>): boolean {
+  return activeObserver?.deps.has(source) ?? false;
 }
 
 /** The computed or effect that is running, if any. */

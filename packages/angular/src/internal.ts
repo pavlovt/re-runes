@@ -18,6 +18,7 @@ import {
   checkWrite,
   created,
   META,
+  probe,
   proxy,
   proxyVersion,
   snapshot as coreSnapshot,
@@ -25,6 +26,7 @@ import {
   unwrap,
 } from '@re-runes/core';
 import { DEV } from './dev';
+import { exactly, followWhole, isExact, part } from './exact';
 
 const plain = (v: unknown): v is object => {
   if (v === null || typeof v !== 'object') return false;
@@ -103,23 +105,19 @@ const traps: ProxyHandler<object> = {
     // An index starts with a digit: it is not looked up.
     const method = this.a && typeof key === 'string' && key.charCodeAt(0) > 57 && methods.get(key);
     if (method) return method;
-    this.v();
     // A getter runs with the view as `this`, so that what it reads and gives are views.
-    const value = Reflect.get(target, key, receiver);
+    const value = followWhole(this.v) ? Reflect.get(target, key, receiver) : coreUntrack(() => Reflect.get(target, key, receiver));
     // A function is given as it is: a method runs on the view, so that what it gives and calls back with are views.
     return typeof value === 'function' ? value : view(value);
   },
   has(this: Traps, target, key) {
-    this.v();
-    return Reflect.has(target, key);
+    return part(this.v, () => Reflect.has(target, key));
   },
   ownKeys(this: Traps, target) {
-    this.v();
-    return Reflect.ownKeys(target);
+    return part(this.v, () => Reflect.ownKeys(target));
   },
   getOwnPropertyDescriptor(this: Traps, target, key) {
-    this.v();
-    return Reflect.getOwnPropertyDescriptor(target, key);
+    return part(this.v, () => Reflect.getOwnPropertyDescriptor(target, key));
   },
   // Writes go to core's proxy as they are, with it as the receiver. It keeps no views.
   set: (target, key, value) => Reflect.set(target, key, value, target),
@@ -163,7 +161,8 @@ export function reactive<T>(initial: T): T {
 }
 
 export function computed<T>(fn: () => T): { readonly value: T } {
-  const c = ngComputed(fn);
+  // What it reads is its own, also where an assigned `$derived` is the first to ask for it.
+  const c = ngComputed(() => (isExact() ? coreUntrack(fn) : fn()));
   return {
     get value() {
       return c();
@@ -171,9 +170,53 @@ export function computed<T>(fn: () => T): { readonly value: T } {
   };
 }
 
-/** A `$derived` that is assigned: the assigned value stands until what it is computed from changes. */
+/** What a run of an assigned `$derived` gave, as an object of its own for each run. */
+type Result<T> = { value: T } | { error: unknown };
+
+/**
+ * A `$derived` that is assigned: the assigned value stands until what it is computed from changes.
+ * A `linkedSignal` computes again when a signal that it read changes, and an object of state has
+ * one signal for all of it, so a change of another field would drop what was assigned. Its source
+ * is therefore a result that is another one only after a change of what the last run read: Angular
+ * knows that of its own signals, and core of each key of an object, a `Map` and the like.
+ */
 export function writableDerived<T>(fn: () => T): Handle<T> {
-  return new Handle(linkedSignal(fn), (v) => v);
+  const start = () => {
+    const whole = new Set<() => unknown>();
+    let changed = () => false;
+    const result = ngComputed((): Result<T> => {
+      whole.clear();
+      const run = exactly(whole, () =>
+        probe((): Result<T> => {
+          try {
+            return { value: fn() };
+          } catch (error) {
+            return { error };
+          }
+        }),
+      );
+      changed = run.changed;
+      return run.value;
+    });
+    return { result, whole, changed: () => changed() };
+  };
+  let run: ReturnType<typeof start> | undefined;
+  const source = ngComputed(() => {
+    run ??= start();
+    const last = run.result();
+    // Something in one of those objects changed: compute again if it was read.
+    for (const version of run.whole) version();
+    if (!run.changed()) return last;
+    run = start();
+    const next = run.result();
+    for (const version of run.whole) version();
+    return next;
+  });
+  const computation = (result: Result<T>): T => {
+    if ('error' in result) throw result.error;
+    return result.value;
+  };
+  return new Handle(linkedSignal({ source, computation }), (v) => v);
 }
 
 // ---- effects

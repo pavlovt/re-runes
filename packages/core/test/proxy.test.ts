@@ -957,3 +957,37 @@ describe('a wrapper that answers META', () => {
     expect(t.c).toBe(child);
   });
 });
+
+test('a key that is read through a proxy of a proxy is followed alone, not the list of keys', () => {
+  const list = proxy([{ name: 'a' }] as { name: string }[]);
+  // As the Angular package has one: the engine then asks for the descriptor of each key that it gives.
+  const view = new Proxy(list, { get: (target, key, receiver) => Reflect.get(target, key, receiver) });
+  let runs = 0;
+  const stop = effect(() => {
+    void view[0];
+    runs++;
+  });
+  list.push({ name: 'b' });
+  expect(runs).toBe(1);
+  list[0] = { name: 'c' };
+  expect(runs).toBe(2);
+  list.length = 0;
+  expect(runs).toBe(3);
+  list.push({ name: 'd' });
+  expect(runs).toBe(4);
+  stop();
+});
+
+test('a descriptor that is asked for by itself follows the keys, as Object.keys does', () => {
+  const object = proxy({ a: 1 } as Record<string, number>);
+  let runs = 0;
+  const stop = effect(() => {
+    Object.getOwnPropertyDescriptor(object, 'b');
+    runs++;
+  });
+  object.b = 1;
+  expect(runs).toBe(2);
+  delete object.b;
+  expect(runs).toBe(3);
+  stop();
+});

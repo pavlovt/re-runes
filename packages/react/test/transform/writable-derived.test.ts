@@ -53,8 +53,30 @@ describe('the transform', () => {
     const out = compile(
       'export function C({ a }) { let b = $state(0); let d = $derived(a + b); return <i onClick={() => (d = 1)} />; }',
     );
-    expect(out).toContain('useWritableDerivedRune($$scope, () => a + b.get(), [a]);');
+    expect(out).toContain('useWritableDerivedRune($$scope, a => a + b.get(), [[a]], [a]);');
     expect(out).toContain('d.set(1)');
+  });
+
+  const init = (derived: string, before = '') =>
+    /useWritableDerivedRune\(\$\$scope, (.*)\);\n/.exec(
+      compile(`export function C({ a, b }) { ${before} let d = ${derived}; return <i onClick={() => (d = 1)} />; }`),
+    )![1];
+
+  test('names what leads to a value, and takes the variables as parameters', () => {
+    expect(init('$derived(a.b.c + a.d + f(b))')).toBe(
+      '(a, b) => a.b.c + a.d + f(b), [[a, a?.b, a?.b?.c], [a, a?.d], [b]], [a, b]',
+    );
+    expect(init('$derived.by(() => a.b)')).toBe('a => a.b, [[a, a?.b]], [a]');
+    expect(init('$derived(1)')).toBe('() => 1, []');
+  });
+
+  test('gives apart what it uses through a function or another $derived, or in a variable that is written', () => {
+    expect(init('$derived(g() + a.c)', 'const g = () => a.b;')).toBe(
+      '() => g() + a.c, [], [], [[a, a?.b], [a, a?.c]]',
+    );
+    expect(init('$derived(e + b)', 'const e = $derived(a);')).toBe('b => e.get() + b, [[b]], [b], [[a]]');
+    expect(init('$derived.by(g)', 'const g = () => a.b;')).toBe('g, [], [], [[a, a?.b]]');
+    expect(init('$derived(c)', 'let c = a; if (b) c = b;')).toBe('() => c, [], [], [[$$fresh(c)]]');
   });
 
   test('gives one that is not assigned what it uses, so that it is kept between renders', () => {

@@ -222,5 +222,9 @@ export class MediaQuery extends core.MediaQuery {
 export function createSubscriber(start: Parameters<typeof core.createSubscriber>[0]): () => void {
   const read = core.createSubscriber(start);
   const owner = bridgeOwner({});
-  return () => bridgeRead(owner, 'all', read);
+  return () => {
+    bridgeRead(owner, 'all', read);
+    // For core too, which says whether an assigned `$derived` that called this is out of date.
+    read();
+  };
 }

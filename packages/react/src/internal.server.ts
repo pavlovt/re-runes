@@ -71,10 +71,11 @@ export function useDerivedRune<T>(_scope: RuneScope, fn: () => T, _inputs?: unkn
 
 export function useWritableDerivedRune<T>(
   _scope: RuneScope,
-  fn: () => T,
-  _inputs: unknown[],
+  fn: (...args: any[]) => T,
+  _paths: unknown[][],
+  args: unknown[] = [],
 ): StateRune<T> {
-  return serverDerived(fn);
+  return serverDerived(() => fn(...args));
 }
 
 export function useModuleRune<T>(_scope: RuneScope, value: Signal<T>): StateRune<T>;

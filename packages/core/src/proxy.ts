@@ -11,13 +11,14 @@ import {
   batch,
   computed,
   currentObserver,
+  hasRead,
   isTracking,
   signal,
   untrack,
 } from './graph';
 import { SERVER, checkWrite, created, inherit, isShared } from './guard';
 import { META, emptyLike, frozenFrom, isPlain, metaOf, stateOf, unview, unwrap, type Meta } from './meta';
-export { META, isPlain, stateOf, unview, unwrap } from './meta';
+export { META, emptyLike, isPlain, stateOf, unview, unwrap } from './meta';
 import { snapshot } from './snapshot';
 export { COPY, snapshot } from './snapshot';
 import { readHook, rendering, snapshotMode, withSnapshots, type ReadKey } from './render-mode';
@@ -351,7 +352,10 @@ function handlers(meta: Meta): ProxyHandler<object> {
     },
 
     getOwnPropertyDescriptor(target, key) {
-      trackKeys(meta);
+      // A proxy of this one that gives a key has the engine ask for this too, to check the value.
+      // Whoever read the key hears of its descriptor, so another key that comes is not its concern.
+      const own = meta.props.get(key);
+      if (!own || !hasRead(own)) trackKeys(meta);
       return Reflect.getOwnPropertyDescriptor(target, key);
     },
 

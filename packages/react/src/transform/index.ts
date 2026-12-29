@@ -49,6 +49,7 @@ import {
   isPatternTarget,
   localFunction,
   madeInRender,
+  memberPath,
   pathRead,
   containsJsx,
   inParameters,
@@ -228,8 +229,11 @@ class Transform {
       if (!unit || !rune.startsWith('$derived')) continue;
       const args = call.get('arguments') as NodePath[];
       // Only an assigned one has to be declared below what it uses.
-      const assigned = binding.constantViolations.length > 0;
-      declaration.inputs = this.effectInputs('$derived', call, args, !assigned);
+      if (binding.constantViolations.length === 0) {
+        declaration.inputs = this.effectInputs('$derived', call, args, true);
+      } else {
+        declaration.assigned = this.assignedInputs(rune, call, args[0]!);
+      }
     }
 
     // Changes start here. Inner expressions come before the ones around them.
@@ -1160,6 +1164,57 @@ class Transform {
     lenient = false,
     throughDerived = false,
   ): t.Expression[] | null {
+    const used = this.usedValues(rune, call, code, lenient, throughDerived);
+    if (!used) return null;
+    return used.map(({ binding, names }) => this.compared(binding, memberPath(names)));
+  }
+
+  /** A value to compare with that of the last render: by what is in it, for one that is made while rendering. */
+  private compared(binding: Binding, value: t.Expression): t.Expression {
+    // Called here, so that the import is added only when it is used.
+    return madeInRender(binding) ? t.callExpression(this.helper('fresh'), [value]) : value;
+  }
+
+  /**
+   * What an assigned `$derived` uses, for `useWritableDerivedRune`: each value with those that lead
+   * to it (`a`, `a.b`, `a.b.c`). The variables that only the expression itself uses become its
+   * parameters, so that the runtime can run it on the state behind what render sees; `indirect` are
+   * the paths of the others.
+   */
+  private assignedInputs(
+    rune: Rune,
+    call: NodePath<t.CallExpression>,
+    code: NodePath,
+  ): NonNullable<Declaration['assigned']> {
+    const elsewhere = new Set<Binding>();
+    const used = this.usedValues('$derived', call, [code], false, false, elsewhere)!;
+    const takes = rune === '$derived' || (code.isArrowFunctionExpression() && code.node.params.length === 0);
+    const isParam = ({ binding }: { binding: Binding }) =>
+      takes && binding.constantViolations.length === 0 && !elsewhere.has(binding);
+    const path = ({ binding, names }: (typeof used)[number]) =>
+      t.arrayExpression(
+        names.map((_, i) => {
+          const value = memberPath(names.slice(0, i + 1));
+          return i === names.length - 1 ? this.compared(binding, value) : value;
+        }),
+      );
+    const direct = used.filter(isParam);
+    return {
+      paths: direct.map(path),
+      params: [...new Set(direct.map(({ names }) => names[0]!))],
+      indirect: used.filter((each) => !isParam(each)).map(path),
+    };
+  }
+
+  /** `elsewhere` gets the variables that are used outside `code`: in a function or a `$derived` that it uses. */
+  private usedValues(
+    rune: Effect['rune'] | '$derived',
+    call: NodePath<t.CallExpression>,
+    code: NodePath[],
+    lenient: boolean,
+    throughDerived: boolean,
+    elsewhere?: Set<Binding>,
+  ): { binding: Binding; names: string[]; at: number }[] | null {
     const found: { binding: Binding; names: string[]; at: number }[] = [];
     // Apart, since one function can be used by the effect and by a `$derived`.
     const seen = { directly: new Set<t.Node>(), throughDerived: new Set<t.Node>() };
@@ -1187,6 +1242,9 @@ class Transform {
       const fn = localFunction(binding);
       if (fn) return collect(fn, via);
       if (throughDerived && via === 'directly') return;
+      if (elsewhere && !code.some((each) => reference.node === each.node || reference.isDescendant(each))) {
+        elsewhere.add(binding);
+      }
       found.push({ binding, names: pathRead(binding, reference), at: reference.node.start! });
     };
     for (const each of code) collect(each, 'directly');
@@ -1206,28 +1264,16 @@ class Transform {
     const below = ({ binding: { path, kind } }: (typeof found)[number]) =>
       kind !== 'param' && !path.isFunctionDeclaration() && path.node.start! > call.node.start!;
     if (lenient && kept.some(below)) return null;
-    return kept.map((input) => {
-      const { binding, names } = input;
-      // Called here, so that the import is added only when it is used.
-      const compared = (input: t.Expression) =>
-        madeInRender(binding) ? t.callExpression(this.helper('fresh'), [input]) : input;
-      if (below(input)) {
-        const name = binding.identifier.name;
-        this.fail(
-          `move the ${rune} below ${name}: it starts again when ${name} changes, so ${name} has ` +
-            'to be declared first',
-          call.node,
-        );
-      }
-      return compared(
-        names
-          .slice(1)
-          .reduce<t.Expression>(
-            (object, name) => t.optionalMemberExpression(object, t.identifier(name), false, true),
-            t.identifier(names[0]!),
-          ),
+    for (const input of kept) {
+      if (!below(input)) continue;
+      const name = input.binding.identifier.name;
+      this.fail(
+        `move the ${rune} below ${name}: it starts again when ${name} changes, so ${name} has ` +
+          'to be declared first',
+        call.node,
       );
-    });
+    }
+    return kept;
   }
 
   private rewriteEffect({ rune, call, outer, unit, inputs, derivedInputs }: Effect): void {
@@ -1807,7 +1853,7 @@ class Transform {
   // Declarations
 
   private rewriteDeclaration(declaration: Declaration): void {
-    const { rune, call, declarator, binding, unit, lazy, inputs } = declaration;
+    const { rune, call, declarator, binding, unit, lazy, inputs, assigned } = declaration;
     const node = call.node;
     const id = declarator.node.id as t.Identifier;
     const annotation = t.isTSTypeAnnotation(id.typeAnnotation)
@@ -1833,8 +1879,19 @@ class Transform {
       typeArguments = t.tsTypeParameterInstantiation([type]);
     }
 
-    const derived = () =>
-      rune === '$derived.by' ? argument! : t.arrowFunctionExpression([], argument!);
+    const derived = () => {
+      const params = (assigned?.params ?? []).map((name) => t.identifier(name));
+      if (rune !== '$derived.by') return t.arrowFunctionExpression(params, argument!);
+      if (params.length > 0) (argument as t.ArrowFunctionExpression).params = params;
+      return argument!;
+    };
+    const usedBy = () => {
+      if (!assigned) return inputs ? [t.arrayExpression(inputs)] : [];
+      const { paths, params, indirect } = assigned;
+      const args = t.arrayExpression(params.map((name) => t.identifier(name)));
+      if (indirect.length > 0) return [t.arrayExpression(paths), args, t.arrayExpression(indirect)];
+      return params.length > 0 ? [t.arrayExpression(paths), args] : [t.arrayExpression(paths)];
+    };
     const value = () => argument ?? t.identifier('undefined');
     const initial = () =>
       lazy
@@ -1855,10 +1912,8 @@ class Transform {
           : rune === '$state.raw'
             ? create(this.hook('useRawRune'), [scope, initial()])
             : create(
-                this.hook(
-                  binding.constantViolations.length > 0 ? 'useWritableDerivedRune' : 'useDerivedRune',
-                ),
-                [scope, derived(), ...(inputs ? [t.arrayExpression(inputs)] : [])],
+                this.hook(assigned ? 'useWritableDerivedRune' : 'useDerivedRune'),
+                [scope, derived(), ...usedBy()],
               );
     } else if (rune.startsWith('$derived')) {
       init = create(this.helper('computed'), [derived()]);

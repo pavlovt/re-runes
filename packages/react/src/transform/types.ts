@@ -52,6 +52,8 @@ export interface Declaration {
   /** For a component's `$derived`: the values that are not state and that it is
    *  computed from. Null if one is declared below it and it is never assigned. */
   inputs: t.Expression[] | null;
+  /** For one that is assigned, in place of `inputs`: what `useWritableDerivedRune` is given. */
+  assigned?: { paths: t.Expression[]; params: string[]; indirect: t.Expression[] };
 }
 
 /** A rune that is a field of a class. */

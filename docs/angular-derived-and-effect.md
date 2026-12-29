@@ -26,7 +26,7 @@ export class Cart {
 - **It is lazy and cached**, as a `computed` is.
 - **It reads signals too.** `this.currency()` is an `input()` signal, and the derived follows it.
 - **It is a field.** A component has no `let` in a script, so a `$derived` is a field of a class, or a `const` in a `*.rune.ts` file.
-- **It can be assigned.** `this.total = 0` keeps `0` until something that the derived reads changes, and then the computed value wins again. That is a `linkedSignal`.
+- **It can be assigned.** `this.total = 0` keeps `0` until something that the derived reads changes, and then the computed value wins again. That is a `linkedSignal`. Only what it read counts: a change of another field of the same object keeps the assigned value. `current`, `loading` and `error` of a `resource` change together, so derive from a `$derived` of the data, not from `current` itself.
 - **To hand one to an API that wants a `Signal`**, wrap it: `toObservable(computed(() => this.total))`. A rune field is read when you write it, so it is not a signal that can be passed on.
 
 ## `$effect`
