@@ -2,7 +2,7 @@
 // back the render that React does in a microtask.
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { App } from '../sources/resource-leave';
+import { App, Routed, go } from '../sources/resource-leave';
 import { cart, leave, requests, route } from '../sources/resource-leave.rune';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -41,5 +41,19 @@ test('leaving a page and clearing what it showed', async () => {
   await settle();
   expect(requests).toHaveLength(3);
   expect(container.textContent).toBe('two shirts');
+  root.unmount();
+});
+
+test('in a transition the page is still there, so its request is sent', async () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  root.render(<Routed />);
+  await settle();
+  const before = requests.length;
+  go.inTransition!('/');
+  cart.clear();
+  await settle();
+  expect(container.textContent).toBe('home');
+  expect(requests).toHaveLength(before + 1);
   root.unmount();
 });
