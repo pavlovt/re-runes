@@ -90,3 +90,20 @@ test('the globs of sideEffects match files of dist', () => {
   expect(readdirSync(`${react}dist`).some((file) => /^chunk-.*\.js$/.test(file))).toBe(true);
   expect(readdirSync(`${vue}dist`).some((file) => /^chunk-.*\.js$/.test(file))).toBe(true);
 });
+
+// A computed member name, or a static block, is a side effect to esbuild and webpack: they keep the class.
+test('an app that uses ReactiveMap alone has nothing of resource, resourceGroup or persisted', async () => {
+  for (const entry of [`${react}dist/reactivity.js`, `${here('../../core/')}dist/reactivity.js`]) {
+    const { outputFiles } = await esbuild.build({
+      stdin: { contents: `import { ReactiveMap } from ${JSON.stringify(entry)}; console.log(ReactiveMap);`, resolveDir: react },
+      bundle: true,
+      minify: true,
+      format: 'esm',
+      write: false,
+      external: ['react'],
+    });
+    const code = outputFiles[0]!.text;
+    expect(code).toContain('extends Map');
+    for (const text of ['cache key of its answer', 're-runes:clear:', 'BroadcastChannel', 'AbortController', '_reload']) expect(code, text).not.toContain(text);
+  }
+});

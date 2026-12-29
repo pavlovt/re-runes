@@ -1,6 +1,6 @@
 // What is Angular's in the compiler of `@re-runes/transform`.
 import { ownImports } from '@re-runes/core/vite';
-import { transform as compile, type TransformResult } from '@re-runes/transform';
+import { langOf, parseScript, transform as compile, type TransformResult } from '@re-runes/transform';
 
 export const PACKAGE = '@re-runes/angular';
 export const INTERNAL = '@re-runes/angular/internal';
@@ -13,7 +13,7 @@ export const INTERNAL = '@re-runes/angular/internal';
  * too, where they have no effect: no write render check is set there, and the server check is off.
  */
 export function transform(source: string, filename: string): Pick<TransformResult, 'code'> & { map: TransformResult['map'] | null } | null {
-  const code = ownImports(source, PACKAGE);
+  const code = ownImports(source, PACKAGE, filename, (code, file) => [{ ast: parseScript(code, langOf(file), file), at: 0 }]);
   const out = compile(code, filename, { target: { package: PACKAGE, runtime: INTERNAL, framework: 'Angular', tracking: true, moduleMarkers: true } });
   return out ?? (code === source ? null : { code, map: null });
 }

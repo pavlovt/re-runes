@@ -220,3 +220,15 @@ describe('createSubscriber', () => {
     expect(stops).toBe(1);
   });
 });
+
+it('reads @re-runes/core/runes as this package in both scripts of a component, and nowhere else in it', () => {
+  const first = reRunes()[0] as unknown as { transform(code: string, id: string): { code: string } | null };
+  const sfc =
+    `<template><p title="it's \`">import { a } from '@re-runes/core/runes'</p></template>\n` +
+    `<script lang="ts">\nimport { untrack } from '@re-runes/core/runes';\n</script>\n` +
+    `<script setup lang="ts">\nimport { $state } from "@re-runes/core/runes";\nlet a = $state(1);\n</script>\n`;
+  const lines = sfc.split('\n');
+  const out = first.transform(sfc, '/src/A.vue')!.code.split('\n');
+  expect(out[0]).toBe(lines[0]);
+  expect([out[2], out[5]]).toEqual(["import { untrack } from '@re-runes/vue';", 'import { $state } from "@re-runes/vue";']);
+});

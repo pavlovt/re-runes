@@ -105,25 +105,28 @@ export interface TransformOptions {
   script?: { start: number; end: number; lang: string };
 }
 
+/** The syntax tree of a script. */
+export function parseScript(code: string, lang: string, filename: string) {
+  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
+  if (lang === 'ts' || lang === 'tsx') plugins.push('typescript');
+  if (lang === 'jsx' || lang === 'tsx' || /\.[cm]?jsx$/.test(filename)) plugins.push('jsx');
+  return parse(code, { sourceType: 'module', plugins, sourceFilename: filename });
+}
+
+/** The `lang` that the name of a file says. */
+export function langOf(filename: string): string {
+  return /\.[cm]?([jt]sx?)$/.exec(filename)?.[1] ?? 'js';
+}
+
 /**
  * Transforms a `.vue` file, or a `*.rune.*` and other script. Null when the file has
  * nothing to transform.
  */
 export function transform(code: string, filename: string, options: TransformOptions): TransformResult | null {
-  const lang = /\.[cm]?tsx$/.test(filename)
-    ? 'tsx'
-    : /\.[cm]?ts$/.test(filename)
-      ? 'ts'
-      : /\.[cm]?jsx$/.test(filename)
-        ? 'jsx'
-        : 'js';
-  const script = options.script ?? { start: 0, end: code.length, lang };
+  const script = options.script ?? { start: 0, end: code.length, lang: langOf(filename) };
   const text = code.slice(script.start, script.end);
   if (!text.includes(options.target.package)) return null;
-  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
-  if (script.lang === 'ts' || script.lang === 'tsx') plugins.push('typescript');
-  if (script.lang === 'jsx' || script.lang === 'tsx' || /\.[cm]?jsx$/.test(filename)) plugins.push('jsx');
-  const ast = parse(text, { sourceType: 'module', plugins, sourceFilename: filename });
+  const ast = parseScript(text, script.lang, filename);
   const marks = !!options.target.moduleMarkers && !options.script && !options.component;
   const run = new Transform(ast, code, filename, script.start, options.component ?? false, options.target, marks);
   return run.apply();

@@ -1,4 +1,6 @@
 // An ordered write: `begin()` of a resource and of a group.
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect, signal } from '../src/graph';
 import { resource, resourceGroup, type Resource, type ResourceWrite } from '../src/reactivity';
@@ -211,6 +213,53 @@ describe('begin() of a group', () => {
     mine.clear();
     expect(own.set('old')).toBe(false);
   });
+});
+
+test('a write of a group from another copy of the package is refused with a reason, since each copy counts for itself', () => {
+  const { cart } = shop();
+  expect(() => cart._write({}, 99, 'x')).toThrow('two copies of @re-runes/core');
+  expect(cart.current).toBeUndefined();
+});
+
+/** The sample of the docs, run with a list and a request that the test answers. */
+function sample(name: string, scope: Record<string, unknown>) {
+  const page = readFileSync(new URL('../../../docs/resource.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const code = new RegExp(`file=${name}\\n([\\s\\S]*?)\n\`\`\``).exec(page)![1]!.replace(/^import .*$/gm, '').replaceAll('export ', '');
+  const { outputText } = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  return new Function(...Object.keys(scope), `${outputText}\nreturn toggle;`)(...Object.values(scope)) as (todo: object) => Promise<void>;
+}
+
+test('the optimistic update of the docs does not bring the list back after a sign-out', async () => {
+  const filter = { status: 'all' };
+  let answered: { id: number; done: boolean }[] = [{ id: 1, done: false }];
+  const todos = resource(() => filter.status, async () => answered, { staleTime: Infinity });
+  const stop = effect(() => void todos.current);
+  await settle();
+  let fail!: (error: unknown) => void;
+  const updateTodo = () => new Promise((_, no) => (fail = no));
+  const toggle = sample('toggle.ts', { todos, filter, updateTodo });
+
+  const first = toggle({ id: 1, done: false });
+  expect(todos.current).toEqual([{ id: 1, done: true }]);
+  fail(new Error('down'));
+  // Before the lists are fetched again.
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(todos.current).toEqual([{ id: 1, done: false }]);
+  await expect(first).rejects.toThrow('down');
+
+  const second = toggle({ id: 1, done: false });
+  answered = [];
+  const seen: unknown[] = [];
+  todos.clear();
+  const stopSeen = effect(() => void seen.push(todos.current));
+  fail(new Error('down'));
+  await expect(second).rejects.toThrow('down');
+  await settle();
+  expect(seen.flat()).not.toContainEqual({ id: 1, done: false });
+  expect(todos.current).toEqual([]);
+  stop();
+  stopSeen();
 });
 
 test('is typed by the source: `for` is needed where the source may have moved', () => {

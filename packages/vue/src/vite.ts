@@ -1,5 +1,6 @@
 // The plugin for Vite, and so for Nuxt: `plugins: [reRunes(), vue()]`.
-import { ownRunes, terminalWarnings } from '@re-runes/core/vite';
+import { ownRunes, terminalWarnings, type Scripts } from '@re-runes/core/vite';
+import { langOf, parseScript } from '@re-runes/transform';
 import { babelParse, parse } from 'vue/compiler-sfc';
 import { PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
 
@@ -48,9 +49,17 @@ interface ReRunesPlugin {
   ) => TransformResult | null;
 }
 
+const scripts: Scripts = (code, file) => {
+  if (!file.endsWith('.vue')) return [{ ast: parseScript(code, langOf(file), file), at: 0 }];
+  const { script, scriptSetup } = parse(code, { filename: file }).descriptor;
+  return [script, scriptSetup].flatMap((block) =>
+    block ? [{ ast: parseScript(block.content, block.lang ?? 'js', file), at: block.loc.start.offset }] : [],
+  );
+};
+
 /** Goes into Vite's `plugins`. How many plugins these are, and what each does, may change. */
 export default function reRunes(): { name: string }[] {
-  return [ownRunes(PACKAGE, 'vue'), compiler(), terminalWarnings()];
+  return [ownRunes(PACKAGE, 'vue', scripts), compiler(), terminalWarnings()];
 }
 
 function compiler(): ReRunesPlugin {

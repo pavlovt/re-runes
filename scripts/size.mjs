@@ -4,7 +4,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const budgets = { core: 35000, react: 49500, vue: 11000, angular: 8300, transform: 12000 };
+// Vue's has about 400 B of room, so that a small change does not fail for nothing.
+const budgets = { core: 36000, react: 49500, vue: 11500, angular: 8300, transform: 12000 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

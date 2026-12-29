@@ -34,12 +34,11 @@ export interface ResourceGroupWrite {
 
 /** One count for all writes, so that one of a group and one of a resource can be compared. */
 let writes = 0;
+/** Says whose count a number is of: another copy of this package has its own. */
+export const COUNT = {};
 export const nextWrite = (): number => ++writes;
 /** Every write that has begun so far has this number or a lower one. */
 export const lastWrite = (): number => writes;
-
-/** `set()` with the number of a write: not for apps, which call `begin()`. */
-export const WRITE = Symbol('re-runes.write');
 
 /** What a group does with a member. */
 interface Member {
@@ -62,8 +61,6 @@ export interface ResourceGroupOptions {
   tabs?: string;
 }
 
-/** How a resource joins a group: not for apps, which give the `groups` option. */
-export const JOIN = Symbol('re-runes.join');
 
 /** The groups of a resource: one that only its members know must live as long as they do, to hear. */
 const joined = new WeakMap<Member, ResourceGroup[]>();
@@ -145,7 +142,12 @@ export class ResourceGroup {
     }
   }
 
-  [JOIN](member: Member): void {
+  /**
+   * How a resource joins: not for apps, which give the `groups` option. A computed name (a symbol) would make
+   * bundlers keep the class where nothing uses it.
+   * @internal
+   */
+  _join(member: Member): void {
     const ref = new WeakRef(member);
     this.#members.add(ref);
     this.#gone.register(member, ref);
@@ -174,7 +176,7 @@ export class ResourceGroup {
       get cleared() {
         return isCleared();
       },
-      set: (resource, value, ...[options]) => !isCleared() && resource[WRITE](write, value, options as { for: any } | undefined),
+      set: (resource, value, ...[options]) => !isCleared() && resource._write(COUNT, write, value, options as { for: any } | undefined),
     };
   }
 

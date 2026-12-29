@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect } from '../src/graph';
 import { setHydrating } from '../src/hydration';
 import { proxyVersion } from '../src/proxy';
-import { RELOAD } from '../src/persisted';
 import { Persisted, persisted } from '../src/reactivity';
 
 /** What another tab does: writes storage, and this tab hears of it. */
@@ -348,7 +347,7 @@ test('a persisted whose key changed hears the new key and no longer the old one'
   const old = persisted('one', 0);
   const next = persisted('two', 0);
   key = 'two';
-  moving[RELOAD]();
+  moving._reload();
   next.current = 8;
   await tick();
   expect(moving.current).toBe(8);

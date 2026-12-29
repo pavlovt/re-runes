@@ -3,7 +3,11 @@ import { describe, expect, test, vi } from 'vitest';
 import { $derived, $effect, $inspect, $state, untrack } from '../src/runes';
 import { ReactiveMap, resource } from '../src/runes-reactivity';
 import { innerWidth } from '../src/runes-window';
-import { ownImports, ownRunes } from '../src/vite';
+import { ownImports as withParser, ownRunes, type Scripts } from '../src/vite';
+import { parseScript } from '../../transform/src/index';
+
+const scripts: Scripts = (code, file) => [{ ast: parseScript(code, 'ts', file), at: 0 }];
+const ownImports = (code: string, own: string) => withParser(code, own, 'a.ts', scripts);
 
 test('without a compiler each name says what is missing, when it is used', () => {
   const uses: [string, () => unknown][] = [
@@ -48,12 +52,32 @@ test('an import becomes one of the own package, and nothing else moves', () => {
   expect(ownImports(other, '@re-runes/vue')).toBe(other);
 });
 
+test('every form that names a module is read, and what only looks like one is not', () => {
+  const forms = [
+    "import { a } from /* the runes */ '@re-runes/core/runes';",
+    "const quote = /['\"`]/; import { b } from '@re-runes/core/runes';",
+    'const text = `${await import("@re-runes/core/runes/reactivity")} from "@re-runes/core/runes"`;',
+    "const c = require('@re-runes/core/runes/reactivity');",
+    "vi.mock('@re-runes/core/runes/reactivity', () => ({}));",
+    "let d: import('@re-runes/core/runes/reactivity').Resource<string>;",
+    "import e = require('@re-runes/core/runes');",
+    "export type { Resource } from '@re-runes/core/runes/reactivity';",
+  ];
+  const out = ownImports(forms.join('\n'), '@re-runes/vue').split('\n');
+  expect(out).toEqual(forms.map((line) => line.replace('@re-runes/core/runes', '@re-runes/vue')));
+  const others = "log('@re-runes/core/runes'); import(name); import '@re-runes/core/runes-of-mine';";
+  expect(ownImports(others, '@re-runes/vue')).toBe(others);
+  // Left as it is, for the compiler to say what is wrong with it.
+  const broken = "import { a } from '@re-runes/core/runes'; let = ;";
+  expect(ownImports(broken, '@re-runes/vue')).toBe(broken);
+});
+
 describe('the Vite plugin', () => {
   const resolved = (found: Record<string, string>) =>
     vi.fn(async (source: string, importer: string) => (found[importer] ? { id: `${found[importer]}/${source}` } : null));
 
   test('what a compiled file does not find beside it is taken from the app', async () => {
-    const plugin = ownRunes('@re-runes/vue', 'vue');
+    const plugin = ownRunes('@re-runes/vue', 'vue', scripts);
     plugin.configResolved({ root: '/app' });
     expect(plugin.transform(`import { $state } from '@re-runes/core/runes';`, '/stores/cart.rune.ts')).toEqual({
       code: `import { $state } from '@re-runes/vue';`,
@@ -72,7 +96,7 @@ describe('the Vite plugin', () => {
   });
 
   test('what it finds beside it stays, and packages are left alone', async () => {
-    const plugin = ownRunes('@re-runes/vue', 'vue');
+    const plugin = ownRunes('@re-runes/vue', 'vue', scripts);
     plugin.configResolved({ root: '/app' });
     const code = `import { $state } from '@re-runes/core/runes';`;
     expect(plugin.transform(code, '/x/node_modules/lib/a.js')).toBeNull();
@@ -80,5 +104,16 @@ describe('the Vite plugin', () => {
     plugin.transform(code, '/stores/cart.rune.ts');
     const resolve = resolved({ '/app/index.html': '/app/node_modules', '/stores/cart.rune.ts': '/stores/node_modules' });
     expect(await plugin.resolveId.call({ resolve }, 'vue', '/stores/cart.rune.ts', {})).toEqual({ id: '/stores/node_modules/vue' });
+  });
+
+  test('the stub that Vite gives for an optional peer that is not installed counts as nothing', async () => {
+    const plugin = ownRunes('@re-runes/vue', 'vue', scripts);
+    plugin.configResolved({ root: '/app' });
+    plugin.transform(`import { $state } from '@re-runes/core/runes';`, '/stores/cart.rune.ts');
+    const stub = { id: '__vite-optional-peer-dep:vue:stores' };
+    const resolve = vi.fn(async (source: string, importer: string) => (importer === '/app/index.html' ? { id: `/app/${source}` } : stub));
+    expect(await plugin.resolveId.call({ resolve }, 'vue', '/stores/cart.rune.ts', {})).toEqual({ id: '/app/vue' });
+    // The app has none either: Vite's own message stays.
+    expect(await plugin.resolveId.call({ resolve: async (_: string, i: string) => (i === '/app/index.html' ? null : stub) }, 'vue', '/stores/cart.rune.ts', {})).toBe(stub);
   });
 });

@@ -39,10 +39,6 @@ type Group = Set<WeakRef<Persisted<unknown>>>;
 /** The live instances of this document by storage and key, so that one that writes can tell the others. */
 const live = new WeakMap<Storage, Map<string, Group>>();
 
-/** Reads storage again, for state whose key may have changed. For `entryState` alone: a symbol keeps it
- *  out of the public API. */
-export const RELOAD: unique symbol = /* @__PURE__ */ Symbol('reload');
-
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
  * deeply, as `$state`. Create it at module level, or in a component with
@@ -130,7 +126,12 @@ export class Persisted<T> {
     return typeof this.#key === 'function' ? this.#key() : this.#key;
   }
 
-  [RELOAD](): void {
+  /**
+   * Reads storage again, for state whose key may have changed. For `entryState` alone. A computed name
+   * (a symbol) would make bundlers keep this class where nothing uses it.
+   * @internal
+   */
+  _reload(): void {
     if (onServer()) return;
     this.#load();
   }
@@ -327,7 +328,7 @@ export function entryState<T>(name: string, initial: T): Persisted<T> {
         queueMicrotask(() => {
           for (const ref of followed) {
             const instance = ref.deref();
-            if (instance) instance[RELOAD]();
+            if (instance) instance._reload();
             else followed.delete(ref);
           }
         }),

@@ -6,7 +6,7 @@
 import { type Cleanup, batch, effect, probe, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
-import { JOIN, ResourceGroup, type ResourceWrite, WRITE, lastWrite, nextWrite } from './resource-group';
+import { COUNT, ResourceGroup, type ResourceWrite, lastWrite, nextWrite } from './resource-group';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -309,7 +309,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         );
       }
       // A group of a module would lead from one request to the resources of another.
-      if (!onServer()) group[JOIN](this);
+      if (!onServer()) group._join(this);
     }
   }
 
@@ -480,11 +480,19 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       get cleared() {
         return isCleared();
       },
-      set: (value, ...[options]) => this[WRITE](write, value, options as { for: Source } | undefined),
+      set: (value, ...[options]) => this._write(COUNT, write, value, options as { for: Source } | undefined),
     };
   }
 
-  [WRITE](write: number, value: T, options?: { for: Source }): boolean {
+  /**
+   * `set()` with the number of a write: not for apps, which call `begin()`. A computed name (a symbol)
+   * would make bundlers keep this class where nothing uses it.
+   * @internal
+   */
+  _write(count: object, write: number, value: T, options?: { for: Source }): boolean {
+    if (count !== COUNT) {
+      throw new TypeError(`re-runes: ${this.#name} and the group of this write are from two copies of @re-runes/core: install one`);
+    }
     this.#state.check();
     if (write <= this.#cleared) return false;
     const key = this.#written(options);

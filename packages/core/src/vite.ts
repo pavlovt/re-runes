@@ -85,25 +85,69 @@ export function terminalWarnings(): TerminalWarningsPlugin {
 }
 
 const RUNES = '@re-runes/core/runes';
-/** A comment, a template literal or a string: an import in one of the first two is only text. */
-const TOKEN = /\/\/.*|\/\*[\s\S]*?\*\/|`(?:[^\\`]|\\[\s\S])*`|(['"])(?:(?!\1)[^\\\n]|\\.)*\1/g;
+
+/** The scripts of a file, as Babel gives them, and where each begins: a `.vue` file can have two. */
+export type Scripts = (code: string, file: string) => { ast: unknown; at: number }[];
+
+interface Node {
+  type: string;
+  [key: string]: any;
+}
+
+/** What names a module in `node`: an import, an export from, `import()`, a type, `require` and `vi.mock`. */
+function sourceOf(node: Node): Node | undefined {
+  if (node.type === 'CallExpression') {
+    const { callee } = node as unknown as { callee: Node };
+    const mocks = callee.type === 'MemberExpression' && ['vi', 'jest', 'require'].includes(callee.object.name);
+    return callee.type === 'Import' || callee.name === 'require' || mocks ? node.arguments[0] : undefined;
+  }
+  if (node.type === 'TSImportType') return node.argument?.literal ?? node.argument ?? node.source;
+  if (node.type === 'TSExternalModuleReference') return node.expression;
+  return /^(Import|Export)\w*(Declaration|Expression)$/.test(node.type) ? node.source : undefined;
+}
+
+function visit(value: unknown, found: (source: Node) => void): void {
+  if (Array.isArray(value)) for (const item of value) visit(item, found);
+  else if (value && typeof (value as Node).type === 'string') {
+    const source = sourceOf(value as Node);
+    if (source?.type === 'StringLiteral') found(source);
+    for (const [key, child] of Object.entries(value)) {
+      if (child && typeof child === 'object' && key !== 'loc' && !key.endsWith('Comments')) visit(child, found);
+    }
+  }
+}
 
 /**
  * A rune file for every framework imports from `@re-runes/core/runes`. Here such an import becomes
  * one of `own`, the package of this app, before anything else reads the file. Only the specifier
- * changes, so every line stays where it is.
+ * changes, so every line stays where it is. Only a file that has the name is parsed for it, and one
+ * that does not parse is left for the compiler to report.
  */
-export function ownImports(code: string, own: string): string {
+export function ownImports(code: string, own: string, file: string, scripts: Scripts): string {
   if (!code.includes(RUNES)) return code;
-  return code.replace(TOKEN, (text: string, quote: string | undefined, at: number) => {
-    const rest = quote && text.startsWith(RUNES, 1) ? text.slice(1 + RUNES.length) : '';
-    if (rest !== quote && !rest.startsWith('/')) return text;
-    return /\b(?:from|import)\s*\(?\s*$/.test(code.slice(Math.max(0, at - 80), at)) ? quote + own + rest : text;
-  });
+  const places = new Set<number>();
+  try {
+    for (const { ast, at } of scripts(code, file)) {
+      visit((ast as { program: unknown }).program, ({ value, start }) => {
+        // After the quote. A name written with an escape is not the text that is there, and stays.
+        const from = at + start + 1;
+        if ((value === RUNES || value.startsWith(`${RUNES}/`)) && code.startsWith(value, from)) places.add(from);
+      });
+    }
+  } catch {
+    return code;
+  }
+  let out = '';
+  let done = 0;
+  for (const from of [...places].sort((a, b) => a - b)) {
+    out += code.slice(done, from) + own;
+    done = from + RUNES.length;
+  }
+  return out + code.slice(done);
 }
 
 interface Resolver {
-  resolve(source: string, importer: string, options: object): Promise<object | null>;
+  resolve(source: string, importer: string, options: object): Promise<{ id: string } | null>;
 }
 
 /**
@@ -111,7 +155,7 @@ interface Resolver {
  * where the app's framework is not installed (pnpm), so what the file does not find is looked up
  * from the app: the package `own`, and `framework`, which compiled code imports.
  */
-export function ownRunes(own: string, framework: string) {
+export function ownRunes(own: string, framework: string, scripts: Scripts) {
   const files = new Set<string>();
   let root = '';
   const found = (source: string) => [own, framework].some((name) => source === name || source.startsWith(`${name}/`));
@@ -123,7 +167,7 @@ export function ownRunes(own: string, framework: string) {
     },
     transform(code: string, id: string) {
       if (/[\\/]node_modules[\\/]/.test(id)) return null;
-      const out = ownImports(code, own);
+      const out = ownImports(code, own, id.split('?')[0]!, scripts);
       if (out === code) return null;
       files.add(id.split('?')[0]!);
       return { code: out, map: null };
@@ -131,7 +175,10 @@ export function ownRunes(own: string, framework: string) {
     async resolveId(this: Resolver, source: string, importer: string | undefined, options: object): Promise<any> {
       if (!importer || !found(source) || !files.has(importer.split('?')[0]!)) return null;
       const skip = { ...options, skipSelf: true };
-      return (await this.resolve(source, importer, skip)) ?? this.resolve(source, `${root}/index.html`, skip);
+      const beside = await this.resolve(source, importer, skip);
+      // For an optional peer that is not installed Vite gives a module that throws, not nothing.
+      if (beside && !beside.id.includes('__vite-optional-peer-dep')) return beside;
+      return (await this.resolve(source, `${root}/index.html`, skip)) ?? beside;
     },
   };
 }

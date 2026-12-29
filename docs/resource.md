@@ -243,21 +243,24 @@ export async function leave() {
 
 A write is a plain async function. Send it, and then tell the resource. `invalidate()` fetches the lists again, `refetch()` the current one, and `set()` shows what you already know. Nothing else is needed: there is no mutation object.
 
-An **optimistic update** is `set()` before the request. The rollback is yours: keep what was there, and put it back if the request fails.
+An **optimistic update** is `set()` before the request. The rollback is yours: keep what was there, and put it back if the request fails. Do both with the `set()` that [`begin()`](#answers-that-come-late-begin) gives: it does not put back the list of a user who has signed out meanwhile, or undo a newer write.
 
 ```ts file=toggle.ts
 import { updateTodo, type Todo } from './api';
-import { todos } from './todos.rune';
+import { filter, todos } from './todos.rune';
 
 export async function toggle(todo: Todo) {
+  const write = todos.begin();
+  // The list that is shown now: another may be when the request has failed.
+  const list = { for: filter.status };
   const before = todos.current;
   // Shown at once.
-  todos.set((before ?? []).map((item) => (item.id === todo.id ? { ...item, done: !item.done } : item)));
+  write.set((before ?? []).map((item) => (item.id === todo.id ? { ...item, done: !item.done } : item)), list);
   try {
     await updateTodo(todo.id, { done: !todo.done });
   } catch (error) {
     // The request failed: put back what was shown before.
-    if (before) todos.set(before);
+    if (before) write.set(before, list);
     throw error;
   } finally {
     // Either way, fetch the lists again: the server is right.

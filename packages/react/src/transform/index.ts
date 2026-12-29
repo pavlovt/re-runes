@@ -7,7 +7,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import * as _traverse from '@babel/traverse';
 import type { Binding, NodePath, Scope } from '@babel/traverse';
 import * as t from '@babel/types';
-import { ownImports } from '@re-runes/core/vite';
+import { ownImports, type Scripts } from '@re-runes/core/vite';
 import { RuneError } from './errors.ts';
 import { defaultFunction } from './interop.ts';
 import {
@@ -113,8 +113,19 @@ function awaits(path: NodePath): boolean {
   return found;
 }
 
+function parseFile(code: string, filename: string) {
+  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
+  // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
+  if (/\.[cm]?tsx?$/.test(filename)) plugins.push('typescript');
+  if (!/\.[cm]?ts$/.test(filename)) plugins.push('jsx');
+  return parse(code, { sourceType: 'module', sourceFilename: filename, plugins });
+}
+
+/** For `ownImports`. */
+export const scripts: Scripts = (code, file) => [{ ast: parseFile(code, file), at: 0 }];
+
 export function transform(source: string, filename: string, options: TransformOptions = {}): TransformResult | null {
-  const code = ownImports(source, PACKAGE);
+  const code = ownImports(source, PACKAGE, filename, scripts);
   return compile(code, filename, options) ?? (code === source ? null : { code, map: null });
 }
 
@@ -125,11 +136,7 @@ function compile(
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
-  const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
-  // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
-  if (/\.[cm]?tsx?$/.test(filename)) plugins.push('typescript');
-  if (!/\.[cm]?ts$/.test(filename)) plugins.push('jsx');
-  const ast = parse(code, { sourceType: 'module', sourceFilename: filename, plugins });
+  const ast = parseFile(code, filename);
   const { body } = ast.program;
   // A file that imports the runtime has been transformed already.
   const transformed = body.some((s) => t.isImportDeclaration(s) && s.source.value === INTERNAL);
