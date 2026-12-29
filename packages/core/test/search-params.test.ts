@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // searchParam: state in one parameter of the URL.
-import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect } from '../src/graph';
 import { SearchParam, searchParam } from '../src/reactivity';
 import { readParam, writeParam } from '../src/search-params';
@@ -145,4 +145,57 @@ test('sets the parameter on a page whose path begins with two slashes', () => {
   expect(page.current).toBe(2);
   page.current = 1;
   expect(window.location.href).toBe(`${window.location.origin}//other/path?x=1#top`);
+});
+
+describe('with the Navigation API', () => {
+  // A stand-in, which jsdom does not have: a browser tells of each change of the history entry while it is made.
+  const listeners = new Set<() => void>();
+  const tell = () => [...listeners].forEach((fn) => fn());
+  const native = { push: window.history.pushState, replace: window.history.replaceState };
+  beforeEach(() => {
+    (globalThis as { navigation?: unknown }).navigation = {
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    };
+    window.history.pushState = (...args) => (native.push.apply(window.history, args), tell());
+    window.history.replaceState = (...args) => (native.replace.apply(window.history, args), tell());
+  });
+  afterEach(() => {
+    delete (globalThis as { navigation?: unknown }).navigation;
+    delete (window.history as Partial<History>).pushState;
+    delete (window.history as Partial<History>).replaceState;
+    listeners.clear();
+  });
+  const tick = () => Promise.resolve();
+
+  test('hears pushState and replaceState of a router or a link, while it is read', async () => {
+    const page = searchParam('page', { default: 1, parse: Number });
+    const sort = searchParam('sort');
+    expect(listeners.size).toBe(0);
+    const seen: number[] = [];
+    let sorts = 0;
+    const stops = [effect(() => void seen.push(page.current)), effect(() => (void sort.current, void sorts++))];
+    expect(listeners.size).toBe(2);
+    window.history.pushState(null, '', '/list?page=2');
+    // A router may change the entry while React commits, where no update is allowed.
+    expect(seen).toEqual([1]);
+    await tick();
+    expect(seen).toEqual([1, 2]);
+    window.history.replaceState(null, '', '/list?page=3');
+    await tick();
+    window.history.pushState(null, '', '/other?page=3');
+    await tick();
+    expect(seen).toEqual([1, 2, 3]);
+    // Only the one that changed wakes its readers, and its own write does so once, and at once.
+    page.current = 4;
+    expect(seen).toEqual([1, 2, 3, 4]);
+    await tick();
+    expect(seen).toEqual([1, 2, 3, 4]);
+    expect(sorts).toBe(1);
+    window.history.pushState(null, '', '/list?page=5');
+    stops.forEach((stop) => stop());
+    expect(listeners.size).toBe(0);
+    await tick();
+    expect(seen).toEqual([1, 2, 3, 4]);
+  });
 });

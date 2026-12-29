@@ -3,6 +3,7 @@
 // hydrating, so that the HTML matches.
 
 import { batch, Computed, currentObserver, untrack } from './graph';
+import { navigationApi } from './navigation';
 import { isHydrating } from './hydration';
 import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './proxy';
 
@@ -294,12 +295,6 @@ export function persisted<T>(key: string, initial: T, options?: PersistedOptions
   return new Persisted(key, initial, options);
 }
 
-interface NavigationApi {
-  currentEntry?: { key: string } | null;
-  addEventListener(type: 'currententrychange', listener: () => void): void;
-}
-
-const navigationApi = () => (globalThis as { navigation?: NavigationApi }).navigation;
 
 /** The entry state that has to read again when the history entry changes. */
 const followed = new Set<WeakRef<Persisted<unknown>>>();

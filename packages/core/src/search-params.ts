@@ -2,6 +2,7 @@
 // router. `@re-runes/react/next/navigation` has the version for the Next.js App Router.
 
 import { batch } from './graph';
+import { navigationApi } from './navigation';
 import { ReactiveValue } from './subscriber';
 
 export interface SearchParamOptions<T> {
@@ -48,8 +49,9 @@ const CHANGED = 're-runes:searchparams';
 
 /**
  * A value in the URL's search parameters: `current` reads it and assigning to it
- * changes the URL. Every `SearchParam` of the page, and Back and Forward,
- * keep it in step. On the server and while hydrating it is `default`.
+ * changes the URL. Every `SearchParam` of the page, Back and Forward, and in a
+ * browser with the Navigation API a router or a link that calls `pushState` or
+ * `replaceState`, keep it in step. On the server and while hydrating it is `default`.
  */
 export class SearchParam<T> extends ReactiveValue<T> {
   readonly #name: string;
@@ -67,11 +69,18 @@ export class SearchParam<T> extends ReactiveValue<T> {
           last = next;
           update();
         };
+        let stopped = false;
+        // A router may change the entry while it commits, where React allows no updates.
+        const later = () => queueMicrotask(() => stopped || sync());
+        const api = navigationApi();
         window.addEventListener('popstate', sync);
         window.addEventListener(CHANGED, sync);
+        api?.addEventListener('currententrychange', later);
         return () => {
+          stopped = true;
           window.removeEventListener('popstate', sync);
           window.removeEventListener(CHANGED, sync);
+          api?.removeEventListener('currententrychange', later);
         };
       },
       readParam('', name, options),
