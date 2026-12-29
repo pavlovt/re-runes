@@ -6,6 +6,7 @@ import { CartDetails } from '../graphql/operations/cart';
 import { Home } from '../graphql/operations/catalogue';
 import { CheckoutDetails } from '../graphql/operations/orders';
 import { Catalogue, SearchBox } from './catalogue.rune';
+import { products, visitor } from './groups';
 import { Orders } from './orders.rune';
 import { Product } from './product.rune';
 import { Router } from './router.rune';
@@ -20,12 +21,22 @@ import { Session } from './session.rune';
 export class Shop {
   // One part that fails must not take the others with it, so the errors are a part of the answer here.
   home = $state.raw(
-    resource(({ signal }) => gql.send(Home, {}, { signal, partial: true }), { staleTime: 60_000, name: 'home' }),
+    resource(({ signal }) => gql.send(Home, {}, { signal, partial: true }), {
+      staleTime: 60_000,
+      name: 'home',
+      groups: [products],
+    }),
   );
   // What belongs to one visitor has `staleTime` 0: a page that is opened again shows what it had, and asks behind it.
-  cart = $state.raw(resource(({ signal }) => gql.send(CartDetails, {}, { signal }), { name: 'cart' }));
-  checkout = $state.raw(resource(({ signal }) => gql.send(CheckoutDetails, {}, { signal }), { name: 'checkout' }));
-  account = $state.raw(resource(({ signal }) => gql.send(Account, {}, { signal }), { name: 'account' }));
+  cart = $state.raw(
+    resource(({ signal }) => gql.send(CartDetails, {}, { signal }), { name: 'cart', groups: [visitor] }),
+  );
+  checkout = $state.raw(
+    resource(({ signal }) => gql.send(CheckoutDetails, {}, { signal }), { name: 'checkout', groups: [visitor] }),
+  );
+  account = $state.raw(
+    resource(({ signal }) => gql.send(Account, {}, { signal }), { name: 'account', groups: [visitor] }),
+  );
 
   router: Router;
   session: Session;
@@ -41,19 +52,5 @@ export class Shop {
     this.catalogue = $state.raw(new Catalogue(this.router));
     this.product = $state.raw(new Product(this.router));
     this.orders = $state.raw(new Orders(this.router));
-  }
-
-  /**
-   * Drops every answer that belongs to one visitor, for a sign-in and a sign-out. The session is a cookie that the page
-   * cannot read, so no key has the user in it.
-   */
-  forget() {
-    this.cart.clear();
-    this.checkout.clear();
-    this.account.clear();
-    this.orders.list.clear();
-    this.orders.one.clear();
-    // `viewer` and `viewerCanReview` are in it.
-    this.product.details.clear();
   }
 }

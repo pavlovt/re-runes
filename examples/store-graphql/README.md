@@ -3,8 +3,8 @@
 The shop of [Hino](https://github.com/pavlovt/hino)'s example store, without its admin, in React 19 with Vite, React Compiler and `@re-runes/react`: the catalogue with its filters and pages, the search with suggestions, a product whose stock changes while it is open, the cart, the checkout with a faked payment, accounts and orders. All data comes from one GraphQL endpoint. It is a trial: it was made to find out how well [`resource`](../../docs/resource.md) works with GraphQL (M61 of the [roadmap](../../ROADMAP.md)).
 
 - A query is a `resource`, with the variables as its source.
-- A mutation is an async function in [`src/store/actions.ts`](src/store/actions.ts), which says what it made old.
-- The subscription feeds `set()` of the product's resource.
+- A mutation is an async function in [`src/store/actions.ts`](src/store/actions.ts), which says what it made old. What becomes old together is a group in [`src/store/groups.ts`](src/store/groups.ts), which each resource names.
+- The subscription feeds `update()` of the product's resource.
 - The client is `createGraphqlClient` of `hinojs/client`, with GraphQL's own text typed by [gql.tada](https://gql-tada.0no.co). There is no second cache.
 
 The app fetches in the browser. Rendering it on a server was not tried.
@@ -68,6 +68,7 @@ CI does not run this example, because it needs the clone of Hino.
 | `src/store/product.rune.ts` | a product, its reviews, and the subscription |
 | `src/store/orders.rune.ts` | the orders and one order |
 | `src/store/actions.ts` | every mutation |
+| `src/store/groups.ts` | what a mutation makes old, and what belongs to one visitor |
 | `src/store/router.rune.ts` | the address as state; the example has no router library |
 | `src/graphql/operations/` | the GraphQL text |
 

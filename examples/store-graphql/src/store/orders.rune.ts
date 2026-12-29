@@ -1,9 +1,12 @@
 import { $state } from '@re-runes/react';
 import { resource, type Resource } from '@re-runes/react/reactivity';
-import type { ResultOf } from 'gql.tada';
+import type { ResultOf, VariablesOf } from 'gql.tada';
 import { gql } from '../graphql/client';
 import { OrderDetails, Orders as OrdersQuery, type Order } from '../graphql/operations/orders';
+import { visitor } from './groups';
 import type { Router } from './router.rune';
+
+type OrderAnswer = ResultOf<typeof OrderDetails>;
 
 export const orderStates = ['PENDING', 'PAID', 'SHIPPED', 'CANCELLED'] as const satisfies readonly Order['status'][];
 
@@ -11,7 +14,8 @@ export const orderStates = ['PENDING', 'PAID', 'SHIPPED', 'CANCELLED'] as const 
 export class Orders {
   router: Router;
   list: Resource<ResultOf<typeof OrdersQuery>>;
-  one: Resource<ResultOf<typeof OrderDetails>>;
+  // The third type is what `set(value, { for })` takes: the variables.
+  one: Resource<OrderAnswer, OrderAnswer | undefined, VariablesOf<typeof OrderDetails>>;
 
   constructor(router: Router) {
     this.router = $state.raw(router);
@@ -24,7 +28,7 @@ export class Orders {
           return { ...(status.length > 0 && { status }), ...(after && { after }) };
         },
         (variables, { signal }) => gql.send(OrdersQuery, variables, { signal }),
-        { keepPrevious: true, name: 'orders' },
+        { keepPrevious: true, name: 'orders', groups: [visitor] },
       ),
     );
     this.one = $state.raw(
@@ -34,7 +38,7 @@ export class Orders {
           return id === undefined ? undefined : { id };
         },
         (variables, { signal }) => gql.send(OrderDetails, variables, { signal }),
-        { name: 'order' },
+        { name: 'order', groups: [visitor] },
       ),
     );
   }

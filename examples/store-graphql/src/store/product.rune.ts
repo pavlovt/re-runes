@@ -3,6 +3,7 @@ import { resource, type Resource } from '@re-runes/react/reactivity';
 import type { ResultOf } from 'gql.tada';
 import { gql } from '../graphql/client';
 import { ProductDetails, ProductReviews, StockChanged } from '../graphql/operations/catalogue';
+import { products, visitor } from './groups';
 import type { Router } from './router.rune';
 
 export const STARS = [5, 4, 3, 2] as const;
@@ -25,7 +26,8 @@ export class Product {
           return slug === undefined ? undefined : { slug };
         },
         (variables, { signal }) => gql.send(ProductDetails, variables, { signal }),
-        { staleTime: 30_000, name: 'product' },
+        // `viewer` and `viewerCanReview` are in it, so it belongs to the visitor too.
+        { staleTime: 30_000, name: 'product', groups: [products, visitor] },
       ),
     );
     this.reviews = $state.raw(
@@ -68,18 +70,19 @@ export class Product {
   }
 
   /**
-   * Writes the newest stock into the product. For an effect, which runs again when a request ends: `set()` drops the
-   * request that is running, and the first event comes at once, so without the check of `loading` a product that is
-   * asked for again behind its old answer would keep the old one, and count it as fresh.
+   * Writes the newest stock into the product. For an effect, which runs again when a request ends: its answer may have
+   * been read before the event. `update()` lets a request that is running finish, and does not count the rest of the
+   * product as fresh.
    */
   applyStock() {
     const { stock, details } = this;
-    const { current, loading } = details;
-    if (!stock || loading || current?.product?.id !== stock.productId) return;
-    const { product } = current;
+    if (!stock || details.current?.product?.id !== stock.productId) return;
     const left = new Map(stock.variants.map((variant) => [variant.id, variant.stock]));
-    const variants = product.variants.map((variant) => ({ ...variant, stock: left.get(variant.id) ?? variant.stock }));
-    if (variants.every((variant, index) => variant.stock === product.variants[index]!.stock)) return;
-    details.set({ ...current, product: { ...product, variants, inStock: variants.some(({ stock }) => stock > 0) } });
+    details.update((current) => {
+      const { product } = current;
+      if (!product?.variants.some(({ id, stock }) => (left.get(id) ?? stock) !== stock)) return current;
+      const variants = product.variants.map((variant) => ({ ...variant, stock: left.get(variant.id) ?? variant.stock }));
+      return { ...current, product: { ...product, variants, inStock: variants.some(({ stock }) => stock > 0) } };
+    });
   }
 }

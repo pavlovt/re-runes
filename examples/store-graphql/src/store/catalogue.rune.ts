@@ -4,6 +4,7 @@ import type { ResultOf } from 'gql.tada';
 import { gql } from '../graphql/client';
 import { Catalogue as CatalogueQuery, Suggestions, type CardPage } from '../graphql/operations/catalogue';
 import { readFilters } from './filters';
+import { products } from './groups';
 import type { Router } from './router.rune';
 
 export type Listed = {
@@ -35,7 +36,7 @@ export class Catalogue {
           const { category, products } = await gql.send(CatalogueQuery, variables, { signal });
           return { of: variables.category, category, products: category ? category.products : products };
         },
-        { staleTime: 30_000, keepPrevious: true, name: 'list' },
+        { staleTime: 30_000, keepPrevious: true, name: 'list', groups: [products] },
       ),
     );
     this.found = $state.raw(

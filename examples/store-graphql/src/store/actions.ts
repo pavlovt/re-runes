@@ -1,15 +1,16 @@
-// Every mutation: it sends, writes the answer where a query asks for the same fields, and names the resources that it
-// made old. Nothing checks that a list is complete: what is forgotten shows an old answer, and no error.
+// Every mutation: it sends, writes the answer where a query asks for the same fields, and names the group of resources
+// that it made old (`groups.ts`).
 import type { VariablesOf } from 'gql.tada';
 import { gql, refused, refusedBy, type Refusal } from '../graphql/client';
 import { SignIn, SignOut, SignUp } from '../graphql/operations/account';
 import { AddToCart, ApplyVoucher, ChangeCart, type CartAnswer } from '../graphql/operations/cart';
 import { AddReview } from '../graphql/operations/catalogue';
 import { CancelOrder, Checkout, PayOrder, type Order } from '../graphql/operations/orders';
+import { products, visitor } from './groups';
 import { shop } from './instance.rune';
 import type { LayoutAnswer } from './session.rune';
 
-const { catalogue, home, orders, product, router, session } = shop;
+const { orders, product, router, session } = shop;
 
 export const signInFirst = (path: string) => `/sign-in?next=${encodeURIComponent(path)}`;
 
@@ -41,17 +42,10 @@ function cartIs(cart: CartAnswer | null) {
   shop.checkout.clear();
 }
 
-/** The stock, the rating or `viewerCanReview` of a product is another: they are in the cards of every list. */
-function productsChanged() {
-  void home.invalidate();
-  void catalogue.list.invalidate();
-  void product.details.invalidate();
-}
-
 /** Somebody else is at the shop now. */
 function visitorIs(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
   visit += 1;
-  shop.forget();
+  visitor.clear();
   session.change({ viewer, cart });
 }
 
@@ -119,7 +113,7 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
   if (!isHere()) {
     // Neither the order nor a refusal is for the one who is here now.
     lateAnswer();
-    productsChanged();
+    void products.invalidate();
     return undefined;
   }
   if (!placed) {
@@ -138,28 +132,28 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
   cartIs(null);
   shop.account.clear();
   orders.list.clear();
-  productsChanged();
+  void products.invalidate();
   return undefined;
 }
 
 /** A payment has ended, which only the page of its order sees: who has paid may review what is in the order. */
 export function paymentEnded() {
   void orders.list.invalidate();
-  productsChanged();
+  void products.invalidate();
 }
 
 /**
- * Sends a mutation of an order, and writes its answer if that order is still on the page: `set()` writes for the
- * address of now.
+ * Sends a mutation of an order, and writes its answer for that order, which is no longer on the page if the visitor went
+ * to another one.
  */
 async function changeOrder(id: string, send: () => Promise<Order | null>) {
   const isHere = asker();
   try {
     const order = await send();
-    if (isHere() && order && router.match('/account/orders/') === id) orders.one.set({ viewer: { order } });
+    if (isHere() && order) orders.one.set({ viewer: { order } }, { for: { id } });
     else void orders.one.invalidate();
     void orders.list.invalidate();
-    productsChanged();
+    void products.invalidate();
   } catch (thrown) {
     if (isHere()) signInAgain(thrown, `/account/orders/${id}`);
   }
@@ -179,7 +173,7 @@ export async function addReview(slug: string, input: VariablesOf<typeof AddRevie
     // The answer has the new average, but not the reviews that the page lists. So it is not written, and all is asked again.
     await gql.send(AddReview, { input });
     void product.reviews.invalidate();
-    productsChanged();
+    void products.invalidate();
   } catch (thrown) {
     if (isHere()) signInAgain(thrown, `/products/${slug}`);
   }
