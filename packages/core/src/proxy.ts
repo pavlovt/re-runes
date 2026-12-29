@@ -4,6 +4,8 @@
 
 import {
   type Cleanup,
+  type Subscriber,
+  Computed,
   Signal,
   Source,
   WatchedSignal,
@@ -57,20 +59,34 @@ const readOnly: ProxyHandler<object> = {
 /**
  * Whether a read of `key` of `owner` (as given to the read hook) is followed by
  * something in one of `seen`: the key's own signal, or the deep version of the
- * object or of any object above it.
+ * object or of any object above it, also through a computed in `seen` that read it
+ * (what a component follows of a plain object that holds state).
  */
 export function isFollowed(owner: object, key: ReadKey, seen: readonly Map<unknown, number>[]): boolean {
   const meta = owner as Meta;
   const own = typeof key === 'object' ? key : meta.props.get(key);
-  return seen.some(
-    (held) =>
-      (own !== undefined && held.has(own)) ||
-      visitAncestors(meta, (m) => held.has(m.version)),
-  );
+  const among = (held: { has(source: unknown): boolean }) =>
+    (own !== undefined && held.has(own)) || visitAncestors(meta, (m) => held.has(m.version));
+  return seen.some(among) || among(readBy(seen));
+}
+
+/** What the computeds in `seen` read, however deep. */
+function readBy(seen: readonly Map<unknown, number>[]): Set<unknown> {
+  const out = new Set<unknown>();
+  const visit = (sources: Iterable<unknown>) => {
+    for (const source of sources) {
+      if (out.has(source)) continue;
+      out.add(source);
+      if (source instanceof Computed) visit(source.deps.keys());
+    }
+  };
+  for (const held of seen) visit(held.keys());
+  return out;
 }
 
 /** What a read names, for a message. */
 export function readName(owner: object, key: ReadKey): string {
+  if (key === (owner as Meta).version) return className((owner as Meta).target) ?? 'an instance';
   if (typeof key === 'object') return describeSource(key)?.[0] ?? 'a field';
   return String(key);
 }
@@ -462,19 +478,30 @@ function handlers(meta: Meta): ProxyHandler<object> {
  * followed (`resource()`, `MediaQuery`, or a class that holds one) runs while this is followed too:
  * a component that reads the instance follows what it holds, though it reads the held one only
  * through it. It is the same for what those hold, however deep. Only rune fields count: a derived
- * field is not computed here, and a `#private` field, or an instance inside an array, is not seen.
+ * field is not computed here, and an instance inside an array is not seen. A `#private` field counts
+ * once a component has read it while rendering (through a getter or a method): only then does
+ * something outside the class show what it holds.
  */
 class HoldingSignal extends Signal<number> {
   private readonly relay = { notify() {} };
   private held = new Set<WatchedSignal>();
+  /** The `hiddenReads` that `held` is up to date with. */
+  private hiddenReads = 0;
 
   constructor(private readonly meta: () => Meta) {
     super(0);
   }
 
+  /** A component subscribes again at each commit, also after a render that read a `#private` field first. */
+  override subscribe(sub: Subscriber): void {
+    super.subscribe(sub);
+    if (this.hiddenReads !== hiddenReads) this.follow();
+  }
+
   /** Follows what is held now: new ones first, so that one that stays is not stopped and started. */
   follow(): void {
     if (this.subs.size === 0) return;
+    this.hiddenReads = hiddenReads;
     const now = new Set<WatchedSignal>();
     collectHeld(this.meta(), new Set(), now);
     for (const version of now) {
@@ -509,11 +536,19 @@ class HoldingSignal extends Signal<number> {
   }
 }
 
+/**
+ * Counts the `#private` fields that a render read first. The mark of a field stays, also of a render
+ * that was thrown away and for a component that does not read it: what is marked is started only by a
+ * commit that follows the instance. React Compiler may skip the read the next time, so it is not
+ * taken back.
+ */
+let hiddenReads = 0;
+
 /** The versions that run while followed, of the instances held in the rune fields of `meta`, however deep. */
 function collectHeld(meta: Meta, seen: Set<Meta>, out: Set<WatchedSignal>): void {
   if (seen.has(meta)) return;
   seen.add(meta);
-  for (const source of meta.fields?.values() ?? []) {
+  for (const source of [...(meta.fields?.values() ?? []), ...(meta.hidden ?? [])]) {
     if (!(source instanceof FieldSignal)) continue;
     const held = metaOf(source.peek());
     if (!held?.fields) continue;
@@ -819,7 +854,10 @@ export function reactiveInstance(
   }
   return {
     /** Makes what is running depend on every change. */
-    watch: () => void meta.version.get(),
+    watch: () => {
+      meta.version.get();
+      if (DEV && start && rendering() && !currentObserver()) readHook?.(meta, meta.version);
+    },
     /** Called before a change: throws where shared state must not change. */
     check: () => checkWrite(meta),
     /** Called after a change. */
@@ -834,6 +872,7 @@ class FieldSignal<T> extends Signal<T> {
     private readonly meta: Meta,
     value: T,
     private readonly deep: boolean,
+    private readonly isPrivate: boolean,
   ) {
     super(deep ? proxy(unview(value) as T) : value);
     link(this.peek(), meta);
@@ -844,6 +883,10 @@ class FieldSignal<T> extends Signal<T> {
     if (DEV && rendering() && !currentObserver()) {
       readHook?.(this.meta, this);
       checkHeld(this.meta.target);
+    }
+    if (this.isPrivate && metaOf(value)?.fields && !this.meta.hidden?.has(this) && !currentObserver() && rendering()) {
+      (this.meta.hidden ??= new Set()).add(this);
+      hiddenReads++;
     }
     // An instance in a `$state.raw` field is seen by its version too, so that what a compiled
     // component computes from it is computed again when it changes.
@@ -868,8 +911,9 @@ class FieldSignal<T> extends Signal<T> {
 
 function addField<T>(instance: object, name: string, value: T, deep: boolean): Signal<T> {
   const meta = instanceMeta(instance);
-  const source = new FieldSignal(meta, value, deep);
-  if (!name.startsWith('#')) meta.fields!.set(name, source);
+  const isPrivate = name.startsWith('#');
+  const source = new FieldSignal(meta, value, deep, isPrivate);
+  if (!isPrivate) meta.fields!.set(name, source);
   nameSource(source, () => [name, snapshot(source.peek())]);
   return source;
 }

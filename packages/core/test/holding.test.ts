@@ -1,8 +1,8 @@
 // What a class instance holds in its rune fields and runs while it is followed (a `resource`, a
 // `MediaQuery`, a class that holds one) runs while the holder is followed.
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { effect } from '../src/graph';
-import { derivedField, field, proxyVersion, rawField, reactiveInstance } from '../src/proxy';
+import { derivedField, field, proxyVersion, rawField, reactiveInstance, setRenderCheck } from '../src/proxy';
 
 /** An instance that runs while followed, as `resource()` and the reactive built-ins do. */
 class Ext {
@@ -36,6 +36,8 @@ class Holder {
 
 /** Follows `holder` as a component does, through its version. */
 const follow = (holder: object) => effect(() => void proxyVersion(holder)!.get());
+
+afterEach(() => setRenderCheck(() => false));
 
 test('what is held starts with the first follower and stops with the last', () => {
   const holder = new Holder();
@@ -210,7 +212,7 @@ test('an instance that is held by two followed holders stops with the last of th
   expect(shared.stops).toBe(1);
 });
 
-test('a #private field, and instances inside an array, are not followed through the holder', () => {
+test('a #private field that no component read, and instances inside an array, are not followed through the holder', () => {
   class Hidden {
     #held = rawField(this, '#held', new Ext());
     get ext() {
@@ -230,4 +232,38 @@ test('a #private field, and instances inside an array, are not followed through 
   expect([hidden.ext.starts, listed.ext.starts]).toEqual([0, 0]);
   stopHidden();
   stopListed();
+});
+
+test('a #private field is followed once a render has read it, by who subscribes after it', () => {
+  class Hidden {
+    #held = rawField<any>(this, '#held', new Ext());
+    get held() {
+      return this.#held.get();
+    }
+    set held(value) {
+      this.#held.set(value);
+    }
+  }
+  const hidden = new Hidden();
+  const version = proxyVersion(hidden)!;
+  const component = { notify() {} };
+  version.subscribe(component);
+  // An event handler or an effect that reads it is not a render.
+  const ext: Ext = hidden.held;
+  version.subscribe(component);
+  expect(ext.starts).toBe(0);
+
+  setRenderCheck(() => true);
+  void hidden.held;
+  setRenderCheck(() => false);
+  // The render commits nothing by itself.
+  expect(ext.starts).toBe(0);
+  version.subscribe(component);
+  expect([ext.starts, ext.stops]).toEqual([1, 0]);
+
+  const next = new Ext();
+  hidden.held = next;
+  expect([ext.stops, next.starts]).toEqual([1, 1]);
+  version.unsubscribe(component);
+  expect([ext.starts, next.starts, next.stops]).toEqual([1, 1, 1]);
 });

@@ -108,8 +108,9 @@ function warnUnfollowed({ seen, reads }: Session): void {
           'but it does not follow that state, so it will not update when it changes. The plugin only ' +
           'sees state that a component imports from a *.rune file or creates itself, so this happens ' +
           'in a component it did not rewrite (one from a package, or a file with no runes), and for ' +
-          'an instance that came in through props, useState or useRef. Read the state in a component ' +
-          'with runes that imports it, or create the instance with useFactory. See docs/limits.md.',
+          'an instance that came in through props, useState or useRef, or that a class holds in a plain ' +
+          'field. Read the state in a component with runes that imports it, create the instance with ' +
+          'useFactory, or declare the field with $state.raw. See docs/limits.md.',
       );
     }
   }
