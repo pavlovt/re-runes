@@ -24,7 +24,9 @@ export {
   type PersistedOptions,
   type ResourceContext,
   type ResourceDehydrated,
+  type ResourceGroupWrite,
   type ResourceIdle,
   type ResourceOptions,
+  type ResourceWrite,
   type SearchParamOptions,
 } from '@re-runes/core/reactivity';

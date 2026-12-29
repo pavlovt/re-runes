@@ -136,6 +136,7 @@ The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It a
 | `clear()` | Drops every kept answer and the request that is running, and shows `initial` (`undefined` without it). If something reads the resource, the current source value is fetched again. Call it on sign-out: see [Data that belongs to a user](#data-that-belongs-to-a-user). |
 | `set(value, { for })` | Writes the answer of the current source value, as fresh as one of the server, and drops a request that is running. With `for`, the answer of that source value: see [Writing data](#writing-data). |
 | `update(fn, { for })` | Changes the answer that is kept, with a function that gets it and returns the next one. The answer keeps its age, and a request that is running goes on and replaces it. Without an answer it does nothing. `for` is as in `set`. |
+| `begin()` | Call it before the request of a write: it gives an object whose `set()` refuses an answer that is late. See [Answers that come late](#answers-that-come-late-begin). |
 | `load()` | Fetches on the server too: see [Server rendering](#server-rendering). |
 | `dehydrate()` | The answer as plain data for the page: see [Server rendering](#server-rendering). |
 
@@ -289,6 +290,64 @@ export function priceChanged(id: string, price: number) {
   product.update((current) => ({ ...current, price }), { for: id });
 }
 ```
+
+### Answers that come late: `begin()`
+
+`set()` writes whatever it is given. Two things can go wrong when what it is given is the answer of a request:
+
+- **Two writes overlap.** The user clicks twice, and the answer of the first click comes last. It lacks what the second did, and replaces it.
+- **The user has gone.** `clear()` drops the answers and the requests of a resource, but not a write that is under way. Its answer would be shown to the next user.
+
+`begin()` takes a place in the order before the request is sent. The `set()` of what it gives is the same `set()`, with an answer: `true` if it has written, and `false` if it has written nothing, because a write that began later has already written, or because the resource was cleared since. Then ask what is true now.
+
+```ts file=basket.rune.ts
+import { resource, resourceGroup } from '@re-runes/react/reactivity';
+
+interface Basket {
+  lines: string[];
+}
+interface Profile {
+  name: string;
+  itemCount: number;
+}
+
+export const visitor = resourceGroup('visitor');
+
+const json = async <T>(response: Promise<Response>) => (await response).json() as Promise<T>;
+
+export const basket = resource(({ signal }) => json<Basket>(fetch('/api/basket', { signal })), { groups: [visitor] });
+export const profile = resource(({ signal }) => json<Profile>(fetch('/api/profile', { signal })), { groups: [visitor] });
+
+/** The answer is the whole basket. */
+export async function add(product: string) {
+  const write = basket.begin();
+  const answer = await json<Basket>(fetch('/api/basket', { method: 'POST', body: product }));
+  if (!write.set(answer)) void basket.invalidate();
+}
+
+/** The answer has what two resources show: one `begin()` of the group. */
+export async function empty() {
+  const write = visitor.begin();
+  const answer = await json<{ basket: Basket; profile: Profile }>(fetch('/api/basket', { method: 'DELETE' }));
+  if (!write.set(basket, answer.basket)) void basket.invalidate();
+  if (!write.set(profile, answer.profile)) void profile.invalidate();
+  // Nothing of it is for the one who is here now.
+  if (write.cleared) return;
+  document.title = 'Your basket is empty';
+}
+```
+
+What counts, and what does not:
+
+- **The order is the order of `begin()`.** An older write is refused only once a newer one has written. While the newer one is under way, the older answer is shown, and then replaced.
+- **A write that failed counts for nothing.** It never calls `set()`, so an older answer that comes after it is written. If the failed one may have been done all the same (the connection was lost), call `invalidate()` where you catch the error. An older answer that comes before that request has ended still takes its place.
+- **Resources and groups share one order.** A write that began with `basket.begin()` and one that began with `visitor.begin()` are compared by when they began. What is compared is what each has written: in a group, each resource on its own.
+- **Each source value has its own order.** An answer for one product never refuses that of another. A resource with a source needs `for` here, and TypeScript asks for it: the source may have moved while the request ran. `for` with a value that means "do not fetch" writes nothing and gives `false`.
+- **`clear()` refuses every write that began before it**, of the resource, and of the group when the group was cleared. A write of the group can go to a resource that is not a member: it is refused with the rest after `clear()` of the group. `cleared` says that this happened, for what is not in a resource: a message, a change of page, an `update()`. `clear()` of one member does not set it for a write of the group; only that member refuses.
+- **`set()` and `update()` of the resource itself have no place in the order.** They are written as ever, and refuse nothing. For an optimistic update, call `set()` of the write before the request and again with the answer: the late answer of an older write then does not undo what is shown.
+- **`invalidate()` refuses nothing.** `set()` after it stands, and no request is made.
+
+It is the order in which you sent them, not the order in which the server did the work. If the server can do two writes that overlap in the other order, send the second after the first has answered, or call `invalidate()` after the last.
 
 ### Several resources at once
 

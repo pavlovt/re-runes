@@ -109,27 +109,15 @@ export const visitor = resourceGroup('visitor');
 
 export const cart = resource(({ signal }) => gql.send(CartDetails, {}, { signal }), { groups: [visitor] });
 
-/** Another number for each user who comes. */
-let visit = 0;
-/** The number of the newest mutation of the cart. */
-let newest = 0;
-
-export function userChanged() {
-  visit += 1;
-  visitor.clear();
-}
-
 export async function addToCart(variantId: string) {
-  const here = visit;
-  const mine = ++newest;
+  const write = cart.begin();
   const { addToCart } = await gql.send(AddToCart, { variantId });
   // Of the user who left, or older than another one: ask what the cart holds now.
-  if (here !== visit || mine !== newest) void cart.invalidate();
-  else cart.set({ cart: addToCart });
+  if (!write.set({ cart: addToCart })) void cart.invalidate();
 }
 ```
 
-`set()` has no order: it takes what it is given and drops a request that is running. When a user clicks twice, the older answer may come last and would replace the newer one. Hence the number. `clear()` drops requests and answers of resources, not mutations that are under way, hence `visit`.
+When a user clicks twice, the older answer may come last, and `set()` alone would replace the newer one with it. It would also show the answer of a mutation that was under way when the user left. `begin()` before the request prevents both: see [Answers that come late](resource.md#answers-that-come-late-begin).
 
 ## Queries
 
@@ -207,7 +195,7 @@ export async function rate(id: string, stars: number) {
 
 Write the fragment once and use it in the query and in the mutation. The answer then has the fields that `set()` needs, and TypeScript reports it when one is missing.
 
-Answers come in any order, and `set()` does not know which mutation was sent later: number the mutations whose answers replace each other, as [`addToCart` above](#with-hinojsclient-and-gqltada) does.
+Answers come in any order, and `set()` does not know which mutation was sent later: call `begin()` before a mutation whose answer replaces that of another, as [`addToCart` above](#with-hinojsclient-and-gqltada) does. A mutation whose answer goes to several resources calls `begin()` of their group.
 
 ## Data that belongs to a user
 
@@ -216,10 +204,10 @@ Make a group of those resources and call its `clear()` when another user signs i
 A page that the browser restores from its back/forward cache comes back with its memory, so with the data of then, although the user may have signed out since. No request is made for it. Clear it on `pageshow`, in code that runs in the browser only:
 
 ```ts file=restored.ts
-import { userChanged } from './cart.rune';
+import { visitor } from './cart.rune';
 
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted) userChanged();
+  if (event.persisted) visitor.clear();
 });
 ```
 

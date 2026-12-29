@@ -34,6 +34,21 @@ test('a pushed part, a late answer of a write, and a group', async () => {
   });
   await act(async () => {});
   expect(text('product')).toBe('shirt 5, cart 1');
+
+  // Two writes whose answers come in the other order, and one of a visitor who leaves.
+  const [first, second] = [visitor.begin(), cart.begin()];
+  act(() => {
+    expect(second.set({ lines: 4 })).toBe(true);
+    expect(first.set(cart, { lines: 3 })).toBe(false);
+    expect(first.set(product, { id: 'shirt', stock: 2 }, { for: 'shirt' })).toBe(true);
+  });
+  expect(text('product')).toBe('shirt 2, cart 4');
+  const left = visitor.begin();
+  await act(async () => {
+    visitor.clear();
+    expect([left.cleared, left.set(cart, { lines: 9 })]).toEqual([true, false]);
+  });
+  expect(text('product')).toBe('shirt 5, cart 1');
 });
 
 const listeners = new Set<() => void>();

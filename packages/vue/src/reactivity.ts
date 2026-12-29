@@ -13,7 +13,7 @@ declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
 
 export { ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 /** A `Map` that Vue follows. */
 export class ReactiveMap<K, V> extends Map<K, V> {

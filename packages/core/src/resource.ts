@@ -6,7 +6,7 @@
 import { type Cleanup, batch, effect, probe, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
-import { JOIN, ResourceGroup } from './resource-group';
+import { JOIN, ResourceGroup, type ResourceWrite, WRITE, lastWrite, nextWrite } from './resource-group';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -194,6 +194,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #current: T | undefined;
   #loading: boolean;
   #error: unknown = undefined;
+  /** The newest write that `begin()` numbered, by source value, the last to write at the end. */
+  readonly #order = new Map<Key, number>();
+  /** The newest write of those that `#order` had no room for. */
+  #forgotten = 0;
+  /** The writes that had begun at the last `clear()`. */
+  #cleared = 0;
   /** Counts requests; only the answer of the newest one is kept. */
   #token = 0;
   #request: Request | undefined;
@@ -397,6 +403,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   clear(): void {
     batch(() => {
       this.#entries.clear();
+      this.#order.clear();
+      this.#cleared = lastWrite();
       this.#cancel();
       this.#write(() => {
         this.#current = this.#initial;
@@ -434,6 +442,40 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#loading = false;
       if (typeof this.#key === 'string') this.#store(this.#key, value);
     });
+  }
+
+  /**
+   * Begins a write whose answer comes later: call it before the request, and `set()` on what it
+   * gives with the answer. That `set()` is the one above, but it writes nothing and gives `false`
+   * if a write that began later has already written this source value, or if `clear()` was called
+   * since: call `invalidate()` then, to ask what is true now. A write that never calls `set()`,
+   * because its request failed, holds up no other.
+   */
+  begin(): ResourceWrite<T, Source> {
+    const write = nextWrite();
+    const isCleared = () => write <= this.#cleared;
+    return {
+      get cleared() {
+        return isCleared();
+      },
+      set: (value, ...[options]) => this[WRITE](write, value, options as { for: Source } | undefined),
+    };
+  }
+
+  [WRITE](write: number, value: T, options?: { for: Source }): boolean {
+    this.#state.check();
+    if (write <= this.#cleared) return false;
+    const key = this.#written(options);
+    if ((options && key === undefined) || write < (this.#order.get(key) ?? this.#forgotten)) return false;
+    this.#order.delete(key);
+    this.#order.set(key, write);
+    if (this.#order.size > this.#max) {
+      const [oldest, number] = this.#order.entries().next().value!;
+      this.#order.delete(oldest);
+      this.#forgotten = Math.max(this.#forgotten, number);
+    }
+    this.set(value, options);
+    return true;
   }
 
   /**

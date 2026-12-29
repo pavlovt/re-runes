@@ -56,6 +56,19 @@ it('a pushed part, a late answer of a write, and a group', async () => {
   await tick();
   expect(text()).toBe('shirt 5, cart 1');
 
+  // Two writes whose answers come in the other order, and one of a visitor who leaves.
+  const [first, second] = [visitor.begin(), cart.begin()];
+  expect(second.set({ lines: 4 })).toBe(true);
+  expect(first.set(cart, { lines: 3 })).toBe(false);
+  expect(first.set(product, { id: 'shirt', stock: 2 }, { for: 'shirt' })).toBe(true);
+  await tick();
+  expect(text()).toBe('shirt 2, cart 4');
+  const left = visitor.begin();
+  visitor.clear();
+  expect([left.cleared, left.set(cart, { lines: 9 })]).toEqual([true, false]);
+  await tick();
+  expect(text()).toBe('shirt 5, cart 1');
+
   const wrong = () => {
     // @ts-expect-error a number is no id
     product.set({ id: 'shirt', stock: 1 }, { for: 1 });

@@ -470,6 +470,15 @@ A spike, in `spikes/angular` (removed from the tree after M25; see commit 10215e
 - **A group is an object with weak members, and there is no list of groups.** Names in a registry would be shared by every request of a server, and a misspelt name would do nothing. For the same reason a resource made on the server does not join. A member stays only as long as something else holds it.
 - **`invalidate` asks in a microtask**, as `clear` does since the visitor's page can be left in the same handler; it also joins several calls, and lets a `set` after it stand.
 
+### Decisions from M63 (what an audit of three stores asked for)
+
+- **`begin()` gives an object with its own `set`; `set` itself does not change.** A number passed to `set` could be left out or mixed up, and an order for every `set` would have to guess when its request began.
+- **Only a write that has written refuses an older one.** "Only the newest may write", as the stores had it, asks again after a click that failed, and hides the first answer until the second is there. A failed write therefore needs no call to say so.
+- **One count for all resources and groups of a copy**, so that a write of a group and one of a resource can be compared. A group from another copy of the package is refused by the `groups` option already, so two counts never meet.
+- **The order is kept by source value, and at most `max` of them.** For one that was forgotten, the highest forgotten number stands: an old write is then refused, though it may have been right, and never the other way round.
+- **`for` is required by the types where there is a source.** Falling back to the source value of now is the fault that `for` was made for, and falling back to that of `begin()` would make a group's write, which knows no resource yet, differ from a resource's. The types can be loosened later, not tightened.
+- **On a server `clear()` of a group refuses nothing**: the group is shared by every request there.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

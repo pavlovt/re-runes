@@ -8,7 +8,7 @@ import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 import { DEV } from './dev';
 
 export { ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceIdle, ResourceOptions, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { PersistedOptions, ResourceContext, ResourceDehydrated, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);
