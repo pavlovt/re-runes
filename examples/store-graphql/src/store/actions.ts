@@ -1,7 +1,6 @@
 // Every mutation: it sends, writes the answer where a query asks for the same fields, and names the resources that it
 // made old. Nothing checks that a list is complete: what is forgotten shows an old answer, and no error.
 import type { VariablesOf } from 'gql.tada';
-import { flushSync } from 'react-dom';
 import { gql, refused, refusedBy, type Refusal } from '../graphql/client';
 import { SignIn, SignOut, SignUp } from '../graphql/operations/account';
 import { AddToCart, ApplyVoucher, ChangeCart, type CartAnswer } from '../graphql/operations/cart';
@@ -56,10 +55,15 @@ function visitorIs(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
   session.change({ viewer, cart });
 }
 
-/** The session has ended since the page was opened: to the sign-in, and from there back. Any other error is thrown. */
+/**
+ * The session has ended since the page was opened: to the sign-in, and from there back. Any other error is thrown.
+ *
+ * Here and below the page is left first, and what belongs to it is dropped after that: `clear()` then asks for nothing
+ * that only the old page read.
+ */
 function signInAgain(thrown: unknown, path: string): void {
   if (refused(thrown)?.status !== 401) throw thrown;
-  leaveFor(signInFirst(path));
+  router.go(signInFirst(path));
   visitorIs(null, null);
 }
 
@@ -68,18 +72,12 @@ function signInAgain(thrown: unknown, path: string): void {
  * the header still names somebody, the session has ended, and what is left of that visitor goes too.
  */
 export function noSession(path: string) {
-  // After the effect, in which React cannot render the next page.
+  // After the effect, which would follow what is read here.
   queueMicrotask(() => {
-    leaveFor(signInFirst(path), { replace: true });
+    router.go(signInFirst(path), { replace: true });
     if (session.viewer) visitorIs(null, null);
   });
 }
-
-/**
- * Goes to another page and renders it now. What is dropped after it has no reader then: `clear()` and `invalidate()` ask
- * at once for what is still on the screen, and the page that is being left would send a request that nobody reads.
- */
-const leaveFor = (path: string, how?: { replace: boolean }) => flushSync(() => router.go(path, how));
 
 /** What was refused may be so because the page is old: `gql.send(...).catch(askAgain(shop.cart))`. */
 const askAgain =
@@ -128,7 +126,7 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
     const refusal = refusedBy(errors);
     if (!refusal) throw new Error('The order could not be placed');
     if (refusal.status === 401) {
-      leaveFor(signInFirst('/checkout'));
+      router.go(signInFirst('/checkout'));
       visitorIs(null, null);
       return undefined;
     }
@@ -136,7 +134,7 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
     void shop.checkout.invalidate();
     return refusal;
   }
-  leaveFor(`/account/orders/${placed.order.id}${placed.payment ? '' : '?payment=failed'}`);
+  router.go(`/account/orders/${placed.order.id}${placed.payment ? '' : '?payment=failed'}`);
   cartIs(null);
   shop.account.clear();
   orders.list.clear();
@@ -202,6 +200,6 @@ export async function signUp(input: VariablesOf<typeof SignUp>['input'], next: s
 
 export async function signOut() {
   await gql.send(SignOut);
-  leaveFor('/');
+  router.go('/');
   visitorIs(null, null);
 }

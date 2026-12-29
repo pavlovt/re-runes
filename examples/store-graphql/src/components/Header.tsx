@@ -61,12 +61,11 @@ function SearchBox() {
   const { router, search } = shop;
   const { href, searchParams } = router.url;
   const asked = searchParams.get('q') ?? '';
-  const found = search.suggested.current?.suggestions ?? [];
+  const { found } = search;
 
-  // Closed by every navigation. `shop.search` and not `search`: what a component reads of an instance is a new view after
-  // each change of it, so an effect that uses `search` would run for every change of it too, and close the box at once.
+  // Closed by every navigation.
   $effect(() => {
-    if (href) shop.search.close();
+    if (href) search.close();
   });
 
   return (

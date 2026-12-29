@@ -18,10 +18,9 @@ export function ProductPage({ slug }: { slug: string }) {
 
   const product = details.current?.product;
   const id = product?.id;
-  // `shop.product` and not `store`, which is a new view after each change of the instance: the first event would change it,
-  // the effect would subscribe again, and so on without an end.
-  $effect(() => (id === undefined ? undefined : shop.product.watchStock(id)));
-  $effect(() => shop.product.applyStock());
+  // It writes each event into `store`, which it does not read: only another product subscribes again.
+  $effect(() => (id === undefined ? undefined : store.watchStock(id)));
+  $effect(() => store.applyStock());
 
   if (!details.current) return <Waiting on={details} />;
   if (!product) return <NotFound message="There is no such product" />;

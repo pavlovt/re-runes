@@ -55,17 +55,22 @@ export class Catalogue {
 export class SearchBox {
   /** What the suggestions are for: the text, a moment after the last key. */
   asked = $state('');
-  suggested: Resource<ResultOf<typeof Suggestions>>;
+  #suggested: Resource<ResultOf<typeof Suggestions>>;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    this.suggested = $state.raw(
+    this.#suggested = $state.raw(
       resource(
         () => (this.asked ? { text: this.asked } : undefined),
         (variables, { signal }) => gql.send(Suggestions, variables, { signal }),
         { staleTime: 30_000, name: 'suggestions' },
       ),
     );
+  }
+
+  /** A component that reads this starts the resource. */
+  get found() {
+    return this.#suggested.current?.suggestions ?? [];
   }
 
   type(typed: string) {
