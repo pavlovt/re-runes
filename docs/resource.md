@@ -248,6 +248,8 @@ export async function add(title: string) {
 }
 ```
 
+With GraphQL it is the same: see [GraphQL](graphql.md).
+
 If the write is a form, keep a `pending` flag in your own `$state`. There is no mutation lifecycle (`onMutate`, `onError`, `onSettled`): the function above is all of it.
 
 ### A part of the answer: `update()`

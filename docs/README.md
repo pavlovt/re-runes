@@ -24,6 +24,7 @@ re-runes brings Svelte 5's runes to React, Vue and Angular: `$state`, `$derived`
 - [Server Components](server-components.md)
 - [React Compiler](react-compiler.md)
 - [`resource`: server data as state](resource.md)
+- [GraphQL](graphql.md)
 - [TanStack Query](tanstack-query.md)
 - [The online shop, twice: `resource` and TanStack Query](shop-comparison.md)
 - [Forms and inputs](forms.md)
