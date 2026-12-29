@@ -60,6 +60,15 @@ export interface ResourceOptions<T> {
   /** What it is invalidated and cleared with: groups that `resourceGroup()` made. */
   groups?: readonly ResourceGroup[];
   /**
+   * Runs while something reads the resource, with the resource, and returns what ends it: the place
+   * to listen to what says that its answers are old, such as the cache of an HTTP client, a
+   * WebSocket or a `BroadcastChannel`, and to call `invalidate()`, `set()` or `update()` then. It
+   * starts with the first reader and ends just after the last, so a component that is replaced by
+   * another makes one subscription. It runs while `when` gives `false` too, and never on a server.
+   * What it throws is reported with `console.error`, and the resource goes on.
+   */
+  follow?: (resource: Resource<T>) => Cleanup | void;
+  /**
    * What `dehydrate()` gave on the server. It becomes the answer for its source
    * value, if that is the first source value here, and is fresh for the first start
    * whatever `staleTime` is: a resource that hydrates makes no request until its
@@ -201,6 +210,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #max: number;
   readonly #keepPrevious: boolean;
   readonly #refetchOnFocus: boolean;
+  readonly #follow: ((resource: Resource<T>) => Cleanup | void) | undefined;
   /** What the server and hydration show for `loading` of the first source value, with no answer yet. */
   readonly #initialLoading: boolean;
   readonly #firstKey: Key;
@@ -255,6 +265,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#max = Math.max(1, options?.max ?? 50) || 50;
     this.#keepPrevious = options?.keepPrevious ?? false;
     this.#refetchOnFocus = options?.refetchOnFocus ?? false;
+    this.#follow = options?.follow;
     this.#initial = this.#current = options?.initial;
     // Known now, so that the first start changes nothing while it is being read.
     this.#when = options?.when;
@@ -584,9 +595,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#move(this.#evaluate(), kind);
     });
     const unlisten = this.#listen();
+    // After the effect, so that the source value that is shown is known to what follows.
+    const unfollow = this.#followed(() => this.#follow?.(this as unknown as Resource<T>));
     this.#stopEffect = () => {
       stopEffect();
       unlisten?.();
+      if (unfollow) this.#followed(unfollow);
     };
   }
 
@@ -616,6 +630,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       );
     }
     return value;
+  }
+
+  /** Runs `follow`, or what it returned. A throw is reported: the resource has an answer to show. */
+  #followed<R>(run: () => R): R | undefined {
+    try {
+      return untrack(run);
+    } catch (error) {
+      console.error(`re-runes: the follow option of ${this.#name} threw. The resource goes on without it.`, error);
+      return undefined;
+    }
   }
 
   #listen(): Cleanup | undefined {
