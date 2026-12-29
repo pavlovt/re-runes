@@ -142,6 +142,32 @@ declare module 'hinojs/client' {
 declare module 'gql.tada' {
   export function graphql(query: string): { types?: [{ [field: string]: any }, { [name: string]: unknown }] };
 }
+// The HTTP clients of the resource page.
+declare module 'ky' {
+  const ky: (url: string, options?: { [option: string]: unknown }) => { json(): Promise<unknown> };
+  export default ky;
+}
+declare module 'axios' {
+  const axios: {
+    create(options: { baseURL: string }): { request(call: { [option: string]: unknown }): Promise<{ data: unknown }> };
+  };
+  export default axios;
+}
+declare module 'torioki' {
+  export interface Client {
+    post(url: string, body?: unknown): Promise<unknown>;
+  }
+  export function createClient(options?: { baseURL?: string }): Client;
+}
+declare module 'torioki/re-runes/react' {
+  type Call = string | { url: string; query?: { [name: string]: string | number | boolean | null | undefined } };
+  export function bind(api: import('torioki').Client): {
+    resource: import('@re-runes/react/reactivity').BoundResource<Call>;
+    action<Input = void, Out = unknown>(
+      write: (input: Input) => Out | PromiseLike<Out>,
+    ): { run(input: Input): Promise<Out | undefined>; readonly pending: boolean; readonly error: unknown };
+  };
+}
 declare module 'mobx' {
   export function makeAutoObservable<T extends object>(target: T): T;
 }
