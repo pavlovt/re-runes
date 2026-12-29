@@ -1,6 +1,4 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 
 type Servers = Extract<PlaywrightTestConfig['webServer'], readonly unknown[]>;
@@ -20,7 +18,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   use: { ...devices['Desktop Chrome'], channel: process.env.BROWSER_CHANNEL, trace: 'retain-on-failure' },
   projects: Object.entries(MODES).map(([name, { port }]) => ({ name, use: { baseURL: `http://localhost:${port}` } })),
-  webServer: Object.values(MODES).flatMap(({ port, api, command }): Servers => [
+  webServer: Object.entries(MODES).flatMap(([name, { port, api, command }]): Servers => [
     {
       command: 'node scripts/api.mjs',
       // Open when the database is migrated and filled.
@@ -30,7 +28,8 @@ export default defineConfig({
       env: {
         PORT: String(api),
         APP_URL: `http://localhost:${port}`,
-        DATA_DIR: mkdtempSync(join(tmpdir(), 'store-graphql-')),
+        // Playwright empties `test-results` before it starts the servers, so each run fills a new database.
+        DATA_DIR: fileURLToPath(new URL(`test-results/database-${name}`, import.meta.url)),
       },
     },
     {

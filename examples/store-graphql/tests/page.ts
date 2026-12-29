@@ -51,6 +51,40 @@ export async function openAsAda(browser: Browser): Promise<Page> {
   return page;
 }
 
+/** Makes a new customer, who is signed in then. For a test that ends the session, or looks at a cart of its own. */
+export async function signUp(page: Page, name: string, email: string) {
+  await page.goto('/sign-up');
+  await page.getByLabel('Name').fill(name);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create the account' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name })).toBeVisible();
+}
+
+/** Keeps the answer of an operation back. `answered` ends when the store has given it, `release()` lets the page have it. */
+export async function hold(page: Page, operation: string) {
+  const answered = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const arrived = Promise.withResolvers<void>();
+  await page.route('**/api/graphql', async (route) => {
+    if (!route.request().postData()!.includes(`mutation ${operation}`)) return route.fallback();
+    const response = await route.fetch();
+    answered.resolve();
+    await released.promise;
+    await route.fulfill({ response });
+    arrived.resolve();
+  });
+  return {
+    answered: answered.promise,
+    async release() {
+      released.resolve();
+      await arrived.promise;
+      // The page needs a moment to do what it does with it.
+      await page.waitForTimeout(500);
+    },
+  };
+}
+
 /** The names of the operations that the page sends from now on, in order. */
 export function operations(page: Page): string[] {
   const names: string[] = [];
@@ -62,6 +96,15 @@ export function operations(page: Page): string[] {
 }
 
 export const cartLink = (page: Page) => page.getByRole('banner').getByRole('link', { name: /^Cart \(\d+\)$/ });
+
+/** Fills the checkout that is open, with a payment that is paid a moment after the order. */
+export async function fillCheckout(page: Page) {
+  await page.getByLabel('Street and number').fill('Vitosha 1');
+  await page.getByLabel('Postcode').fill('1000');
+  await page.getByLabel('City').fill('Sofia');
+  await page.getByLabel('Country, two letters').fill('BG');
+  await page.getByLabel('Payment token').fill('pays');
+}
 
 /** Adds one of a variant of the linen shirt to the cart. */
 export async function addShirt(page: Page, variant: RegExp) {

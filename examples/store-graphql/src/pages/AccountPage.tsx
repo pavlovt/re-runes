@@ -2,7 +2,7 @@ import { $effect } from '@re-runes/react';
 import { AddressLines } from '../components/OrderView';
 import { Waiting } from '../components/Waiting';
 import { formatDateTime, stateNames } from '../format';
-import { signInFirst } from '../store/actions';
+import { noSession } from '../store/actions';
 import { orderStates } from '../store/orders.rune';
 import { withParams } from '../store/filters';
 import { shop } from '../store/instance.rune';
@@ -16,7 +16,7 @@ export function AccountPage() {
   $effect(() => {
     if (!isGuest) return;
     const { router } = shop;
-    router.go(signInFirst(router.url.pathname + router.url.search), { replace: true });
+    noSession(router.url.pathname + router.url.search);
   });
 
   const viewer = account.current?.viewer;
@@ -42,7 +42,8 @@ export function AccountPage() {
       )}
       <h2>Orders</h2>
       <form className="filters" method="get">
-        <fieldset>
+        {/* New boxes for a new address, so that they show what it says. */}
+        <fieldset key={router.url.search}>
           <legend>State of the order</legend>
           {orderStates.map((status) => (
             <label key={status} className="check">

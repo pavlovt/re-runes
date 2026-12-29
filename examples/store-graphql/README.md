@@ -11,13 +11,15 @@ The app fetches in the browser. Rendering it on a server was not tried.
 
 ## What to do first
 
-The back end is `store-api` of Hino. It is not published, so the example reads it from a clone of Hino. The folder `hino` stands beside the folder that holds this repository:
+The back end is `store-api` of Hino. It is not published, so the example reads it from a clone of Hino. The folder `hino` stands beside this repository:
 
 ```text
 work/
   hino/integrations/store-api
-  small/re-runes/examples/store-graphql
+  re-runes/examples/store-graphql
 ```
+
+One level higher, beside the folder that holds this repository, is found too. For any other place, set `HINO_DIR` to the folder of the clone.
 
 You need Node 22.17 or newer, and pnpm for Hino. In `hino/integrations`:
 
@@ -50,12 +52,12 @@ npx playwright test             # the dev server and a production build
 npm test                        # builds and installs the packages of re-runes first
 ```
 
-Stop your own `npm run dev` or `npm run preview` first: Vite runs one of each for a project. Each run starts an API with a new database for each of the two. `BROWSER_CHANNEL=msedge` takes an installed browser.
+Stop your own `npm run dev` or `npm run preview` first: Vite runs one of each for a project. Each run starts an API with a new database for each of the two, in `test-results`. `BROWSER_CHANNEL=msedge` takes an installed browser.
 
 CI does not run this example, because it needs the clone of Hino.
 
 - `tests/store.spec.ts` is the shop part of Hino's `integrations/e2e/store.spec.ts`. The steps of the purchase, the failed payment and the voucher are unchanged. Three things differ. The admin has no page here, so the test sends `changeStock` itself, and expects the open page to show it without a reload. The test without JavaScript became one with it. The test that a customer may not open the admin is left out.
-- `tests/resources.spec.ts` is new: which requests a page makes, the pages of a list, an answer that failed in part, and that nothing of one visitor is left for the next.
+- `tests/resources.spec.ts` is new: which requests a page makes, the pages of a list, an answer that failed in part or whole, fields that follow the address, and that nothing of one visitor is left for the next, not even by an answer that comes late.
 
 ## Where to look
 

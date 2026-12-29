@@ -5,6 +5,8 @@ import { shop } from '../store/instance.rune';
 export function Header() {
   const { session } = shop;
   const { viewer, layout } = session;
+  // Then it is not known who is here, what is in the cart and in which currency the prices are.
+  const failed = layout.error !== undefined && !layout.current;
 
   return (
     <header className="site">
@@ -28,12 +30,20 @@ export function Header() {
             </form>
           </>
         ) : (
-          <a href="/sign-in">Sign in</a>
+          !failed && <a href="/sign-in">Sign in</a>
         )}
         <a id="cart" href="/cart">
-          Cart ({session.cartCount})
+          {failed ? 'Cart' : `Cart (${session.cartCount})`}
         </a>
       </div>
+      {failed && (
+        <p className="problem" role="alert">
+          Your account, the prices and the categories could not be loaded.{' '}
+          <button className="plain" onClick={() => void layout.refetch()}>
+            Try again
+          </button>
+        </p>
+      )}
       <nav aria-label="Categories">
         <ul>
           {layout.current?.categories?.map((category) => (

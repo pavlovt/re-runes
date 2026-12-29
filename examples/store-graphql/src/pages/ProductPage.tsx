@@ -160,7 +160,8 @@ function Reviews({ slug }: { slug: string }) {
       )}
       {product.reviewCount > 0 && (
         <form className="inline" method="get" action="#reviews">
-          <label>
+          {/* A new field for a new address, so that it shows what it says. */}
+          <label key={router.url.search}>
             Stars
             <select name="stars" defaultValue={stars ?? ''}>
               <option value="">All</option>

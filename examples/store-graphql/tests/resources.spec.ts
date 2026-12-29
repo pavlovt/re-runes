@@ -1,6 +1,6 @@
 // What the resources ask the store, and what they show meanwhile. Not in Hino's test, whose pages ask on the server.
 import type { Page } from '@playwright/test';
-import { addShirt, cartLink, expect, open, openAsAda, operations, PASSWORD, test } from './page';
+import { addShirt, cartLink, expect, fillCheckout, hold, open, openAsAda, operations, PASSWORD, signUp, test } from './page';
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 const cards = (page: Page) => page.getByRole('main').getByRole('article').getByRole('link');
@@ -194,12 +194,172 @@ test('the requests of a purchase', async ({ browser }) => {
   expect(asked).toEqual(['CartDetails', 'CheckoutDetails']);
 
   asked.length = 0;
-  await page.getByLabel('Street and number').fill('Vitosha 1');
-  await page.getByLabel('Postcode').fill('1000');
-  await page.getByLabel('City').fill('Sofia');
-  await page.getByLabel('Country, two letters').fill('BG');
-  await page.getByLabel('Payment token').fill('pays');
+  await fillCheckout(page);
   await page.getByRole('button', { name: /^Order and pay/ }).click();
   await expect(page.getByRole('definition').filter({ hasText: /^Paid$/ })).toBeVisible();
   expect(asked.filter((name) => name !== 'OrderDetails')).toEqual(['Checkout']);
+});
+
+test('the fields of a filter show what the address says', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await page.goto('/categories/bags');
+  const from = page.getByLabel('Price from');
+  const inStock = page.getByRole('checkbox', { name: 'In stock' });
+  await from.fill('10');
+  await inStock.check();
+  await page.getByRole('button', { name: 'Show' }).click();
+  await expect(page).toHaveURL(/min=10/);
+  await page.getByRole('navigation', { name: 'Categories' }).getByRole('link', { name: 'Bags' }).click();
+  await expect(page).toHaveURL(/\/categories\/bags$/);
+  await expect(from).toHaveValue('');
+  await expect(inStock).not.toBeChecked();
+  await page.goBack();
+  await expect(from).toHaveValue('10');
+  await expect(inStock).toBeChecked();
+});
+
+test('the stars of the reviews show what the address says', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await page.goto('/products/linen-shirt');
+  const stars = page.getByRole('combobox', { name: 'Stars' });
+  await stars.selectOption('4');
+  await page.getByRole('region', { name: /^Reviews/ }).getByRole('button', { name: 'Show' }).click();
+  await expect(page).toHaveURL(/stars=4/);
+  await expect(stars).toHaveValue('4');
+  await page.goBack();
+  await expect(page).toHaveURL(/linen-shirt$/);
+  await expect(stars).toHaveValue('');
+});
+
+test('the states of the orders show what the address says', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await signUp(page, 'Mary Somerville', 'mary@example.com');
+  await page.goto('/account');
+  const paid = page.getByRole('checkbox', { name: 'Paid' });
+  await paid.check();
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(page).toHaveURL(/status=PAID$/);
+  await expect(paid).toBeChecked();
+  await page.getByRole('banner').getByRole('link', { name: 'Mary Somerville' }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(paid).not.toBeChecked();
+  await page.goBack();
+  await expect(paid).toBeChecked();
+});
+
+test('a header that could not be loaded says so and is asked for again', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  let failing = true;
+  await page.route('**/api/graphql', async (route) => {
+    if (!failing || !route.request().postData()!.includes('query Layout')) return route.fallback();
+    const error = { message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR', status: 500 } };
+    await route.fulfill({ json: { data: null, errors: [error] } });
+  });
+  await page.goto('/products');
+  await expect(cards(page)).toHaveCount(12);
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('alert')).toBeVisible();
+  // It is not known who is here.
+  await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+
+  failing = false;
+  await banner.getByRole('button', { name: 'Try again' }).click();
+  await expect(banner.getByRole('link', { name: 'Bags' })).toBeVisible();
+  await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(banner.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('main').getByText(/€\d/).first()).toBeVisible();
+});
+
+test('a session that has ended leaves nothing of the visitor in the header', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await open(context);
+  const banner = page.getByRole('banner');
+  await signUp(page, 'Sofia Kovalevskaya', 'sofia@example.com');
+  for (const go of [
+    () => banner.getByRole('link', { name: 'Sofia Kovalevskaya' }).click(),
+    () => page.getByRole('link', { name: 'Go to checkout' }).click(),
+  ]) {
+    await addShirt(page, /Size: S, Colour: Green/);
+    await expect(cartLink(page)).toHaveText(/[1-9]/);
+    await cartLink(page).click();
+    await expect(page.getByRole('link', { name: 'Go to checkout' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    const cookies = await context.cookies();
+    await context.clearCookies();
+    await go();
+    await expect(page).toHaveURL(/\/sign-in\?next=/);
+    await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await expect(cartLink(page)).toHaveText('Cart (0)');
+    // Nothing of the account is left behind the header either.
+    await cartLink(page).click();
+    await expect(page.getByRole('main').getByText('Linen shirt')).toHaveCount(0);
+    await context.addCookies(cookies);
+  }
+});
+
+test('a guest who is sent to sign in keeps the cart', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await addShirt(page, /Size: S, Colour: Green/);
+  await cartLink(page).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).click();
+  await expect(page).toHaveURL(/\/sign-in\?next=/);
+  await expect(cartLink(page)).toHaveText('Cart (1)');
+});
+
+test('a product can be reviewed as soon as its order is paid', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await signUp(page, 'Ida Rhodes', 'ida@example.com');
+  await addShirt(page, /Size: S, Colour: Green/);
+  await cartLink(page).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).click();
+  await fillCheckout(page);
+  await page.getByRole('button', { name: /^Order and pay/ }).click();
+
+  // To the product before the payment has ended, and back.
+  const shirt = page.getByRole('main').getByRole('link', { name: 'Linen shirt' });
+  const answer = page.waitForResponse((response) => !!response.request().postData()?.includes('query ProductDetails'));
+  await expect(page).toHaveURL(/\/account\/orders\//);
+  await shirt.click();
+  expect((await (await answer).json()).data.product.viewerCanReview).toBe(false);
+  await expect(page.getByText('You can review a product after you have bought it')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('definition').filter({ hasText: /^Paid$/ })).toBeVisible();
+  await shirt.click();
+  await expect(page.getByLabel('Title')).toBeVisible();
+});
+
+test('an answer that comes after the visitor has left is not written', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  const signOut = page.getByRole('banner').getByRole('button', { name: 'Sign out' });
+  await signUp(page, 'Hedy Lamarr', 'hedy@example.com');
+  await addShirt(page, /Size: S, Colour: Green/);
+  await expect(cartLink(page)).toHaveText('Cart (1)');
+
+  const add = await hold(page, 'AddToCart');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+  await add.answered;
+  await signOut.click();
+  await expect(cartLink(page)).toHaveText('Cart (0)');
+  await add.release();
+  await expect(cartLink(page)).toHaveText('Cart (0)');
+  await cartLink(page).click();
+  await expect(page.getByRole('main').getByText('Linen shirt')).toHaveCount(0);
+});
+
+test('an order that is placed after the visitor has left is not opened', async ({ browser }) => {
+  const page = await open(await browser.newContext());
+  await signUp(page, 'Joan Clarke', 'joan@example.com');
+  await addShirt(page, /Size: S, Colour: Green/);
+  await cartLink(page).click();
+  await page.getByRole('link', { name: 'Go to checkout' }).click();
+  await fillCheckout(page);
+  const order = await hold(page, 'Checkout');
+  await page.getByRole('button', { name: /^Order and pay/ }).click();
+  await order.answered;
+  await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await order.release();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(heading(page, 'Hino Store')).toBeVisible();
 });

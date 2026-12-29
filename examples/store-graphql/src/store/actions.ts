@@ -14,6 +14,26 @@ const { catalogue, home, orders, product, router, session } = shop;
 
 export const signInFirst = (path: string) => `/sign-in?next=${encodeURIComponent(path)}`;
 
+/** Another number for each visitor. */
+let visit = 0;
+
+/**
+ * Called before a request, gives what to ask when its answer is there: is the visitor who sent it still at the shop?
+ * `clear()` drops the queries of the one who left, but nothing drops a mutation, and `set()` would show the next visitor
+ * its answer.
+ */
+function asker() {
+  const mine = visit;
+  return () => mine === visit;
+}
+
+/** What a mutation of the last visitor did to the cart of this one is not known, so it is asked for again. */
+function lateAnswer() {
+  void session.layout.invalidate();
+  void shop.cart.invalidate();
+  shop.checkout.clear();
+}
+
 /** The cart is in three answers: the cart's page, the header and the checkout. */
 function cartIs(cart: CartAnswer | null) {
   shop.cart.set({ cart });
@@ -31,6 +51,7 @@ function productsChanged() {
 
 /** Somebody else is at the shop now. */
 function visitorIs(viewer: LayoutAnswer['viewer'], cart: LayoutAnswer['cart']) {
+  visit += 1;
   shop.forget();
   session.change({ viewer, cart });
 }
@@ -43,10 +64,22 @@ function signInAgain(thrown: unknown, path: string): void {
 }
 
 /**
+ * For the effect of a page whose query found nobody signed in. A guest only goes to the sign-in, and keeps the cart. If
+ * the header still names somebody, the session has ended, and what is left of that visitor goes too.
+ */
+export function noSession(path: string) {
+  // After the effect, in which React cannot render the next page.
+  queueMicrotask(() => {
+    leaveFor(signInFirst(path), { replace: true });
+    if (session.viewer) visitorIs(null, null);
+  });
+}
+
+/**
  * Goes to another page and renders it now. What is dropped after it has no reader then: `clear()` and `invalidate()` ask
  * at once for what is still on the screen, and the page that is being left would send a request that nobody reads.
  */
-const leaveFor = (path: string) => flushSync(() => router.go(path));
+const leaveFor = (path: string, how?: { replace: boolean }) => flushSync(() => router.go(path, how));
 
 /** What was refused may be so because the page is old: `gql.send(...).catch(askAgain(shop.cart))`. */
 const askAgain =
@@ -56,23 +89,41 @@ const askAgain =
     throw thrown;
   };
 
+/** Writes the cart that a mutation answers. */
+async function cartFrom(answer: Promise<CartAnswer | null>) {
+  const isHere = asker();
+  const cart = await answer;
+  if (isHere()) cartIs(cart);
+  else lateAnswer();
+}
+
 export async function addToCart(variables: VariablesOf<typeof AddToCart>) {
-  cartIs((await gql.send(AddToCart, variables).catch(askAgain(product.details))).addToCart);
+  const answer = gql.send(AddToCart, variables).catch(askAgain(product.details));
+  await cartFrom(answer.then((data) => data.addToCart));
 }
 
 export async function changeCart(changes: VariablesOf<typeof ChangeCart>['changes']) {
-  cartIs((await gql.send(ChangeCart, { changes }).catch(askAgain(shop.cart))).changeCart);
+  const answer = gql.send(ChangeCart, { changes }).catch(askAgain(shop.cart));
+  await cartFrom(answer.then((data) => data.changeCart));
 }
 
 export async function applyVoucher(code: string) {
-  cartIs((await gql.send(ApplyVoucher, { code }).catch(askAgain(shop.cart))).applyVoucher);
+  const answer = gql.send(ApplyVoucher, { code }).catch(askAgain(shop.cart));
+  await cartFrom(answer.then((data) => data.applyVoucher));
 }
 
 /** Orders the cart and goes to the order. A refusal is returned, not thrown: see below. */
 export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): Promise<Refusal | undefined> {
   // `payment` can fail while `order` is there, and then the order is placed. So the errors are looked at only without one.
+  const isHere = asker();
   const { data, errors } = await gql.send(Checkout, { input }, { partial: true });
   const placed = data?.checkout;
+  if (!isHere()) {
+    // Neither the order nor a refusal is for the one who is here now.
+    lateAnswer();
+    productsChanged();
+    return undefined;
+  }
   if (!placed) {
     const refusal = refusedBy(errors);
     if (!refusal) throw new Error('The order could not be placed');
@@ -93,38 +144,46 @@ export async function placeOrder(input: VariablesOf<typeof Checkout>['input']): 
   return undefined;
 }
 
-/** Writes the answer of a mutation, if its order is still the one on the page: `set()` writes for the address of now. */
-function orderIs(order: Order | null) {
-  if (order && router.match('/account/orders/') === order.id) orders.one.set({ viewer: { order } });
-  else void orders.one.invalidate();
+/** A payment has ended, which only the page of its order sees: who has paid may review what is in the order. */
+export function paymentEnded() {
   void orders.list.invalidate();
   productsChanged();
 }
 
-export async function payOrder(variables: VariablesOf<typeof PayOrder>) {
+/**
+ * Sends a mutation of an order, and writes its answer if that order is still on the page: `set()` writes for the
+ * address of now.
+ */
+async function changeOrder(id: string, send: () => Promise<Order | null>) {
+  const isHere = asker();
   try {
-    orderIs((await gql.send(PayOrder, variables)).payOrder);
+    const order = await send();
+    if (isHere() && order && router.match('/account/orders/') === id) orders.one.set({ viewer: { order } });
+    else void orders.one.invalidate();
+    void orders.list.invalidate();
+    productsChanged();
   } catch (thrown) {
-    signInAgain(thrown, `/account/orders/${variables.id}`);
+    if (isHere()) signInAgain(thrown, `/account/orders/${id}`);
   }
+}
+
+export async function payOrder(variables: VariablesOf<typeof PayOrder>) {
+  await changeOrder(variables.id, async () => (await gql.send(PayOrder, variables)).payOrder);
 }
 
 export async function cancelOrder(id: string) {
-  try {
-    orderIs((await gql.send(CancelOrder, { id })).cancelOrder);
-  } catch (thrown) {
-    signInAgain(thrown, `/account/orders/${id}`);
-  }
+  await changeOrder(id, async () => (await gql.send(CancelOrder, { id })).cancelOrder);
 }
 
 export async function addReview(slug: string, input: VariablesOf<typeof AddReview>['input']) {
+  const isHere = asker();
   try {
     // The answer has the new average, but not the reviews that the page lists. So it is not written, and all is asked again.
     await gql.send(AddReview, { input });
     void product.reviews.invalidate();
     productsChanged();
   } catch (thrown) {
-    signInAgain(thrown, `/products/${slug}`);
+    if (isHere()) signInAgain(thrown, `/products/${slug}`);
   }
 }
 

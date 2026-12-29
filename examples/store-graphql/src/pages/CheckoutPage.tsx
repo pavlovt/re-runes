@@ -3,7 +3,7 @@ import { $effect, useFactory } from '@re-runes/react';
 import { Waiting } from '../components/Waiting';
 import { formatOptions } from '../format';
 import { issueAt } from '../graphql/client';
-import { placeOrder, signInFirst } from '../store/actions';
+import { noSession, placeOrder } from '../store/actions';
 import { shop } from '../store/instance.rune';
 import { Submission } from '../store/submission.rune';
 
@@ -23,7 +23,7 @@ export function CheckoutPage() {
   // Not from an old answer that is asked for again: the visitor may have signed in meanwhile, in another tab.
   const isGuest = checkout.current?.viewer === null && !checkout.loading;
   $effect(() => {
-    if (isGuest) shop.router.go(signInFirst('/checkout'), { replace: true });
+    if (isGuest) noSession('/checkout');
   });
 
   if (!checkout.current?.viewer) return <Waiting on={checkout} />;

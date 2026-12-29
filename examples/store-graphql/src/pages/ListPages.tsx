@@ -1,4 +1,5 @@
 // `/products`, `/categories/:slug` and `/search`: one resource, `catalogue.list`, with the address in its source.
+import { Fragment } from 'react';
 import { Cards } from '../components/ProductCard';
 import { NotFound, Waiting } from '../components/Waiting';
 import type { CardPage } from '../graphql/operations/catalogue';
@@ -56,8 +57,7 @@ export function SearchPage() {
       <h1>{text ? `Search for "${text}"` : 'Search'}</h1>
       {categories.length > 0 && <Chips label="Categories of this name" categories={categories} />}
       {list.current && list.current.of === undefined ? (
-        // New fields for a new search, so that they show what the address says.
-        <Listing key={text} products={list.current.products} words={false} />
+        <Listing products={list.current.products} words={false} />
       ) : (
         <Waiting on={list} />
       )}
@@ -92,47 +92,50 @@ function Listing({ products, words = true }: ListingProps) {
   return (
     <>
       <form className="filters" method="get" role="search" aria-label="Filter the products">
-        {words ? (
+        {/* New fields for a new address, so that they show what it says. The button stays, and the focus on it. */}
+        <Fragment key={url.search}>
+          {words ? (
+            <label>
+              Words
+              <input type="search" name="q" defaultValue={typed.text} />
+            </label>
+          ) : (
+            <input type="hidden" name="q" value={typed.text} />
+          )}
           <label>
-            Words
-            <input type="search" name="q" defaultValue={typed.text} />
+            Price from
+            <input inputMode="decimal" name="min" defaultValue={typed.min} />
           </label>
-        ) : (
-          <input type="hidden" name="q" value={typed.text} />
-        )}
-        <label>
-          Price from
-          <input inputMode="decimal" name="min" defaultValue={typed.min} />
-        </label>
-        <label>
-          Price to
-          <input inputMode="decimal" name="max" defaultValue={typed.max} />
-        </label>
-        <label>
-          Rating
-          <select name="rating" defaultValue={typed.rating}>
-            <option value="">Any</option>
-            {[4, 3, 2].map((n) => (
-              <option key={n} value={n}>
-                {n} stars or more
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="check">
-          <input type="checkbox" name="stock" value="1" defaultChecked={typed.stock} />
-          <span>In stock</span>
-        </label>
-        <label>
-          Sort
-          <select name="sort" defaultValue={typed.sort}>
-            {SORTS.map((sort) => (
-              <option key={sort.value} value={sort.value}>
-                {sort.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label>
+            Price to
+            <input inputMode="decimal" name="max" defaultValue={typed.max} />
+          </label>
+          <label>
+            Rating
+            <select name="rating" defaultValue={typed.rating}>
+              <option value="">Any</option>
+              {[4, 3, 2].map((n) => (
+                <option key={n} value={n}>
+                  {n} stars or more
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" name="stock" value="1" defaultChecked={typed.stock} />
+            <span>In stock</span>
+          </label>
+          <label>
+            Sort
+            <select name="sort" defaultValue={typed.sort}>
+              {SORTS.map((sort) => (
+                <option key={sort.value} value={sort.value}>
+                  {sort.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Fragment>
         <button>Show</button>
       </form>
       {problems.map((problem) => (

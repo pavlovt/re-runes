@@ -3,7 +3,7 @@ import { $effect, useFactory } from '@re-runes/react';
 import { Field } from '../components/Field';
 import { OrderView } from '../components/OrderView';
 import { Waiting } from '../components/Waiting';
-import { cancelOrder, payOrder, signInFirst } from '../store/actions';
+import { cancelOrder, noSession, paymentEnded, payOrder } from '../store/actions';
 import { shop } from '../store/instance.rune';
 import { Submission } from '../store/submission.rune';
 
@@ -15,7 +15,7 @@ export function OrderPage({ id }: { id: string }) {
   const order = answer.current?.viewer?.order;
   const isGuest = answer.current?.viewer === null && !answer.loading;
   $effect(() => {
-    if (isGuest) shop.router.go(signInFirst(`/account/orders/${id}`), { replace: true });
+    if (isGuest) noSession(`/account/orders/${id}`);
   });
 
   // The page asks again until the payment has ended. Not while a request runs: `refetch()` would start it anew, and an
@@ -27,6 +27,8 @@ export function OrderPage({ id }: { id: string }) {
     const timer = setTimeout(() => void one.refetch(), 1500);
     return () => clearTimeout(timer);
   });
+  // Runs when `open` turns false, and when the page is left before that: nobody hears of the end then.
+  $effect(() => (open ? paymentEnded : undefined));
 
   // An order that is not there is an error of its field: the page shows it as it shows any other.
   if (!order) return <div className="acc"><Waiting on={answer} /></div>;
