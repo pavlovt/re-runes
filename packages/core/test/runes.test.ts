@@ -67,9 +67,12 @@ test('every form that names a module is read, and what only looks like one is no
   expect(out).toEqual(forms.map((line) => line.replace('@re-runes/core/runes', '@re-runes/vue')));
   const others = "log('@re-runes/core/runes'); import(name); import '@re-runes/core/runes-of-mine';";
   expect(ownImports(others, '@re-runes/vue')).toBe(others);
-  // Left as it is, for the compiler to say what is wrong with it.
-  const broken = "import { a } from '@re-runes/core/runes'; let = ;";
-  expect(ownImports(broken, '@re-runes/vue')).toBe(broken);
+  // With the name left in, no compiler would look at the file, and a bundler that can read more than
+  // the parser (`export @dec class`) would build an app that fails when it runs.
+  const broken = "import { a } from '@re-runes/core/runes'; export @dec class Tag {}";
+  expect(() => ownImports(broken, '@re-runes/vue')).toThrow('Unexpected token');
+  // Of a component, Vue's own compiler says what is wrong.
+  expect(withParser(broken, '@re-runes/vue', 'A.vue', scripts)).toBe(broken);
 });
 
 describe('the Vite plugin', () => {

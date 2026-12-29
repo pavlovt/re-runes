@@ -231,4 +231,7 @@ it('reads @re-runes/core/runes as this package in both scripts of a component, a
   const out = first.transform(sfc, '/src/A.vue')!.code.split('\n');
   expect(out[0]).toBe(lines[0]);
   expect([out[2], out[5]]).toEqual(["import { untrack } from '@re-runes/vue';", 'import { $state } from "@re-runes/vue";']);
+  // One that does not parse, which Vue reports, does not hide the other.
+  const half = first.transform(sfc.replace('let a =', 'let ='), '/src/A.vue')!.code.split('\n');
+  expect([half[2], half[5]]).toEqual([out[2], lines[5]]);
 });

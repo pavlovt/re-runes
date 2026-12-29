@@ -52,9 +52,14 @@ interface ReRunesPlugin {
 const scripts: Scripts = (code, file) => {
   if (!file.endsWith('.vue')) return [{ ast: parseScript(code, langOf(file), file), at: 0 }];
   const { script, scriptSetup } = parse(code, { filename: file }).descriptor;
-  return [script, scriptSetup].flatMap((block) =>
-    block ? [{ ast: parseScript(block.content, block.lang ?? 'js', file), at: block.loc.start.offset }] : [],
-  );
+  return [script, scriptSetup].flatMap((block) => {
+    if (!block) return [];
+    try {
+      return [{ ast: parseScript(block.content, block.lang ?? 'js', file), at: block.loc.start.offset }];
+    } catch {
+      return []; // Vue reports it, and the other script is still read.
+    }
+  });
 };
 
 /** Goes into Vite's `plugins`. How many plugins these are, and what each does, may change. */

@@ -120,8 +120,8 @@ function visit(value: unknown, found: (source: Node) => void): void {
 /**
  * A rune file for every framework imports from `@re-runes/core/runes`. Here such an import becomes
  * one of `own`, the package of this app, before anything else reads the file. Only the specifier
- * changes, so every line stays where it is. Only a file that has the name is parsed for it, and one
- * that does not parse is left for the compiler to report.
+ * changes, so every line stays where it is. Only a file that has the name is parsed for it. One
+ * that does not parse is an error here: with the name left in, no compiler would look at it.
  */
 export function ownImports(code: string, own: string, file: string, scripts: Scripts): string {
   if (!code.includes(RUNES)) return code;
@@ -134,7 +134,8 @@ export function ownImports(code: string, own: string, file: string, scripts: Scr
         if ((value === RUNES || value.startsWith(`${RUNES}/`)) && code.startsWith(value, from)) places.add(from);
       });
     }
-  } catch {
+  } catch (error) {
+    if (/\.[cm]?[jt]sx?$/.test(file)) throw error;
     return code;
   }
   let out = '';
