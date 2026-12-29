@@ -676,22 +676,24 @@ Settled with the owner (2026-12-29):
 - `resource` stays what it is, with its own cache by source value. It is not rebuilt on torioki's cache: the two give `set()`, `invalidate()` and `staleTime` different meanings, and core imports no client.
 - torioki's `query`, `action` and `stream` stay, bound by the same `bind(api)`. `query` has what a bound resource has not: `stale`, `storedAt`, `change()` with rollback, `select` and `refetchInterval`.
 - The glue for torioki lives in torioki, as it does now.
+- The names are `follow`, `bindResource` and `fetchClient`.
+- `fetchClient` has no writes. It has no `post`, `put`, `patch` or `delete` that tell the resources of the same client that a path is old: that is the cache of torioki, built a second time. A write is a plain function, and `resourceGroup` with `invalidate()` says what it made old.
+- torioki raises its peer range to 0.16.0 of these packages when its `bind(api)` gives a `resource` (its step 42).
 
 Open, and decided in step 1:
 
-- **The names:** `follow`, `bindResource`, `fetchClient`, and the type of a client.
+- **The name of the type of a client.**
 - **What `follow` is given.** A function that marks all kept answers old is the least. A client that drops by tag also has to know the call that is shown now.
 - **`follow` and `when`.** While `when` gives `false` no request is made, but `invalidate()` still acts on what is kept. Whether `follow` runs then.
 - **The key.** A source value must be plain JSON. A call with a `URL`, a `Headers` object or a body that is a `FormData` is not. Either the client says how a call is keyed, or it is a limit of the docs.
 - **The type of the answer.** Named (`resource<Todo[]>`), or read from a call that carries it, as torioki reads `'~data'` of a typed call of Hino.
-- **Writes of `fetchClient`.** Whether it has `post`, `put`, `patch` and `delete` that tell the resources of the same client that a path is old. Advice: no. That is the cache of torioki, built a second time, and `resourceGroup` with `invalidate()` is the answer here. The owner decides.
 - **On a server.** `follow` never runs there, as no listener of a resource does. `fetchClient` has to take a `fetch` and headers for each request, or a page of one visitor is fetched with the cookie of none.
 
 Models and effort are as section 7 of [AUDIT-PLAN-2026-12-19-0.13.0.md](notes/AUDIT-PLAN-2026-12-19-0.13.0.md) says: high for `resource.ts`, medium for tests, docs and types, low for an edit given word for word. The design is Fable's, as that of the frozen API is: these names are frozen by 1.0 in two libraries. The session that starts the agents writes the briefs and runs the checks; Opus, medium, is enough for it. Each step that changes behaviour starts with a test that fails.
 
 | step | what | files | work | plan / review |
 | :-- | :-- | :-- | :-- | :-- |
-| 1 the design | Every point under "Open" above, with the reason. A sketch of each type, compiled. What `bind(api)` of torioki needs from the contract, read against `src/reactive.ts` there, so that step 42 of its plan needs no change here | `DESIGN.md`, "Decisions from M64" | Fable, high | The owner reads it and decides the names and the writes of `fetchClient` before step 2 |
+| 1 the design | Every point under "Open" above, with the reason. A sketch of each type, compiled. What `bind(api)` of torioki needs from the contract, read against `src/reactive.ts` there, so that step 42 of its plan needs no change here | `DESIGN.md`, "Decisions from M64" | Fable, high | The owner reads it before step 2 |
 | 2 `follow` | It starts with the first reader and ends a microtask after the last, as the request does, so `StrictMode` and one component replacing another make one subscription. It never runs on a server. A throw in it does not stop the resource. `clear()` does not end it | `packages/core/src/resource.ts`; tests in core, and in React (with and without React Compiler, in `StrictMode`), Vue (made in a component, and at module level) and Angular | Sonnet, high | Review: Opus, medium |
 | 3 `bindResource` | The contract of a client and the bound `resource`, exported by the `reactivity` entry of the three packages, with a stand-in in `@re-runes/core/runes/reactivity`. Type tests: the named type, the carried type, `initial`, `for` | a new file in `packages/core/src`, `reactivity.ts`, `runes-reactivity.ts`, the three `reactivity` entries | Sonnet, medium | Read in step 6 |
 | 4 `fetchClient` | As step 1 decides. Tests against a fake `fetch`: the base URL, a query, a body, an answer that is not ok, an abort, an answer that is not JSON. A test that an app which does not import it does not carry it. The size budgets are raised on purpose, by what was measured | a new file in `packages/core/src`, `packages/react/test/side-effects.test.ts`, `scripts/size.mjs` | Sonnet, medium | Read in step 6 |
