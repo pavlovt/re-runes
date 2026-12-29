@@ -639,6 +639,72 @@ Hino's stores in React, Vue and Angular (M52 there) were built with 0.15.0 and a
 
 Left out: a write of a group that knows by itself which resources a mutation changed; hearing a sign-in that no `clear()` announces, which still needs the user in the answer; an ESLint plugin for Vue and Angular. Not tried: a rune file in a pnpm workspace with Angular or Next.js, where the framework packages must be listed in the shared package. The size budget of core went from 31,500 to 35,000 B; about 1,900 B of that are the stand-ins of `@re-runes/core/runes` and the part of the Vite plugin that replaces them, which no app loads.
 
+## Phase 8 — a resource bound to an HTTP client (asked for 2026-12-29)
+
+### M64 — `resource` without a fetcher, on `fetch`, torioki or another client
+
+Asked for by the owner on 2026-12-29, who also writes [torioki](https://github.com/pavlovt/torioki) and wants the two to fit closely. Today a rune file with torioki names the client in every call (`query(api, () => …)`), and a `resource` whose fetcher is torioki does not hear a write: `docs/resource.md` tells the reader to call `refetch()`. The owner also asked that the same way in serves other HTTP clients, `fetch` at least. **Not built: this is the plan.** The part of torioki is in its `PLAN.md`, "Bound to a client, for re-runes", steps 41 to 44.
+
+What a store looks like then. The client is named once, and the source gives the call:
+
+```ts
+// api.ts, with fetch
+import { bindResource, fetchClient } from '@re-runes/react/reactivity';
+export const resource = bindResource(fetchClient({ baseURL: '/api' }));
+
+// api.ts, with torioki: the same resource, and torioki's query, action and stream without the `api` argument
+import { bind } from 'torioki/re-runes/react';
+export const { resource, query, action, stream } = bind(api);
+
+// api.ts, with any other client, here ky
+export const resource = bindResource({ send: (call: Call, { signal }) => ky(call.url, { ...call, signal }).json() });
+
+// todos.rune.ts is the same with each of them
+export const todos = resource<Todo[]>(() => ({ url: '/todos', query: { done: filter.done } }), { initial: [] });
+```
+
+It is split in three parts, so that core names no client:
+
+1. **`follow`, an option of `resource`.** A function that runs while something reads the resource, and gets a way to say that its answers are old. It starts where `#listen()` starts the listeners of `refetchOnFocus`, and ends with them. It is how a resource hears a client's cache, a WebSocket or a `BroadcastChannel`.
+2. **`bindResource(client)`.** It gives a `resource` whose source gives the call and that has no fetcher. A client is an object with `send(call, { signal })`, which gives the parsed answer, and optionally `follow`. What it returns is a `Resource` as ever: `when`, `begin()`, `for`, `resourceGroup`, `load()` and `dehydrate()` work, because nothing of them changes.
+3. **`fetchClient(options)`.** The client for plain `fetch`: a base URL, headers, a query as an object, JSON in and out, and an error with the status for an answer that is not ok. It has no `follow`: `fetch` keeps nothing, so nothing gets old behind the resource.
+
+torioki is then one client of that contract, in its own repository, and `fetch` is another. axios, ky, ofetch and Hino's typed client need the three lines above and no package.
+
+Settled with the owner (2026-12-29):
+
+- `resource` stays what it is, with its own cache by source value. It is not rebuilt on torioki's cache: the two give `set()`, `invalidate()` and `staleTime` different meanings, and core imports no client.
+- torioki's `query`, `action` and `stream` stay, bound by the same `bind(api)`. `query` has what a bound resource has not: `stale`, `storedAt`, `change()` with rollback, `select` and `refetchInterval`.
+- The glue for torioki lives in torioki, as it does now.
+
+Open, and decided in step 1:
+
+- **The names:** `follow`, `bindResource`, `fetchClient`, and the type of a client.
+- **What `follow` is given.** A function that marks all kept answers old is the least. A client that drops by tag also has to know the call that is shown now.
+- **`follow` and `when`.** While `when` gives `false` no request is made, but `invalidate()` still acts on what is kept. Whether `follow` runs then.
+- **The key.** A source value must be plain JSON. A call with a `URL`, a `Headers` object or a body that is a `FormData` is not. Either the client says how a call is keyed, or it is a limit of the docs.
+- **The type of the answer.** Named (`resource<Todo[]>`), or read from a call that carries it, as torioki reads `'~data'` of a typed call of Hino.
+- **Writes of `fetchClient`.** Whether it has `post`, `put`, `patch` and `delete` that tell the resources of the same client that a path is old. Advice: no. That is the cache of torioki, built a second time, and `resourceGroup` with `invalidate()` is the answer here. The owner decides.
+- **On a server.** `follow` never runs there, as no listener of a resource does. `fetchClient` has to take a `fetch` and headers for each request, or a page of one visitor is fetched with the cookie of none.
+
+Models and effort are as section 7 of [AUDIT-PLAN-2026-12-19-0.13.0.md](notes/AUDIT-PLAN-2026-12-19-0.13.0.md) says: high for `resource.ts`, medium for tests, docs and types, low for an edit given word for word. The design is Fable's, as that of the frozen API is: these names are frozen by 1.0 in two libraries. The session that starts the agents writes the briefs and runs the checks; Opus, medium, is enough for it. Each step that changes behaviour starts with a test that fails.
+
+| step | what | files | work | plan / review |
+| :-- | :-- | :-- | :-- | :-- |
+| 1 the design | Every point under "Open" above, with the reason. A sketch of each type, compiled. What `bind(api)` of torioki needs from the contract, read against `src/reactive.ts` there, so that step 42 of its plan needs no change here | `DESIGN.md`, "Decisions from M64" | Fable, high | The owner reads it and decides the names and the writes of `fetchClient` before step 2 |
+| 2 `follow` | It starts with the first reader and ends a microtask after the last, as the request does, so `StrictMode` and one component replacing another make one subscription. It never runs on a server. A throw in it does not stop the resource. `clear()` does not end it | `packages/core/src/resource.ts`; tests in core, and in React (with and without React Compiler, in `StrictMode`), Vue (made in a component, and at module level) and Angular | Sonnet, high | Review: Opus, medium |
+| 3 `bindResource` | The contract of a client and the bound `resource`, exported by the `reactivity` entry of the three packages, with a stand-in in `@re-runes/core/runes/reactivity`. Type tests: the named type, the carried type, `initial`, `for` | a new file in `packages/core/src`, `reactivity.ts`, `runes-reactivity.ts`, the three `reactivity` entries | Sonnet, medium | Read in step 6 |
+| 4 `fetchClient` | As step 1 decides. Tests against a fake `fetch`: the base URL, a query, a body, an answer that is not ok, an abort, an answer that is not JSON. A test that an app which does not import it does not carry it. The size budgets are raised on purpose, by what was measured | a new file in `packages/core/src`, `packages/react/test/side-effects.test.ts`, `scripts/size.mjs` | Sonnet, medium | Read in step 6 |
+| 5 the docs | "With an HTTP client" in `docs/resource.md`, with `fetch`, torioki, and one sample each for axios, ky and Hino's client. "When `resource` is not enough" no longer says that a write is not heard. `docs/api.md`, `docs/reactivity.md`, `docs/frameworks.md` (the shared rune file), the three limits pages and the three pages of rules for assistants. A changeset, minor | `docs/`, `.changeset/` | Sonnet, medium | none |
+| 6 the review | An independent read of steps 2 to 4 against the invariants of `DESIGN.md` that apply: concurrent React, the server, hydration, cleanup, memory, two copies of the package. What to look for: a listener that stays after the last reader, a `follow` that runs twice for one resource, a request of one visitor made with another's headers, a call that cannot be keyed and fails late | none | none | Opus, high. A list of real problems, or none. Sonnet, high, fixes each with a test that fails first. A problem of design goes back to Fable |
+| 7 the release | 0.16.0, with M63, which is built and not released. `RELEASING.md` as it is, then the website. Ask the owner first: the Publish workflow is theirs to start | `CHANGELOG`s, the versions | Sonnet, low | none |
+
+**Order, over both repositories.** Step 41 of torioki (`bind` for `query`, `action` and `stream`) needs nothing from here and can be built first. Then steps 1 to 7 here. Then steps 42 to 44 of torioki, which need 0.16.0. Step 5 here names `bind(api)` of torioki, so its torioki sample is checked when step 42 is done.
+
+*Done when* a store with `fetchClient` and one with torioki's `bind(api)` pass the same tests in React, Vue and Angular, a write through torioki is shown by a bound resource with no `refetch()`, and criterion 1 of "Before 1.0" holds again: this milestone designs new public API of `resource`, so that criterion is open until it is shipped or dropped.
+
+Left out: one import name for torioki that every plugin reads as its own entry (`torioki/re-runes`), as `@re-runes/core/runes` is read. A shared rune file would need it, since `bind` is imported from the entry of one framework. It is proposed and not asked for. Also left out: a client that is registered once for the whole app, so that no `api.ts` exports `resource` (a module-level singleton, with the two-copies problem, and one client for each app), and a `$query` rune (the runes are Svelte's names).
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
