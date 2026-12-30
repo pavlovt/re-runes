@@ -512,6 +512,14 @@ Asked for by the owner, who writes torioki too. The names `follow`, `bindResourc
 - **`follow` starts when the resource is followed, not before.** `#begin()` sets what stops the resource before it runs `follow`, because `invalidate()` fetches only for a resource that is followed. A `follow` that calls `invalidate()` as it starts, for what it missed while nobody read, marked the answers old and fetched nothing: torioki's bound resource found it, with its count of drops. Test: core `resource-follow.test.ts`, "an `invalidate()` as it starts".
 - **`HttpError` and two copies of the package.** `error instanceof HttpError` is false for an error of the other copy (ESM and CommonJS in one process). That is the case that the copies warning reports, and a `Symbol.hasInstance` on the class would be a computed member, which keeps the class in every bundle ("an app that uses resource alone has nothing of fetchClient"). `error.name === 'HttpError'` holds in both.
 
+### Decisions from M65 (the types of what the shared compiler writes)
+
+From the audit of 0.17.1 (`notes/AUDIT-2026-12-30.md`, A-1 and A-5).
+
+- **Compiled output is type-checked, not only parsed.** An Angular build checks the types of the file that the compiler wrote, so a wrong type there is a build error in a file that the user wrote correctly. `packages/angular/test/compiled-types.test.ts` puts each input into one TypeScript program twice, as written and as compiled: an input with no error as written must have none as compiled. It runs the hostile list of the shared compiler and a list of type positions. A new case of types goes into that list.
+- **A `typeof` of a rune variable is found by its own pass.** Babel's scope lists a reference in a type alias or a type argument, and none under a type annotation, so `binding.referencePaths` alone missed `const a: typeof n`, a parameter, a return type and a `declare`. `rewriteTypeQueries` visits every `TSTypeQuery` and asks the scope which binding the name has there, so a parameter of the same name is left alone.
+- **The React transform does not rewrite a `typeof`.** Its types are checked on the file as written and erased from the output. A test says so (`rewrite.test.ts`), so that this difference between the two transforms is not taken for a bug.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

@@ -213,6 +213,7 @@ class Transform {
       });
       // Reads and writes go last: the declarations have decided what is a handle.
       for (const [binding, handle] of this.handles) this.rewriteUses(binding, handle);
+      if (this.handles.size > 0) this.rewriteTypeQueries();
     } else this.usedNames = collectNames(this.ast);
     this.addImports(mark ? this.markModule() : '');
     const { s, filename } = this;
@@ -660,6 +661,26 @@ class Transform {
       if (handle === 'computed') this.fail(`${binding.identifier.name} is a $derived: it cannot be assigned`, violation.node);
       rewrite(target, violation.node);
     }
+  }
+
+  /**
+   * `typeof n` in an annotation, a parameter or a return type. Babel's scope lists a reference in a type
+   * alias or a type argument, and none under a type annotation, so those are found here, by the
+   * binding that the name has where the query stands: a parameter of the same name is left alone.
+   */
+  private rewriteTypeQueries(): void {
+    traverse(this.ast, {
+      TSTypeQuery: (path) => {
+        let root: t.Node = path.node.exprName;
+        while (t.isTSQualifiedName(root)) root = root.left;
+        if (!t.isIdentifier(root) || this.done.has(root.start!)) return;
+        const binding = path.scope.getBinding(root.name);
+        if (!binding || !this.handles.has(binding)) return;
+        this.done.add(root.start!);
+        const { start, end } = this.at(root);
+        this.replace(start, end, `${root.name}.value`);
+      },
+    });
   }
 
   // ---- classes ----

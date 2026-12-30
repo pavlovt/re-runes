@@ -253,6 +253,36 @@ describe('edge cases of classes and imports', () => {
     expect(out).toContain('export type A = typeof r.value.a;');
     expect(out).toContain('export type D = typeof d.value;');
   });
+
+  // Babel's scope lists no reference under a type annotation, so these were left as the type of the handle.
+  it('keeps the type of a rune variable in a typeof of an annotation, a parameter, a return type and a declare', () => {
+    const out = run(
+      `let n = $state(0);\nconst a: typeof n = 1;\nfunction r(): typeof n { return n; }\nexport const set = (v: typeof n) => { n = v + a + r(); };\ndeclare const other: typeof n;\nlet last: typeof n | undefined;\nconst list: Array<typeof n> = [];`,
+    );
+    expect(out).toContain('const a: typeof n.value = 1;');
+    expect(out).toContain('function r(): typeof n.value { return n.value; }');
+    expect(out).toContain('(v: typeof n.value) => { n.value = v + a + r(); }');
+    expect(out).toContain('declare const other: typeof n.value;');
+    expect(out).toContain('let last: typeof n.value | undefined;');
+    expect(out).toContain('const list: Array<typeof n.value> = [];');
+  });
+
+  it('keeps the type of a member, a derived and a raw state in a typeof of an annotation', () => {
+    const out = run(
+      `let user = $state({ name: 'a' });\nuser = { name: 'b' };\nlet r = $state.raw({ a: 1 });\nr = { a: 2 };\nconst d = $derived(r.a * 2);\nexport function f(name: typeof user.name, a: typeof r.a): typeof d { return d + a + name.length; }`,
+    );
+    expect(out).toContain('(name: typeof user.value.name, a: typeof r.value.a): typeof d.value {');
+  });
+
+  it('leaves a typeof of a name that shadows a rune variable', () => {
+    const out = run(`let n = $state(0);\nn++;\nexport function f(n: string): typeof n { const m: typeof n = n; return m; }`);
+    expect(out).toContain('export function f(n: string): typeof n { const m: typeof n = n; return m; }');
+  });
+
+  it('leaves a typeof of a state that is never assigned, which is the value itself', () => {
+    const out = run(`const o = $state({ a: 1 });\nexport function f(): typeof o { return o; }`);
+    expect(out).toContain('export function f(): typeof o { return o; }');
+  });
 });
 
 // ---- the audit of 0.13.0: what the compiler takes from people (TR-1 to TR-9) ----

@@ -438,3 +438,15 @@ describe('a long chain of functions', () => {
     expect(walks).toBeLessThan(n * 4);
   });
 });
+
+// The shared compiler (Vue and Angular) rewrites `typeof n` to the type of the value, since Angular
+// checks the types of what it wrote (M65). This one need not: the types are checked on the file as
+// written, and the bundler erases them from the output. The test keeps that difference on record.
+test('a typeof of a state variable in a type is left as written', () => {
+  const out = rewrite(
+    `${RUNES}export function A() { let n = $state(0); const a: typeof n = 1; function r(v: typeof n): typeof n { return v; } return <p onClick={() => { n = r(a); }}>{n}</p>; }`,
+  );
+  expect(out).toContain('const a: typeof n = 1;');
+  expect(out).toContain('function r(v: typeof n): typeof n {');
+  expect(out).toContain('n.set(r(a))');
+});
