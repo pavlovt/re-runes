@@ -156,3 +156,13 @@ describe('fetchClient', () => {
     });
   });
 });
+
+// M67: a loader sees the failure of a bound resource as the client threw it.
+test('load({ throw: true }) of a resource bound to fetchClient rejects with the HttpError', async () => {
+  const api = bindResource(fetchClient({ fetch: async () => Response.json({ title: 'Down' }, { status: 503, statusText: 'Unavailable' }) }));
+  const todos = api<{ n: number }>(() => '/todos');
+  const error = await todos.load({ throw: true }).catch((thrown: unknown) => thrown);
+  expect(error).toBeInstanceOf(HttpError);
+  expect(error).toMatchObject({ status: 503, body: { title: 'Down' } });
+  await expect(todos.load()).resolves.toBeUndefined();
+});

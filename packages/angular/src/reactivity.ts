@@ -8,7 +8,7 @@ import { bridged, bridgedParams, bridgeOwner, bridgeRead } from './bridge';
 import { DEV } from './dev';
 
 export { fetchClient, HttpError, ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { BoundResource, FetchCall, FetchClientOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { BoundResource, FetchCall, FetchClientOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceLoadOptions, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);

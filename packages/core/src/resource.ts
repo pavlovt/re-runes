@@ -86,6 +86,12 @@ export interface ResourceDehydrated<T> {
 }
 
 /** What a source gives to mean "do not fetch yet". */
+/** The option of `load()`. */
+export interface ResourceLoadOptions {
+  /** Reject with what the request threw. Without it `load()` gives `undefined` then, and never rejects. */
+  throw?: boolean;
+}
+
 export type ResourceIdle = undefined | null | false;
 
 // Not `window`, which some servers define. Read each time, for tests.
@@ -377,18 +383,27 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * change of source replaced its request, it waits for the newest one and gives that
    * outcome: its data, or `undefined` if it failed.
    *
+   * With `{ throw: true }` it rejects with what the request threw, so that a loader can
+   * log it, answer with an error page, or tell it from an idle source. That is the way
+   * to see a failure on the server, where `error` shows nothing: the browser shows the
+   * fallback while it hydrates, and the HTML has to match it.
+   *
    * On the server make the resource for the request (a Server Component, a loader):
    * one made at module level is shared by every request. A Server Component that
    * loads one is refused; a loader or a route handler that does is not caught, and
    * must never do it.
    */
-  async load(): Promise<T | undefined> {
+  async load(options?: ResourceLoadOptions): Promise<T | undefined> {
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
     await untrack(() => this.#sync('load'));
     // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
     while (this.#request) await this.#request.promise;
-    if (typeof this.#key !== 'string' || this.#error !== undefined) return undefined;
+    if (typeof this.#key !== 'string') return undefined;
+    if (this.#error !== undefined) {
+      if (options?.throw) throw this.#error;
+      return undefined;
+    }
     return this.#entries.get(this.#key)?.value;
   }
 

@@ -520,6 +520,14 @@ From the audit of 0.17.1 (`notes/AUDIT-2026-12-30.md`, A-1 and A-5).
 - **A `typeof` of a rune variable is found by its own pass.** Babel's scope lists a reference in a type alias or a type argument, and none under a type annotation, so `binding.referencePaths` alone missed `const a: typeof n`, a parameter, a return type and a `declare`. `rewriteTypeQueries` visits every `TSTypeQuery` and asks the scope which binding the name has there, so a parameter of the same name is left alone.
 - **The React transform does not rewrite a `typeof`.** Its types are checked on the file as written and erased from the output. A test says so (`rewrite.test.ts`), so that this difference between the two transforms is not taken for a bug.
 
+### Decisions from M67 (a failed `load()` that the server can see)
+
+From the audit of 0.17.1 (A-2). The form `load({ throw: true })` is the owner's decision of 2026-12-30.
+
+- **`error` and `loading` keep showing the fallback on the server**, also after a `load()` that failed. The browser shows the fallback while it hydrates, and `dehydrate()` gives nothing after an error, so HTML that showed the error would not match the first render of the browser. The audit's first proposal, to let `error` read the real state there, was dropped for this reason.
+- **`load({ throw: true })` rejects with what the request threw**, on the server and in the browser, with the outcome of the newest request if its own was replaced. `load()` without it is unchanged and never rejects, so nothing breaks. An idle source gives `undefined` in both forms: with the option, `undefined` means idle and nothing else.
+- **The error is not carried to the browser.** An error is not plain data, and a browser that asks again after a failed request of the server is the better default. An app that wants the error page from the server throws in its loader.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

@@ -223,3 +223,16 @@ it('a fetcher alone does not follow the Vue state it reads, and warns in develop
   w.unmount();
   warn.mockRestore();
 });
+
+// M67: the way for a loader to see a failed request, on the server too.
+it('load({ throw: true }) rejects with what the request threw', async () => {
+  const down = new Error('down');
+  const failing = resource(
+    () => 'a',
+    async () => {
+      throw down;
+    },
+  );
+  await expect(failing.load({ throw: true })).rejects.toBe(down);
+  await expect(failing.load()).resolves.toBeUndefined();
+});

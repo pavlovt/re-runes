@@ -179,3 +179,23 @@ test('a resource loaded on the server hydrates without a request', async () => {
   container.remove();
   vi.restoreAllMocks();
 });
+
+// M67: the way for a loader or a Server Component to see a failed request.
+test('load({ throw: true }) rejects with what the request threw, on the server', async () => {
+  const { resource } = await import('@re-runes/react/reactivity');
+  const down = new Error('down');
+  vi.stubGlobal('document', undefined);
+  try {
+    const failing = resource(
+      () => 'a',
+      async () => {
+        throw down;
+      },
+    );
+    await expect(failing.load({ throw: true })).rejects.toBe(down);
+    await expect(failing.load()).resolves.toBeUndefined();
+    expect(failing.error).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

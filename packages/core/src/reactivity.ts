@@ -575,6 +575,7 @@ export {
   resource,
   type ResourceContext,
   type ResourceDehydrated,
+  type ResourceLoadOptions,
   type ResourceIdle,
   type ResourceOptions,
 } from './resource';

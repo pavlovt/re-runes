@@ -342,3 +342,18 @@ describe('hydration', () => {
     document.body.innerHTML = '';
   });
 });
+
+// M67: the way for a resolver to see a failed request, on the server too.
+describe('load({ throw: true })', () => {
+  it('rejects with what the request threw', async () => {
+    const down = new Error('down');
+    const failing = resource(
+      () => 'a',
+      async () => {
+        throw down;
+      },
+    );
+    await expect(failing.load({ throw: true })).rejects.toBe(down);
+    await expect(failing.load()).resolves.toBeUndefined();
+  });
+});

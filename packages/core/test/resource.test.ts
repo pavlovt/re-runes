@@ -6,7 +6,7 @@ import { computed, effect, getAbortSignal, signal } from '../src/graph';
 import { inComponent } from '../src/guard';
 import { setHydrating } from '../src/hydration';
 import { proxy, proxyVersion, setRenderCheck } from '../src/proxy';
-import { Resource, resource, type ResourceContext } from '../src/reactivity';
+import { Resource, resource, type ResourceContext, type ResourceLoadOptions } from '../src/reactivity';
 
 /** Runs `read` in an effect and records what it gave, each time. */
 function watching<T>(read: () => T): { seen: T[]; stop: () => void } {
@@ -1138,6 +1138,51 @@ describe('resource', () => {
       expect(failing.dehydrate()).toBeUndefined();
     });
 
+    // A-2 of the audit of 0.17.1: a loader could not tell a failed request from an idle source.
+    test('load({ throw: true }) rejects with what the request threw, on the server', async () => {
+      vi.unstubAllGlobals();
+      const api = backend<string>();
+      const failing = resource(() => 'a', api.fetcher);
+      const down = new Error('down');
+      const loaded = failing.load({ throw: true });
+      api.last().reject(down);
+      await expect(loaded).rejects.toBe(down);
+      // What is shown is still the fallback, as the browser shows it while it hydrates.
+      expect(failing.error).toBeUndefined();
+      expect(failing.dehydrate()).toBeUndefined();
+
+      // It gives the data when the request succeeds, and undefined for an idle source.
+      const again = failing.load({ throw: true });
+      api.last().resolve('one');
+      await expect(again).resolves.toBe('one');
+      const idle = resource(() => undefined as string | undefined, api.fetcher);
+      await expect(idle.load({ throw: true })).resolves.toBeUndefined();
+
+      // A rejection with `undefined` is an Error that says so.
+      const empty = resource(() => 'b', api.fetcher);
+      const none = empty.load({ throw: true });
+      api.last().reject(undefined);
+      await expect(none).rejects.toBeInstanceOf(Error);
+    });
+
+    test('load({ throw: true }) rejects in the browser too, and with the outcome of the newest request', async () => {
+      const api = backend<number>();
+      const data = resource(() => 1, api.fetcher);
+      const first = data.load({ throw: true });
+      const second = data.load({ throw: true });
+      const plain = data.load();
+      expect(api.requests).toHaveLength(3);
+      api.requests[0]!.resolve('old');
+      api.requests[1]!.resolve('older');
+      await settle();
+      const down = new Error('down');
+      api.requests[2]!.reject(down);
+      await expect(first).rejects.toBe(down);
+      await expect(second).rejects.toBe(down);
+      await expect(plain).resolves.toBeUndefined();
+      expect(data.error).toBe(down);
+    });
+
     test('a load that a later one replaced gives the newest answer', async () => {
       vi.unstubAllGlobals();
       const api = backend<number>();
@@ -1919,7 +1964,7 @@ describe('resource', () => {
       expectTypeOf(withSource.update).toEqualTypeOf<
         (fn: (current: string[]) => string[], options?: { for: { page: number } }) => void
       >();
-      expectTypeOf(withSource.load).toEqualTypeOf<() => Promise<string[] | undefined>>();
+      expectTypeOf(withSource.load).toEqualTypeOf<(options?: ResourceLoadOptions) => Promise<string[] | undefined>>();
       expectTypeOf(withSource.dehydrate).toEqualTypeOf<() => { key: string; data: string[] } | undefined>();
       expectTypeOf(withSource.invalidate).toEqualTypeOf<() => Promise<void>>();
       expectTypeOf(withSource.clear).toEqualTypeOf<() => void>();

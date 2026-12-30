@@ -31,6 +31,7 @@ export {
   type ResourceClient,
   type ResourceContext,
   type ResourceDehydrated,
+  type ResourceLoadOptions,
   type ResourceGroupOptions,
   type ResourceGroupWrite,
   type ResourceIdle,
