@@ -151,6 +151,21 @@ describe('$inspect', () => {
     tick();
     expect(calls[2]).toEqual(['update', 2, { deep: { x: 2 } }]);
   });
+
+  // A-3 of the audit of 0.17.1: at module level of a rune file there is no injection context, and
+  // `afterRenderEffect` threw NG0203 there, so the module did not load in a development build.
+  it('logs with no injection context, as at module level of a rune file', async () => {
+    const calls: unknown[][] = [];
+    const { bump, deep } = inspected(calls);
+    await Promise.resolve();
+    expect(calls).toEqual([['init', 1, { deep: { x: 1 } }]]);
+    bump();
+    await Promise.resolve();
+    expect(calls[1]).toEqual(['update', 2, { deep: { x: 1 } }]);
+    deep();
+    await Promise.resolve();
+    expect(calls[2]).toEqual(['update', 2, { deep: { x: 2 } }]);
+  });
 });
 
 describe('helpers', () => {

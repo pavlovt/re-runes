@@ -325,3 +325,16 @@ test('applyState does not write __proto__ or take inherited keys of a message', 
   expect(target.polluted).toBeUndefined();
   expect('b' in target).toBe(false);
 });
+
+// SEC-5 of the audit of 0.13.0: `splice(0, n, ...next)` is more arguments than a call can take.
+test('applyState takes an array that is too long to spread', async () => {
+  const { applyState } = await import('../src/devtools');
+  const next = Array.from({ length: 500_000 }, (_, i) => i);
+  const target = [9, 9, 9];
+  applyState(target, next);
+  expect(target.length).toBe(500_000);
+  expect(target[0]).toBe(0);
+  expect(target[499_999]).toBe(499_999);
+  applyState(target, [1]);
+  expect(target).toEqual([1]);
+});

@@ -12,6 +12,9 @@ let current: AbortController | undefined;
 
 type Cleanup = void | (() => void);
 
+/** While a root stops: what the cleanups of its effects threw. The first is thrown when all have run. */
+let stopping: { error: unknown }[] | undefined;
+
 function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
   // Svelte throws `effect_orphan`. Vue's `watchEffect` has no scope to join, so it runs for ever.
   if (DEV && !getCurrentScope()) {
@@ -20,8 +23,11 @@ function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
         'or at module level), so it never stops. Make it while a component sets up, or at module level inside $effect.root.',
     );
   }
+  const scope = getCurrentScope();
   return watchEffect(
     (onCleanup) => {
+      // Its own cleanup stopped the root that owns it: Vue still runs it this once.
+      if (scope && !scope.active) return;
       const controller = new AbortController();
       // The signal aborts before the effect's own cleanup runs.
       onCleanup(() => controller.abort());
@@ -33,7 +39,24 @@ function effectWith(fn: () => Cleanup, flush: 'pre' | 'post') {
       } finally {
         current = outer;
       }
-      if (typeof cleanup === 'function') onCleanup(cleanup);
+      if (typeof cleanup !== 'function') return;
+      const clean = cleanup;
+      // In development Vue throws what a cleanup throws, out of `scope.stop()`, and the effects after it would keep running.
+      let ran = false;
+      const guarded = () => {
+        // Once: a cleanup that stops its own root is called again by Vue, from inside itself.
+        if (ran) return;
+        ran = true;
+        if (!stopping) return clean();
+        try {
+          clean();
+        } catch (error) {
+          stopping.push({ error });
+        }
+      };
+      // This run stopped the root: Vue has run the cleanups, and would never run this one.
+      if (scope && !scope.active) guarded();
+      else onCleanup(guarded);
     },
     { flush },
   );
@@ -77,12 +100,29 @@ export function effectRoot(fn: () => Cleanup): () => void {
   return () => {
     if (stopped) return;
     stopped = true;
-    // The effects first, then the root's own cleanup, as core does it.
+    // The effects first, then the root's own cleanup, as core does it: whatever one of them throws,
+    // the rest still run, and the first error is thrown.
+    const outer = stopping;
+    const failures: { error: unknown }[] = (stopping = []);
     try {
       scope.stop();
+    } catch (error) {
+      failures.push({ error });
     } finally {
-      if (typeof cleanup === 'function') cleanup();
+      stopping = outer;
     }
+    if (typeof cleanup === 'function') {
+      // Untracked: a computed or an effect that calls stop() must not follow what the cleanup reads.
+      pauseTracking();
+      try {
+        cleanup();
+      } catch (error) {
+        failures.push({ error });
+      } finally {
+        resetTracking();
+      }
+    }
+    if (failures.length > 0) throw failures[0]!.error;
   };
 }
 

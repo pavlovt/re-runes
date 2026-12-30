@@ -140,3 +140,49 @@ describe('stop() of $effect.root does what core does (O2, NG-6c to NG-6e)', () =
     expect(runs).toBe(0);
   });
 });
+
+// The low findings that the review of O2 and NG-6 left open, closed in M66.
+describe('stop() of $effect.root, called by one of its effects', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('does not run an effect again when its own cleanup stopped the root', async () => {
+    const source = signal(0);
+    const cleaned: number[] = [];
+    let runs = 0;
+    const stop: () => void = effectRoot(() => {
+      effect(() => {
+        source();
+        const run = ++runs;
+        return () => {
+          cleaned.push(run);
+          stop();
+        };
+      });
+    });
+    await tick();
+    source.set(1);
+    await tick();
+    expect(runs).toBe(1);
+    expect(cleaned).toEqual([1]);
+  });
+
+  it('runs the cleanup of the run that stopped the root', async () => {
+    const source = signal(0);
+    const cleaned: number[] = [];
+    let runs = 0;
+    const stop: () => void = effectRoot(() => {
+      effect(() => {
+        const run = ++runs;
+        if (source() === 1) stop();
+        return () => cleaned.push(run);
+      });
+    });
+    await tick();
+    source.set(1);
+    await tick();
+    expect(cleaned).toEqual([1, 2]);
+    source.set(2);
+    await tick();
+    expect(runs).toBe(2);
+  });
+});

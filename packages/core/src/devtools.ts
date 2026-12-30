@@ -45,7 +45,11 @@ export function applyState(target: object, next: unknown): void {
   untrack(() =>
     batch(() => {
       if (Array.isArray(target)) {
-        if (Array.isArray(next)) target.splice(0, target.length, ...next);
+        if (Array.isArray(next)) {
+          // Not `splice(0, n, ...next)`: a long array is more arguments than a call can take.
+          target.length = next.length;
+          for (let index = 0; index < next.length; index++) target[index] = next[index];
+        }
         return;
       }
       const record = target as Record<string, unknown>;

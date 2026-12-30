@@ -226,7 +226,7 @@ type Cleanup = void | (() => void);
 /** The abort controller of the `$effect` that is running. */
 let controller: AbortController | undefined;
 
-function run(fn: () => Cleanup, onCleanup: (cleanup: () => void) => void): void {
+function run(fn: () => Cleanup, onCleanup: (cleanup: () => void) => void): Cleanup {
   const mine = new AbortController();
   let cleanup: Cleanup;
   // One cleanup, so that the signal aborts before the effect's own cleanup runs, whatever order Angular runs them in.
@@ -241,6 +241,7 @@ function run(fn: () => Cleanup, onCleanup: (cleanup: () => void) => void): void 
   } finally {
     controller = outer;
   }
+  return cleanup;
 }
 
 /** The effects of the `$effect.root` that is being built. They need no injector. */
@@ -250,16 +251,22 @@ function rootEffect(fn: () => Cleanup): void {
   const cleanups: (() => void)[] = [];
   // Untracked: what a cleanup reads must not make the effect run again.
   const clean = () => untracked(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
+  let destroyed = false;
   const watch = createWatch(
     () => {
       clean();
-      run(fn, (cleanup) => cleanups.push(cleanup));
+      // Its own cleanup stopped the root: it does not run once more.
+      if (destroyed) return;
+      const late = run(fn, (cleanup) => cleanups.push(cleanup));
+      // This run stopped the root, which ran the cleanups before the one of this run was known.
+      if (destroyed && typeof late === 'function') untracked(late);
     },
     (w) => queueMicrotask(() => w.run()),
     true,
   );
   const destroy = watch.destroy.bind(watch);
   watch.destroy = () => {
+    destroyed = true;
     try {
       clean();
     } finally {
@@ -357,12 +364,17 @@ export function snapshot<T>(value: T): T {
 export function inspect<T extends unknown[]>(read: () => [...T], log?: NoInfer<(type: 'init' | 'update', ...values: T) => void>): void {
   if (!DEV || typeof document === 'undefined') return;
   let type: 'init' | 'update' = 'init';
-  effect(() => {
-    // Followed all the way down: a change deep in an object logs too.
-    const values = read().map((v) => coreSnapshot(v)) as T;
-    const show = log ?? ((kind, ...rest) => console.log(kind, ...rest));
-    untracked(() => show(type, ...values));
-    type = 'update';
-  });
+  const watch = () =>
+    effect(() => {
+      // Followed all the way down: a change deep in an object logs too.
+      const values = read().map((v) => coreSnapshot(v)) as T;
+      const show = log ?? ((kind, ...rest) => console.log(kind, ...rest));
+      untracked(() => show(type, ...values));
+      type = 'update';
+    });
+  // At module level of a rune file there is no injection context, which `afterRenderEffect` needs:
+  // there it is an effect of a root that is never stopped, as the state it logs is never dropped.
+  if (root || lifetime()) watch();
+  else effectRoot(watch);
 }
 export { moduleEnd, moduleResume, moduleStart, moduleWait } from '@re-runes/core';
