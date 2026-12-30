@@ -86,6 +86,18 @@ export function terminalWarnings(): TerminalWarningsPlugin {
 
 const RUNES = '@re-runes/core/runes';
 
+// The entry that another package has for re-runes, as `torioki/re-runes`: a scope or none, a name, and
+// nothing after it. A name starts with a letter, a digit, `_` or `-`, so a relative path is none.
+const ENTRY = String.raw`(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*\/re-runes`;
+const IS_ENTRY = new RegExp(`^${ENTRY}$`);
+/** One in quotes, wherever it is: whether a file is worth parsing for it. */
+const HAS_ENTRY = new RegExp(`(['"])${ENTRY}\\1`);
+
+/** `specifier` as the compiler of `own` reads it: `some-package/re-runes` is `some-package/re-runes/react` for `@re-runes/react`. */
+export function ownEntry(specifier: string, own: string): string {
+  return IS_ENTRY.test(specifier) ? specifier + own.slice(own.lastIndexOf('/')) : specifier;
+}
+
 /** The scripts of a file, as Babel gives them, and where each begins: a `.vue` file can have two. */
 export type Scripts = (code: string, file: string) => { ast: unknown; at: number }[];
 
@@ -119,19 +131,23 @@ function visit(value: unknown, found: (source: Node) => void): void {
 
 /**
  * A rune file for every framework imports from `@re-runes/core/runes`. Here such an import becomes
- * one of `own`, the package of this app, before anything else reads the file. Only the specifier
- * changes, so every line stays where it is. Only a file that has the name is parsed for it. One
+ * one of `own`, the package of this app, before anything else reads the file, and one of another
+ * package's entry for re-runes becomes the one for this framework (`ownEntry`). Only the specifier
+ * changes, so every line stays where it is. Only a file that has such a name is parsed for it. One
  * that does not parse is an error here: with the name left in, no compiler would look at it.
  */
 export function ownImports(code: string, own: string, file: string, scripts: Scripts): string {
-  if (!code.includes(RUNES)) return code;
-  const places = new Set<number>();
+  if (!code.includes(RUNES) && !HAS_ENTRY.test(code)) return code;
+  /** Where a name begins, with the name and what it becomes. */
+  const places = new Map<number, [name: string, becomes: string]>();
   try {
     for (const { ast, at } of scripts(code, file)) {
       visit((ast as { program: unknown }).program, ({ value, start }) => {
         // After the quote. A name written with an escape is not the text that is there, and stays.
         const from = at + start + 1;
-        if ((value === RUNES || value.startsWith(`${RUNES}/`)) && code.startsWith(value, from)) places.add(from);
+        if (!code.startsWith(value, from)) return;
+        if (value === RUNES || value.startsWith(`${RUNES}/`)) places.set(from, [RUNES, own]);
+        else if (IS_ENTRY.test(value)) places.set(from, [value, ownEntry(value, own)]);
       });
     }
   } catch (error) {
@@ -140,9 +156,9 @@ export function ownImports(code: string, own: string, file: string, scripts: Scr
   }
   let out = '';
   let done = 0;
-  for (const from of [...places].sort((a, b) => a - b)) {
-    out += code.slice(done, from) + own;
-    done = from + RUNES.length;
+  for (const [from, [name, becomes]] of [...places].sort(([a], [b]) => a - b)) {
+    out += code.slice(done, from) + becomes;
+    done = from + name.length;
   }
   return out + code.slice(done);
 }

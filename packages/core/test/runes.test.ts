@@ -75,6 +75,72 @@ test('every form that names a module is read, and what only looks like one is no
   expect(withParser(broken, '@re-runes/vue', 'A.vue', scripts)).toBe(broken);
 });
 
+describe("another package's entry for re-runes", () => {
+  test('gets the framework of the own package, in every form that names a module', () => {
+    const forms = [
+      "import { bind } from 'some-package/re-runes';",
+      'import type { Bound } from "@acme/some.http/re-runes";',
+      "export * from 'some-package/re-runes';",
+      "export type { Bound } from 'some-package/re-runes';",
+      "const text = `${await import('some-package/re-runes')} from 'some-package/re-runes'`;",
+      "let d: import('some-package/re-runes').Bound<string>;",
+      "import e = require('some-package/re-runes');",
+      "const c = require('some-package/re-runes');",
+      "vi.mock('some-package/re-runes', () => ({}));",
+      "import {\n  a,\n} from\n  'some-package/re-runes';",
+    ];
+    for (const framework of ['react', 'vue', 'angular']) {
+      const own = `@re-runes/${framework}`;
+      expect(ownImports(forms.join('\n'), own)).toBe(forms.map((form) => form.replace('/re-runes', `/re-runes/${framework}`)).join('\n'));
+    }
+  });
+
+  test('what only looks like one is left alone', () => {
+    const others = [
+      "const text = 'some-package/re-runes';",
+      "log('some-package/re-runes');",
+      "const sample = `import { bind } from 'some-package/re-runes'`;",
+      "// import { bind } from 'some-package/re-runes'",
+      "import './re-runes';",
+      "import '../re-runes';",
+      "import '../../lib/re-runes';",
+      "import '/lib/re-runes';",
+      "import 'C:/re-runes';",
+      "import '@/re-runes';",
+      "import '~/re-runes';",
+      "import '#lib/re-runes';",
+      "import 're-runes';",
+      "import '@acme/re-runes';",
+      "import '@re-runes/react';",
+      "import 'some-package/lib/re-runes';",
+      "import 'some-package/re-runes/react';",
+      "import 'some-package/re-runes/';",
+      "import 'some-package/re-runes.js';",
+      "import 'some-package/re-runes-of-mine';",
+      "import 'https://example.com/re-runes';",
+    ].join('\n');
+    expect(ownImports(others, '@re-runes/vue')).toBe(others);
+    // Beside one that is, each is looked at by the parser and still left alone.
+    const both = `${others}\nimport 'some-package/re-runes';`;
+    expect(ownImports(both, '@re-runes/vue')).toBe(`${others}\nimport 'some-package/re-runes/vue';`);
+  });
+
+  test('beside an import of the runes, in either order', () => {
+    const code = "import { bind } from 'some-package/re-runes';\nimport { $state } from '@re-runes/core/runes';\nimport { on } from '@acme/live/re-runes';";
+    expect(ownImports(code, '@re-runes/angular')).toBe(
+      "import { bind } from 'some-package/re-runes/angular';\nimport { $state } from '@re-runes/angular';\nimport { on } from '@acme/live/re-runes/angular';",
+    );
+  });
+
+  test('a file without one is not parsed', () => {
+    const parser = vi.fn(scripts);
+    for (const code of ["import { $state } from '@re-runes/vue';", "import './re-runes';", "import 'some-package/re-runes/vue';", '// some-package/re-runes']) {
+      expect(withParser(code, '@re-runes/vue', 'a.ts', parser)).toBe(code);
+    }
+    expect(parser).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Vite plugin', () => {
   const resolved = (found: Record<string, string>) =>
     vi.fn(async (source: string, importer: string) => (found[importer] ? { id: `${found[importer]}/${source}` } : null));
@@ -114,6 +180,7 @@ describe('the Vite plugin', () => {
     plugin.configResolved({ root: '/app' });
     const code = `import { $state } from '@re-runes/core/runes';`;
     expect(plugin.transform(code, '/x/node_modules/lib/a.js')).toBeNull();
+    expect(plugin.transform(`import 'some-package/re-runes';`, '/x/node_modules/lib/a.js')).toBeNull();
     expect(plugin.transform('let a = 1;', '/stores/b.ts')).toBeNull();
     plugin.transform(code, '/stores/cart.rune.ts');
     const resolve = resolved({ '/app/index.html': '/app/node_modules', '/stores/cart.rune.ts': '/stores/node_modules' });

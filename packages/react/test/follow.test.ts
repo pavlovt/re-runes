@@ -214,4 +214,24 @@ describe('a file that binds a resource', () => {
     const vue = "import { bind } from 'torioki/re-runes/vue';\nexport const bound = bind();";
     expect(await shared({ '/app/http.ts': vue }, "import { bound } from './http';")).toEqual([]);
   });
+
+  // A bundler gives the scanner what is on the disk, where the entry has no framework yet.
+  test('so is one that names the entry for every framework, as if it named the one of React', async () => {
+    for (const entry of ['some-package/re-runes', '@acme/http/re-runes']) {
+      const file = `import { bind } from '${entry}';\nexport const { query } = bind();`;
+      expect(await shared({ '/app/http.ts': file }, "import { query } from './http';")).toEqual(['./http']);
+      expect(await shared({}, `import { query } from '${entry}';`)).toEqual([]);
+    }
+    // A folder of the app with that name is a folder.
+    const folder = "import { bind } from './re-runes';\nexport const bound = bind();";
+    expect(await shared({ '/app/http.ts': folder }, "import { bound } from './http';")).toEqual([]);
+  });
+
+  test('the entry in a linked package is found by the name that the compiler sees', async () => {
+    const { found, asked } = project({ '/some-package/react.ts': "export * from './state.rune';" }, { 'some-package/re-runes/react': '/some-package/react.ts' });
+    const names = async (entry: string) => [...(await sharedImports(found, '/app/page.tsx', `import { state } from '${entry}';`))];
+    expect(await names('some-package/re-runes')).toEqual(await names('some-package/re-runes/react'));
+    expect(await names('some-package/re-runes')).toEqual(['some-package/re-runes/react']);
+    expect(asked.map(({ specifier }) => specifier)).not.toContain('some-package/re-runes');
+  });
 });

@@ -4,7 +4,9 @@
 
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, posix, win32 } from 'node:path';
+import { ownEntry } from '@re-runes/core/vite';
 import { RUNE_FILE, RUNE_IMPORT } from './transform/index.ts';
+import { PACKAGE } from './transform/names.ts';
 
 /** What is needed from the bundler. */
 export interface Files {
@@ -77,16 +79,18 @@ export function withoutComments(code: string): string {
 }
 
 /**
- * The specifiers of `code`. What was scanned is kept by its content, so that a
- * barrel that many files import is scanned once, and one that changed is not
- * taken for what it was.
+ * The specifiers of `code`. One like `torioki/re-runes` gets its framework here
+ * too: the code may be as the disk has it, and the transform looks for the name
+ * that it gets. What was scanned is kept by its content, so that a barrel that
+ * many files import is scanned once, and one that changed is not taken for what
+ * it was.
  */
 const scanned = new Map<string, string[]>();
 function specifiersOf(code: string): string[] {
   let found = scanned.get(code);
   if (!found) {
     if (scanned.size >= 500) scanned.clear();
-    found = [...withoutComments(code).matchAll(SPECIFIER)].map((match) => match[1]!);
+    found = [...withoutComments(code).matchAll(SPECIFIER)].map((match) => ownEntry(match[1]!, PACKAGE));
     scanned.set(code, found);
   }
   return found;

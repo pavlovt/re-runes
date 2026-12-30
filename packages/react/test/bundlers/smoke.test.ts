@@ -13,7 +13,7 @@ import forRspack from '../../src/rspack';
 import forWebpack from '../../src/webpack';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
-const external = ['react', '@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity'];
+const external = ['react', '@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity', 'some-package/re-runes/react'];
 
 async function withEsbuild(entry: string) {
   const result = await esbuild.build({
@@ -65,6 +65,13 @@ test.each(bundlers)('%s takes a file that imports @re-runes/core/runes', { timeo
   expect(code).toContain('@re-runes/react/reactivity');
   expect(code).toContain('proxy');
   expect(code).not.toMatch(/\$state\(|@re-runes\/core/);
+});
+
+test.each(bundlers)("%s takes another package's entry for re-runes as the one of React", { timeout: 60_000 }, async (_, build) => {
+  // Nothing but `some-package/re-runes/react` is there: the name without a framework would not resolve.
+  const code = await build(path('./fixture/entry.js'));
+  expect(code).toContain('some-package/re-runes/react');
+  expect(code).toContain('useModuleRune');
 });
 
 test.each(bundlers)('%s', { timeout: 60_000 }, async (_, build) => {

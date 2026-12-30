@@ -235,3 +235,14 @@ it('reads @re-runes/core/runes as this package in both scripts of a component, a
   const half = first.transform(sfc.replace('let a =', 'let ='), '/src/A.vue')!.code.split('\n');
   expect([half[2], half[5]]).toEqual([out[2], lines[5]]);
 });
+
+it("compiles a file that names another package's entry for re-runes as if it named the one of Vue", () => {
+  const first = reRunes()[0] as unknown as { transform(code: string, id: string): { code: string } | null };
+  const rune = (entry: string) =>
+    `import { $state } from '@re-runes/core/runes';\nimport { bind } from '${entry}';\nexport const cart = $state({ n: 0 });\nexport const { query } = bind();`;
+  const compiled = (entry: string) => (run(first.transform(rune(entry), '/src/api.rune.ts')!.code, '/src/api.rune.ts').result as { code: string }).code;
+  expect(compiled('some-package/re-runes')).toBe(compiled('some-package/re-runes/vue'));
+  expect(compiled('some-package/re-runes')).toContain("'some-package/re-runes/vue'");
+  const sfc = `<script setup lang="ts">\nimport { bind } from 'some-package/re-runes';\n</script>\n<template>from 'some-package/re-runes'</template>\n`;
+  expect(first.transform(sfc, '/src/A.vue')!.code).toBe(sfc.replace('/re-runes', '/re-runes/vue'));
+});

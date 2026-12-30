@@ -79,6 +79,26 @@ const page = (from: string) =>
 
 const ROUTED = 'useModuleRune($$scope, cart, ["n"])';
 
+test("a file that names another package's entry for re-runes is compiled as if it named the one of React", async () => {
+  const rune = (entry: string) =>
+    `import { $state } from '@re-runes/core/runes';\nimport { bind } from '${entry}';\nexport const cart = $state({ n: 0 });\nexport const { query } = bind();`;
+  const named = await run(rune('some-package/re-runes/react'), '/app/stores/api.rune.ts');
+  const neutral = await run(rune('some-package/re-runes'), '/app/stores/api.rune.ts');
+  expect(neutral.code).toBe(named.code);
+  expect(neutral.code).toContain("'some-package/re-runes/react'");
+  // A component that gets such state from a plain file.
+  const reads = async (entry: string) => {
+    files['/app/stores/http.ts'] = `import { bind } from '${entry}';\nexport const cart = bind();`;
+    try {
+      return (await run(page('../stores/http'))).code;
+    } finally {
+      delete files['/app/stores/http.ts'];
+    }
+  };
+  expect(await reads('some-package/re-runes')).toBe(await reads('some-package/re-runes/react'));
+  expect(await reads('some-package/re-runes')).toContain(ROUTED);
+});
+
 describe('finds shared state', () => {
   test.each([
     ['imported directly', '../stores/cart.rune'],

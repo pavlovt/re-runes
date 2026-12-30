@@ -168,6 +168,10 @@ declare module 'torioki/re-runes/react' {
     ): { run(input: Input): Promise<Out | undefined>; readonly pending: boolean; readonly error: unknown };
   };
 }
+// The entry for every framework: the compiler reads it as the one above.
+declare module 'torioki/re-runes' {
+  export * from 'torioki/re-runes/react';
+}
 declare module 'mobx' {
   export function makeAutoObservable<T extends object>(target: T): T;
 }
