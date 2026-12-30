@@ -4,8 +4,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-// Vue's has about 400 B of room, so that a small change does not fail for nothing.
-const budgets = { core: 37500, react: 49500, vue: 11500, angular: 8700, transform: 12000 };
+// Set in M70, at 0.18.0, with about 5% of room each, so that a fix does not have to raise a budget
+// and a raise still means that a package grew on purpose (DESIGN.md, "Decisions from M70").
+const budgets = { core: 39000, react: 51700, vue: 12000, angular: 9100, transform: 12500 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -20,6 +21,7 @@ for (const [name, budget] of Object.entries(budgets)) {
   const bytes = files(`packages/${name}/dist`).reduce((sum, path) => sum + gzipSync(readFileSync(path)).length, 0);
   const over = bytes > budget;
   failed ||= over;
-  console.log(`${over ? 'OVER ' : 'ok   '} ${name.padEnd(10)} ${String(bytes).padStart(7)} B gzip, budget ${budget} B`);
+  const room = over ? `${bytes - budget} B over` : `${budget - bytes} B left (${(((budget - bytes) / budget) * 100).toFixed(1)}%)`;
+  console.log(`${over ? 'OVER ' : 'ok   '} ${name.padEnd(10)} ${String(bytes).padStart(7)} B gzip, budget ${budget} B, ${room}`);
 }
 if (failed) process.exit(1);

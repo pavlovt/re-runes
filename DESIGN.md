@@ -549,6 +549,14 @@ The four items that section 11 of the plan of 0.13.0 left open, taken up by the 
 - **`ReactiveValue` is exported** from the `reactivity` entry of every package: what `MediaQuery` and the window values are built on, for a value of the app's own with `current` and a fallback for the server. In Vue and Angular it is a subclass that reaches the framework through the bridge, as `MediaQuery` is.
 - **Compiled output is frozen at each minor version, and run against the current runtime.** `packages/{react,vue,angular}/test/frozen/src` holds fixtures; `npm run freeze` writes what the compiler of the version gives for them into a folder named after the version; the frozen tests load every folder and run one scenario on each. No plugin of the tests touches those folders, as no bundler plugin touches `node_modules`, and the type check leaves them out. A folder is never changed. The first is 0.18.0, to prove the mechanism (a changed argument or return value of a helper was tried by hand in each runtime, and each failed its test); the promise itself starts at 1.0.
 
+### Decisions from M70 (the size budgets)
+
+From the audit of 0.17.1 (A-4): two packages had under 1% of room, so the next fix in either had to raise its budget, and a budget that is raised in every change says nothing.
+
+- **Each budget has about 5% of room, set once, at 0.18.0**: core 39,000 B (37,058 used), react 51,700 (49,228), vue 12,000 (11,372), angular 9,100 (8,629), transform 12,500 (11,898). A fix fits. A raise is still made on purpose, in the change that grows the package, and says why here.
+- **The budget is of the package, not of what an app ships.** It sums every ES module file of `dist`. In `@re-runes/react` the largest file (25.6 kB of the 49.2) is the compiler, which runs in the build and reaches no browser; the runtime chunk is 9 kB. So no weight was taken out of the React runtime: a look at where the bytes are found none that is the runtime's to give. What an app pays is held by the tree-shaking tests (`side-effects.test.ts`, the bundler tests), which fail when an unused export is kept.
+- **`npm run size` prints the room that is left**, in bytes and percent, so that a package that nears its budget is seen before it fails.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
