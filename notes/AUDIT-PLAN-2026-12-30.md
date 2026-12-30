@@ -105,3 +105,29 @@ Only these need a word before their step starts; everything else goes ahead.
 ## 5. After it
 
 A short audit of the diff from `f022b35`, with the IDs of the report: each of A-1 to A-10, SEC-5 and the four Lows is marked fixed, declined with its limit, or open, in a "Result" line under its milestone here and in `ROADMAP.md`.
+
+## 6. Result (2026-12-30)
+
+Done in one session by Fable. Build, tests, type check, lint and size were green after each milestone; the suite went from 3,979 tests to 4,097.
+
+| Item | Result | Where |
+| :--- | :--- | :--- |
+| A-1 (T7) | Fixed. `typeof` of a rune variable is rewritten in every type position; the cause was that Babel's scope lists no reference under a type annotation. | M65, `rewriteTypeQueries` in `packages/transform/src/transform.ts` |
+| A-5, A-9 | Done. `compiled-types.test.ts` type-checks every input as written and as compiled, in one TypeScript program; four inputs failed before the fix of A-1. It found nothing else. | M65 |
+| A-3 | Fixed. `$inspect` with no injection context is an effect of a root that is never stopped. | M66 |
+| SEC-5 | Fixed. `applyState` assigns a long array in a loop. | M66 |
+| Section 9 of the plan of 0.13.0 | Fixed, all four, in Vue and in Angular where they applied. In Vue a cleanup is also run once only: Vue calls it again from inside itself when it stops its own root. | M66 |
+| A-2, A-10 | Done as `load({ throw: true })`. `error` keeps the fallback on the server, for hydration. | M67 |
+| A-6, A-7 | Done. `ng add` adds `provideRunesServer()` to a config that it recognises, and prints the two lines otherwise. | M68 |
+| A-8 | Done, in the Angular package and not in core: React sets its check by itself and Vue's compiler writes no module markers. | M68 |
+| `ReactiveMap.getOrInsert` | Done: methods of the class, on every engine, and in the types. | M69 |
+| `ReactiveValue` | Exported from the `reactivity` entry of every package. | M69 |
+| Frozen compiled output | Done: `npm run freeze`, a first folder for 0.18.0, and the step in `RELEASING.md`. A changed helper was tried by hand in each runtime and failed its test. | M69 |
+| `$inspect.trace` in Angular | Declined, at the owner's word: it could name objects only, and would be silent for a number or a string. The reason is in `DESIGN.md` and `docs/angular-limits.md`. | M69 |
+| A-4 | Done: about 5% of room in each budget, and `npm run size` prints what is left. Nothing was taken out of the React runtime: the weight of that package is its compiler. | M70 |
+
+What differs from the plan:
+
+- M68, "done when": the app of `ng new --ssr` was not generated. The schematic is tested on the files that `ng new --ssr` writes (as text), and the guard itself on a real `renderApplication` (`server.test.ts`); the two were not run together in one generated app.
+- M69: the tests of `getOrInsert` and `ReactiveValue` are of additions, so they did not fail first, except the ones of the types.
+- The budget of the Angular package was raised twice: to 8,700 B in M68, for the warning, and to 9,100 B in M70.

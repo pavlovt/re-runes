@@ -713,7 +713,7 @@ Left out: one import name for torioki that every plugin reads as its own entry (
 
 ## Phase 9 — what the audit of 0.17.1 asked for (2026-12-30)
 
-The audit is [notes/AUDIT-2026-12-30.md](notes/AUDIT-2026-12-30.md), and the plan with the steps of each milestone is [notes/AUDIT-PLAN-2026-12-30.md](notes/AUDIT-PLAN-2026-12-30.md). Planned, not started.
+The audit is [notes/AUDIT-2026-12-30.md](notes/AUDIT-2026-12-30.md), and the plan with the steps of each milestone is [notes/AUDIT-PLAN-2026-12-30.md](notes/AUDIT-PLAN-2026-12-30.md). **Result (2026-12-30): all six milestones are built, in one session by Fable, and the versions are 0.17.2 (M65 and M66) and 0.18.0 (M67 to M70).** Each fix has a test that failed first. The decisions are in `DESIGN.md`, "Decisions from M65" to "M70", and the result of each item is in section 6 of the plan. One item was closed as declined, at the owner's word: `$inspect.trace` stays a compile error in Angular.
 
 - **M65** — a type check of compiled output for Angular, and `typeof` of a rune variable in every type position.
 - **M66** — `$inspect` at module level in Angular, the `splice` of the devtools, the four Lows of `stop()` in Vue and Angular. Then 0.17.2.
