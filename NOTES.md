@@ -20,6 +20,8 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 - A new feature that `POST` invalidation or infinite lists need is built first, without stopping (releases still wait).
 - Three sessions, one per app; this repository's session (Sonnet) coordinates and does the library fixes.
 
+**Rename:** torioki becomes `getby` (free on npm on 2026-12-30) in step R3a, after the ports and fixes, before publishing.
+
 **Done:** the forks, the clones, the survey, the plan, the start of the three sessions.
 
 **Next step:** wait for the sessions' reports; fix blockers (L), then R2 to R4.
