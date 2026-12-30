@@ -22,7 +22,7 @@ Plain fields and plain assignment. A compiler turns runes into Angular's own `si
 ng add @re-runes/angular
 ```
 
-`ng add` installs the package and sets the builders of the targets that use `@angular/build:application`, `:dev-server`, `:karma` or `:unit-test` to `@re-runes/angular:application`, `:dev-server`, `:karma` and `:unit-test`. They take the options of Angular's own and run the compiler before Angular's, which has no place for a plugin that sees the source.
+`ng add` installs the package and sets the builders of the targets that use `@angular/build:application`, `:dev-server`, `:karma` or `:unit-test` to `@re-runes/angular:application`, `:dev-server`, `:karma` and `:unit-test`. They take the options of Angular's own and run the compiler before Angular's, which has no place for a plugin that sees the source. In an app with a server it also adds `provideRunesServer()` to the server config, so that a write to shared state while a request renders is refused.
 
 ## Shared state
 

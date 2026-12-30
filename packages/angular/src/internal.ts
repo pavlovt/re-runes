@@ -18,6 +18,7 @@ import {
   checkWrite,
   created,
   META,
+  moduleStart as coreModuleStart,
   probe,
   proxy,
   proxyVersion,
@@ -377,4 +378,42 @@ export function inspect<T extends unknown[]>(read: () => [...T], log?: NoInfer<(
   if (root || lifetime()) watch();
   else effectRoot(watch);
 }
-export { moduleEnd, moduleResume, moduleStart, moduleWait } from '@re-runes/core';
+export { moduleEnd, moduleResume, moduleWait } from '@re-runes/core';
+
+declare const process: { env: Record<string, string | undefined> };
+
+/** Set by `provideRunesServer()`, on `globalThis` so that both copies of the package (ESM and CommonJS) read one flag. */
+const GUARDED = Symbol.for('re-runes.angular.server');
+let asked = false;
+
+/** A unit test without a DOM looks like a server, and has no requests to keep apart. */
+function underTest(): boolean {
+  try {
+    return !!(process.env.VITEST || process.env.JEST_WORKER_ID) || process.env.NODE_ENV === 'test';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The start of the body of a compiled rune file: core's `moduleStart`. On a server, in development,
+ * the first one also asks, a task later, whether the request guard is on, and warns if it is not:
+ * without `provideRunesServer()` a write to module state while a request renders is not refused.
+ * A task later, because the server config is a module too, which may load after the rune file.
+ */
+export function moduleStart<T>(value?: T): T {
+  if (DEV && !asked && typeof document === 'undefined') {
+    asked = true;
+    if (!underTest()) {
+      setTimeout(() => {
+        if ((globalThis as Record<symbol, unknown>)[GUARDED]) return;
+        console.warn(
+          're-runes: this server renders with no request guard: a write to the state of a rune file during a request is not ' +
+            'refused, so one user could see what another did. Add provideRunesServer() from @re-runes/angular/server to the ' +
+            'server config (`ng add @re-runes/angular` does it).',
+        );
+      });
+    }
+  }
+  return coreModuleStart(value);
+}

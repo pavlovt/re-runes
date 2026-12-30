@@ -17,6 +17,8 @@ const request = new AsyncLocalStorage<{ active: boolean }>();
  * code, and what it makes is shared (the markers are in the compiled output of `@re-runes/angular`).
  */
 export function provideRunesServer(): EnvironmentProviders {
+  // For the warning of a server with no guard (`moduleStart` in internal.ts), read by either copy of the package.
+  (globalThis as Record<symbol, unknown>)[Symbol.for('re-runes.angular.server')] = true;
   setServerRenderCheck(() => request.getStore()?.active === true);
   return provideEnvironmentInitializer(() => {
     const mark = { active: true };

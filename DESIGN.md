@@ -528,6 +528,18 @@ From the audit of 0.17.1 (A-2). The form `load({ throw: true })` is the owner's 
 - **`load({ throw: true })` rejects with what the request threw**, on the server and in the browser, with the outcome of the newest request if its own was replaced. `load()` without it is unchanged and never rejects, so nothing breaks. An idle source gives `undefined` in both forms: with the option, `undefined` means idle and nothing else.
 - **The error is not carried to the browser.** An error is not plain data, and a browser that asks again after a failed request of the server is the better default. An app that wants the error page from the server throws in its loader.
 
+### Decisions from M68 (the request guard of Angular by default)
+
+From the audit of 0.17.1 (A-6 to A-8). That `ng add` may edit the server config is the owner's decision of 2026-12-30.
+
+- **`ng add` adds `provideRunesServer()`**, since a guard that needs a step that nobody is told about is off in most apps. It starts from the `server` entry of the build target (`main` of a webpack `server` target), and takes the first file with a call of `provideServerRendering(` among the entry, what it imports, and what that imports. It edits text, not a tree: the provider goes after the closing parenthesis of that call (found past strings and comments), and the import after the last import. The byte order mark and the line ends of the file are kept.
+- **A config that it does not recognise is not touched.** It prints the two lines to add. A wrong edit of a server config is worse than none, and the warning below still says that the guard is missing.
+- **It runs on every `ng add`**, also when the builders were changed before, and a file that names `provideRunesServer` anywhere is done.
+- **A server with no guard warns once, in development.** The body of a compiled rune file starts with `moduleStart`; Angular's own, in `internal.ts`, asks a task later whether `provideRunesServer()` was called. A task later, because the server config is a module that may load after the rune file. It is in the Angular package and not in core: React sets its check by itself, and Vue's compiler writes no module markers.
+- **The flag is on `globalThis`, under `Symbol.for('re-runes.angular.server')`**, so that an ESM copy of `internal` and a CommonJS copy of `server` read one flag ("Two copies of a package"). It only silences the warning. The guard itself is still core's check, with what that section says of two copies.
+- **Not under a test runner.** A unit test without a DOM looks like a server and has no requests to keep apart, so nothing is said when `VITEST` or `JEST_WORKER_ID` is set, or `NODE_ENV` is `test`. A production server says nothing either: the warning is for the time when the app is written.
+- **The budget of the Angular package went from 8,300 to 8,700 B** for the warning, the root effect of a module-level `$inspect` (M66) and the flags of `stop()` (M66). M70 sets the budgets for 1.0.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
