@@ -28,8 +28,11 @@ placeholder on npm with its trusted publisher.
 **Paused by the owner (2026-12-31).** Nothing resumes until the owner says so.
 
 - **The three sessions** were told to stop their agents and containers, commit work in progress locally (no push),
-  and write what is half-done and the next step at the top of their fork's `MIGRATION.md`. Read that first, and check
-  that it was done. To resume, send each session a message.
+  and write what is half-done and the next step at the top of their fork's `MIGRATION.md`. All three confirmed it:
+  Umami `7e1901208` (app ran with seed data, inventory, tests recorded; database in memory, so seed again), Chartbrew
+  `9bc9be72` (app never started; run `npm ci` in `server` again), Docmost `ebb783e09` (nine findings, none blocking;
+  setup unfinished; nothing checked). No app code is ported yet. Read `MIGRATION.md` first, then send each session a
+  message.
 - **getby** (`D:\work\ai\getby`): torioki 0.31.1 was merged in with its history, the package renamed to `getby.js`
   in import paths, `package.json` and the workflows. A local commit, **not pushed**, and **never installed, built or
   tested**. Next: `pnpm install`, build, typecheck, lint, test, then push. Do not create a GitHub release before that:
