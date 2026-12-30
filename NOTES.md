@@ -22,8 +22,22 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 
 **Rename:** torioki becomes `getby`, npm package `getby.js` (npm refused `getby`) in step R3a, after the ports and fixes, before publishing.
 
-**Done:** the forks, the clones, the survey, the plan, the start of the three sessions.
+**Done:** the forks, the clones, the survey, the plan, the start of the three sessions, the `getby.js@0.0.1`
+placeholder on npm with its trusted publisher.
 
-**Next step:** wait for the sessions' reports; fix blockers (L), then R2 to R4.
+**Paused by the owner (2026-12-31).** Nothing resumes until the owner says so.
 
-**What did not work:** nothing yet.
+- **The three sessions** were told to stop their agents and containers, commit work in progress locally (no push),
+  and write what is half-done and the next step at the top of their fork's `MIGRATION.md`. Read that first, and check
+  that it was done. To resume, send each session a message.
+- **getby** (`D:\work\ai\getby`): torioki 0.31.1 was merged in with its history, the package renamed to `getby.js`
+  in import paths, `package.json` and the workflows. A local commit, **not pushed**, and **never installed, built or
+  tested**. Next: `pnpm install`, build, typecheck, lint, test, then push. Do not create a GitHub release before that:
+  it publishes to npm. The rest of the brand rename stays in step R3a. Library fixes are still made in torioki and
+  copied over at R3a.
+- Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
+
+**Next step after resuming:** finish getby, wait for the sessions' reports, fix blockers (L), then R2 to R4.
+
+**What did not work:** `D:` is a hard disk and installs and tests are very slow with several running at once; the
+owner keeps the work there. The computer crashed once (bugcheck `0x1A`, memory management, 2026-12-30 22:46).
