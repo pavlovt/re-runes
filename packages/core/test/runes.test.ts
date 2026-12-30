@@ -93,9 +93,20 @@ describe('the Vite plugin', () => {
     // Others are none of its business.
     resolve.mockClear();
     expect(await ask('vuex', '/stores/cart.rune.ts')).toBeNull();
-    expect(await ask('@re-runes/vue', '/app/src/a.rune.ts')).toBeNull();
     expect(await ask('@re-runes/vue', undefined)).toBeNull();
+    expect(await ask('vue', '/x/node_modules/lib/a.js')).toBeNull();
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  test('a file that has no import of the runes is compiled too, and finds the same', async () => {
+    // `export const shop = new Shop()` in a rune file: the compiler adds an import of the package.
+    const plugin = ownRunes('@re-runes/react', 'react', scripts);
+    plugin.configResolved({ root: '/app' });
+    expect(plugin.transform(`import { Shop } from './shop.rune';\nexport const shop = new Shop();`, '/stores/index.rune.ts')).toBeNull();
+    const resolve = resolved({ '/app/index.html': '/app/node_modules' });
+    expect(await plugin.resolveId.call({ resolve }, '@re-runes/react/internal', '/stores/index.rune.ts', {})).toEqual({
+      id: '/app/node_modules/@re-runes/react/internal',
+    });
   });
 
   test('what it finds beside it stays, and packages are left alone', async () => {

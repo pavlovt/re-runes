@@ -154,10 +154,12 @@ interface Resolver {
 /**
  * The Vite plugin that does it, before the compiler. Such a file may be in a package of a workspace
  * where the app's framework is not installed (pnpm), so what the file does not find is looked up
- * from the app: the package `own`, and `framework`, which compiled code imports.
+ * from the app: the package `own`, and `framework`, which compiled code imports. That is for every
+ * file of the project and not only for one with such an import: a rune file that only makes an
+ * object of a class from another file is compiled as well, and gets an import of `own`.
  */
 export function ownRunes(own: string, framework: string, scripts: Scripts) {
-  const files = new Set<string>();
+  const PACKAGE = /[\\/]node_modules[\\/]/;
   let root = '';
   const found = (source: string) => [own, framework].some((name) => source === name || source.startsWith(`${name}/`));
   return {
@@ -167,14 +169,12 @@ export function ownRunes(own: string, framework: string, scripts: Scripts) {
       root = config.root;
     },
     transform(code: string, id: string) {
-      if (/[\\/]node_modules[\\/]/.test(id)) return null;
+      if (PACKAGE.test(id)) return null;
       const out = ownImports(code, own, id.split('?')[0]!, scripts);
-      if (out === code) return null;
-      files.add(id.split('?')[0]!);
-      return { code: out, map: null };
+      return out === code ? null : { code: out, map: null };
     },
     async resolveId(this: Resolver, source: string, importer: string | undefined, options: object): Promise<any> {
-      if (!importer || !found(source) || !files.has(importer.split('?')[0]!)) return null;
+      if (!importer || !found(source) || PACKAGE.test(importer)) return null;
       const skip = { ...options, skipSelf: true };
       const beside = await this.resolve(source, importer, skip);
       // For an optional peer that is not installed Vite gives a module that throws, not nothing.
