@@ -1,5 +1,15 @@
 # @re-runes/core
 
+## 0.19.0
+
+### Minor Changes
+
+- 39cec12: A rune file for several frameworks can use another package's entry for re-runes. `import { bind } from 'torioki/re-runes'` is read as `torioki/re-runes/react`, `torioki/re-runes/vue` or `torioki/re-runes/angular`, whichever framework the app has, as `@re-runes/core/runes` is read as the app's own package. It holds for every `<package>/re-runes`; a relative path is left alone. With torioki it needs 0.31 or later.
+
+### Patch Changes
+
+- 7cdbe59: A value that is read through `createSubscriber` is followed when it sits in a `$state.raw` field of a class. In React `start` never ran for it, so a query or an action of torioki in a class field kept its first value on the page. It holds for a read of the field, of a `$derived` field, of a getter and of a method, for an instance of a component and of a module, and for any plain object with getters in such a field, such as what a factory made. An `$effect` in the class that only reads the value is no longer needed.
+
 ## 0.18.0
 
 ### Minor Changes

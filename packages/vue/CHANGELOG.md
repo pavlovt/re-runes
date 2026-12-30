@@ -1,5 +1,18 @@
 # @re-runes/vue
 
+## 0.19.0
+
+### Minor Changes
+
+- 39cec12: A rune file for several frameworks can use another package's entry for re-runes. `import { bind } from 'torioki/re-runes'` is read as `torioki/re-runes/react`, `torioki/re-runes/vue` or `torioki/re-runes/angular`, whichever framework the app has, as `@re-runes/core/runes` is read as the app's own package. It holds for every `<package>/re-runes`; a relative path is left alone. With torioki it needs 0.31 or later.
+
+### Patch Changes
+
+- Updated dependencies [39cec12]
+- Updated dependencies [7cdbe59]
+  - @re-runes/core@0.19.0
+  - @re-runes/transform@0.19.0
+
 ## 0.18.0
 
 ### Minor Changes
