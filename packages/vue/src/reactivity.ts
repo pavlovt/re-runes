@@ -234,6 +234,18 @@ export class MediaQuery extends core.MediaQuery {
 }
 
 /**
+ * A value read from outside, with `current`, followed while its component lives: what `MediaQuery`
+ * and the window values are built on. `read` gives the value, `start` listens and gets a function to
+ * call on a change, and `fallback` is what the server and hydration give.
+ */
+export class ReactiveValue<T> extends core.ReactiveValue<T> {
+  constructor(...args: ConstructorParameters<typeof core.ReactiveValue<T>>) {
+    super(...args);
+    return follow(this);
+  }
+}
+
+/**
  * Lets runes follow a value from outside. Call the function it returns where the value is
  * read. `start` runs when the first read happens and what it returns runs when the component
  * that made the subscriber goes.

@@ -71,21 +71,20 @@ export class ReactiveMap<K, V> extends Map<K, V> {
   /** Changes when a key is added or removed. */
   readonly #members = signal(0);
 
-  static {
-    // Newer engines have these, and they would not go through `set`.
-    for (const name of ['getOrInsert', 'getOrInsertComputed']) {
-      if (!(name in Map.prototype)) continue;
-      Object.defineProperty(this.prototype, name, {
-        configurable: true,
-        writable: true,
-        value(this: ReactiveMap<unknown, unknown>, key: unknown, other: unknown) {
-          if (!this.has(key)) {
-            this.set(key, name === 'getOrInsert' ? other : (other as (k: unknown) => unknown)(key));
-          }
-          return this.get(key);
-        },
-      });
-    }
+  /**
+   * `Map.prototype.getOrInsert`, on every engine, also one whose `Map` has none: the value of `key`,
+   * which is set to `value` first when the key is new. Through `has`, `set` and `get`, so that it is
+   * followed and guarded as they are (the engine's own would not go through `set`).
+   */
+  getOrInsert(key: K, value: V): V {
+    if (!this.has(key)) this.set(key, value);
+    return this.get(key) as V;
+  }
+
+  /** As `getOrInsert`, with a function that makes the value, called only for a new key. */
+  getOrInsertComputed(key: K, make: (key: K) => V): V {
+    if (!this.has(key)) this.set(key, make(key));
+    return this.get(key) as V;
   }
 
   constructor(entries?: Iterable<readonly [K, V]> | null) {
@@ -564,7 +563,7 @@ export class ReactiveURL extends URL {
   }
 }
 
-export { createSubscriber, MediaQuery } from './subscriber';
+export { createSubscriber, MediaQuery, ReactiveValue } from './subscriber';
 export { entryState, Persisted, persisted, type PersistedOptions } from './persisted';
 export { ResourceGroup, resourceGroup, type ResourceGroupOptions, type ResourceGroupWrite, type ResourceWrite } from './resource-group';
 export { SearchParam, searchParam, type SearchParamOptions } from './search-params';

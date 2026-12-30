@@ -357,3 +357,34 @@ describe('load({ throw: true })', () => {
     await expect(failing.load()).resolves.toBeUndefined();
   });
 });
+
+// M69: `ReactiveValue` is exported, for a value of the app's own with `current`.
+describe('ReactiveValue', () => {
+  it('is followed by Angular, and lets go of its listener when the injector goes', async () => {
+    const { ReactiveValue } = await import('../src/reactivity.ts');
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    let n = 1;
+    const mine = new Set<() => void>();
+    const value = runInInjectionContext(
+      injector,
+      () =>
+        new ReactiveValue(
+          () => n,
+          (update) => {
+            mine.add(update);
+            return () => mine.delete(update);
+          },
+          0,
+        ),
+    );
+    const view = runInInjectionContext(injector, () => computed(() => value.current));
+    expect(view()).toBe(1);
+    expect(mine.size).toBe(1);
+    n = 2;
+    mine.forEach((update) => update());
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(view()).toBe(2);
+    injector.destroy();
+    expect(mine.size).toBe(0);
+  });
+});

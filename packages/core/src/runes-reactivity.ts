@@ -21,12 +21,18 @@ export type {
 } from './reactivity';
 
 // Vue's are not core's, so what is promised is what a `Map` and a `Set` have.
-export interface ReactiveMap<K, V> extends Map<K, V> {}
+export interface ReactiveMap<K, V> extends Map<K, V> {
+  /** The value of `key`, set to `value` first when the key is new. On every engine. */
+  getOrInsert(key: K, value: V): V;
+  /** As `getOrInsert`, with a function that makes the value, called only for a new key. */
+  getOrInsertComputed(key: K, make: (key: K) => V): V;
+}
 export interface ReactiveSet<T> extends Set<T> {}
 export type ReactiveDate = real.ReactiveDate;
 export type ReactiveURL = real.ReactiveURL;
 export type ReactiveURLSearchParams = real.ReactiveURLSearchParams;
 export type MediaQuery = real.MediaQuery;
+export type ReactiveValue<T> = real.ReactiveValue<T>;
 export type Persisted<T> = real.Persisted<T>;
 export type Resource<T, Current extends T | undefined = T | undefined, Source = unknown> = real.Resource<T, Current, Source>;
 export type ResourceGroup = real.ResourceGroup;
@@ -38,6 +44,7 @@ export const ReactiveDate = /* @__PURE__ */ refused<typeof real.ReactiveDate>('R
 export const ReactiveURL = /* @__PURE__ */ refused<typeof real.ReactiveURL>('ReactiveURL');
 export const ReactiveURLSearchParams = /* @__PURE__ */ refused<typeof real.ReactiveURLSearchParams>('ReactiveURLSearchParams');
 export const MediaQuery = /* @__PURE__ */ refused<typeof real.MediaQuery>('MediaQuery');
+export const ReactiveValue = /* @__PURE__ */ refused<typeof real.ReactiveValue>('ReactiveValue');
 export const persisted = /* @__PURE__ */ refused<typeof real.persisted>('persisted');
 export const resource = /* @__PURE__ */ refused<typeof real.resource>('resource');
 export const bindResource = /* @__PURE__ */ refused<typeof real.bindResource>('bindResource');

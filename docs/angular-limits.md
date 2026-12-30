@@ -20,7 +20,7 @@ What `@re-runes/angular` does not do, or does differently from what you might ex
 
 ## Not available
 
-- **`$inspect.trace`** is a compile error. `$effect.tracking()` works: it is `true` while a `$derived`, an effect or a template reads it, and `false` in a constructor, an event handler and inside `untrack`.
+- **`$inspect.trace`** is a compile error, and stays one. It says which value made an effect run. In Angular a number or a string in `$state` is a native signal, which has no name and no public way to ask what changed, so a trace could name only the objects and arrays, and would say nothing for the others. Use `$inspect(a, b)`, which logs each value that you name. `$effect.tracking()` works: it is `true` while a `$derived`, an effect or a template reads it, and `false` in a constructor, an event handler and inside `untrack`.
 - **Redux DevTools** shows an object or an array made by `$state`, not a class instance (its fields are signals). `entryState` works.
 - **No ESLint plugin.**
 

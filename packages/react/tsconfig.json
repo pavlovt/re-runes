@@ -31,5 +31,5 @@
     }
   },
   "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],
-  "exclude": ["test/transform/fixtures"]
+  "exclude": ["test/transform/fixtures", "test/frozen/*.*.*"]
 }

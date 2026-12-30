@@ -540,6 +540,15 @@ From the audit of 0.17.1 (A-6 to A-8). That `ng add` may edit the server config 
 - **Not under a test runner.** A unit test without a DOM looks like a server and has no requests to keep apart, so nothing is said when `VITEST` or `JEST_WORKER_ID` is set, or `NODE_ENV` is `test`. A production server says nothing either: the warning is for the time when the app is written.
 - **The budget of the Angular package went from 8,300 to 8,700 B** for the warning, the root effect of a module-level `$inspect` (M66) and the flags of `stop()` (M66). M70 sets the budgets for 1.0.
 
+### Decisions from M69 (what was left open before 1.0)
+
+The four items that section 11 of the plan of 0.13.0 left open, taken up by the audit of 0.17.1.
+
+- **`$inspect.trace` stays a compile error in Angular** (the owner's decision of 2026-12-30: no trace that is only half true). A trace says which followed value changed. Core's graph can say it for an object or an array, which is core's proxy. A number or a string in `$state` is a native signal: it has no name, and what a consumer read and at which version is in the nodes of `@angular/core/primitives/signals`, whose shape is not public and has changed between major versions. A trace of the objects alone would be silent for the commonest state, and read as "nothing changed". The item is closed.
+- **`ReactiveMap` has `getOrInsert` and `getOrInsertComputed` as methods of its own**, on every engine, and in its types (the shared entry `@re-runes/core/runes/reactivity` too). Before, core defined them only where the engine's `Map` had them, so that the engine's own would not pass by `set`; a type could not promise them. Vue's `ReactiveMap` had them already.
+- **`ReactiveValue` is exported** from the `reactivity` entry of every package: what `MediaQuery` and the window values are built on, for a value of the app's own with `current` and a fallback for the server. In Vue and Angular it is a subclass that reaches the framework through the bridge, as `MediaQuery` is.
+- **Compiled output is frozen at each minor version, and run against the current runtime.** `packages/{react,vue,angular}/test/frozen/src` holds fixtures; `npm run freeze` writes what the compiler of the version gives for them into a folder named after the version; the frozen tests load every folder and run one scenario on each. No plugin of the tests touches those folders, as no bundler plugin touches `node_modules`, and the type check leaves them out. A folder is never changed. The first is 0.18.0, to prove the mechanism (a changed argument or return value of a helper was tried by hand in each runtime, and each failed its test); the promise itself starts at 1.0.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:

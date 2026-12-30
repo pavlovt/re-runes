@@ -28,5 +28,6 @@
       "@re-runes/vue/reactivity/window": ["./src/window.ts"]
     }
   },
-  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
+  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],
+  "exclude": ["test/frozen/*.*.*"]
 }

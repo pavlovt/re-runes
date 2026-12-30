@@ -80,6 +80,7 @@ See [reactivity](reactivity.md) and [`resource`](resource.md). `bindResource`, `
 - `ReactiveURL`
 - `ReactiveURLSearchParams`
 - `MediaQuery`
+- `ReactiveValue`
 - `Persisted`
 - `Resource`
 - `ResourceGroup`
@@ -164,6 +165,7 @@ For a rune file that several frameworks compile: see [One rune file for several 
 - `ReactiveURL`
 - `ReactiveURLSearchParams`
 - `MediaQuery`
+- `ReactiveValue`
 - `persisted`
 - `resource`
 - `resourceGroup`

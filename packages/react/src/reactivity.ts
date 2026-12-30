@@ -14,6 +14,7 @@ export {
   ReactiveMap,
   ReactiveSet,
   ReactiveURL,
+  ReactiveValue,
   ReactiveURLSearchParams,
   bindResource,
   fetchClient,

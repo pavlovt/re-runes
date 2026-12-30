@@ -117,3 +117,35 @@ describe('reactive built-ins from @re-runes/vue/reactivity', () => {
 export function nullDefault() {
   expectTypeOf(searchParam('q', { default: null }).current).toEqualTypeOf<string | null>();
 }
+
+// M69: `ReactiveValue` is exported, for a value of the app's own with `current`.
+describe('ReactiveValue', () => {
+  it('is followed by a component, and lets go of its listener when the component goes', async () => {
+    const { ReactiveValue } = await import('../src/reactivity');
+    const { defineComponent, h } = await import('vue');
+    let n = 1;
+    const mine = new Set<() => void>();
+    const Comp = defineComponent({
+      setup() {
+        const value = new ReactiveValue(
+          () => n,
+          (update) => {
+            mine.add(update);
+            return () => mine.delete(update);
+          },
+          0,
+        );
+        return () => h('p', String(value.current));
+      },
+    });
+    const w = mount(Comp);
+    expect(w.text()).toBe('1');
+    expect(mine.size).toBe(1);
+    n = 2;
+    mine.forEach((update) => update());
+    await nextTick();
+    expect(w.text()).toBe('2');
+    w.unmount();
+    expect(mine.size).toBe(0);
+  });
+});

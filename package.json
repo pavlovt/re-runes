@@ -13,6 +13,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"packages/*/scripts/**/*.mjs\"",
     "size": "node scripts/size.mjs",
+    "freeze": "node scripts/freeze.mjs",
     "website": "node scripts/website.mjs"
   },
   "engines": {

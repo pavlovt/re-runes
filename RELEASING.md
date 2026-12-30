@@ -39,6 +39,14 @@ npm run build
 
 Build so that the tests which read `dist` see the new version (they say "run npm run build" if `dist` is from another one).
 
+For a new minor or major version, freeze what its compilers write:
+
+```powershell
+npm run freeze
+```
+
+It writes the compiled output of the fixtures in `packages/{react,vue,angular}/test/frozen/src` to a folder named after the version, and runs the frozen tests over every folder. Those folders are what holds the promise that code compiled by an earlier version runs on a later runtime, so a folder that exists is never changed or deleted: a test that fails on an old folder is a breaking change of the runtime. A patch version needs no folder, unless it changed what the compiler writes.
+
 Commit the result and push it to `main`. Then start the **Publish** workflow from the repository's Actions tab. It builds, tests, publishes every package whose version is not on npm yet, and pushes the version tags (one for each package).
 
 ## The website

@@ -31,5 +31,6 @@
       "@re-runes/angular/server": ["./src/server.ts"]
     }
   },
-  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
+  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],
+  "exclude": ["test/frozen/*.*.*"]
 }
