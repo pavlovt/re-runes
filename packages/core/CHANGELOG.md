@@ -1,5 +1,12 @@
 # @re-runes/core
 
+## 0.18.0
+
+### Minor Changes
+
+- 97031a7: `resource`: `load({ throw: true })` rejects with what the request threw, so that a loader or a Server Component can log a failed request, answer with an error page, or tell it from an idle source. On the server `error` shows nothing after a failed `load()` (the HTML has to match what the browser shows while it hydrates), and `load()` without the option still gives `undefined` and never rejects. The type of the option is `ResourceLoadOptions`.
+- 1e2373d: `ReactiveValue` is exported from the `reactivity` entry of every package: a value read from outside, with `current`, a listener that runs only while something follows it, and a fallback for the server. It is what `MediaQuery` and the window values are built on. `ReactiveMap` has `getOrInsert` and `getOrInsertComputed` on every engine and in its types, also where the engine's `Map` has none yet.
+
 ## 0.17.2
 
 ### Patch Changes

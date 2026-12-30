@@ -1,5 +1,19 @@
 # @re-runes/angular
 
+## 0.18.0
+
+### Minor Changes
+
+- ac44d62: `ng add @re-runes/angular` adds `provideRunesServer()` to the server config of an app that renders on a server, so that a write to shared state while a request renders is refused without a further step. It finds the file with `provideServerRendering(...)` from the `server` entry of the build, and when it does not recognise the config it changes nothing and prints the two lines to add. In development, a server that renders with no request guard warns once in the terminal.
+- 1e2373d: `ReactiveValue` is exported from the `reactivity` entry of every package: a value read from outside, with `current`, a listener that runs only while something follows it, and a fallback for the server. It is what `MediaQuery` and the window values are built on. `ReactiveMap` has `getOrInsert` and `getOrInsertComputed` on every engine and in its types, also where the engine's `Map` has none yet.
+
+### Patch Changes
+
+- Updated dependencies [97031a7]
+- Updated dependencies [1e2373d]
+  - @re-runes/core@0.18.0
+  - @re-runes/transform@0.18.0
+
 ## 0.17.2
 
 ### Patch Changes
