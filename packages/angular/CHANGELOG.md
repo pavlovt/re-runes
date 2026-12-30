@@ -1,5 +1,16 @@
 # @re-runes/angular
 
+## 0.17.2
+
+### Patch Changes
+
+- d60d615: `$inspect` at module level of a rune file logs. It threw NG0203 in a development build, because `afterRenderEffect` needs an injection context, so the module did not load.
+- d60d615: `stop()` of `$effect.root` does what core does when one of its effects calls it. An effect whose own cleanup stops the root does not run once more, and the cleanup of a run that stops the root is run. In Vue, a cleanup that throws no longer leaves the later effects running in a development build (the first error is thrown when all are stopped), and the cleanup of the root runs untracked.
+- Updated dependencies [d60d615]
+- Updated dependencies [e7581aa]
+  - @re-runes/core@0.17.2
+  - @re-runes/transform@0.17.2
+
 ## 0.17.1
 
 ### Patch Changes

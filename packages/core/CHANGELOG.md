@@ -1,5 +1,11 @@
 # @re-runes/core
 
+## 0.17.2
+
+### Patch Changes
+
+- d60d615: Devtools: jumping to a state with an array of more than about 100,000 items no longer throws a `RangeError`.
+
 ## 0.17.1
 
 ### Patch Changes

@@ -4,6 +4,6 @@ Goal: every item of `notes/AUDIT-PLAN-2026-12-30.md` (M65 to M70), then 0.17.2 a
 
 Owner's answers (2026-12-30): `load({ throw: true })`; `ng add` may edit the server config; I run `changeset version`, push and update the website, the owner starts Publish; `$inspect.trace` in Angular stays a compile error if it can only be half true.
 
-Done: M65 (`e7581aa`).
+Done: M65 (`e7581aa`), M66 (`d60d615`), version 0.17.2 (pushed; the owner starts Publish).
 
-Next: M66 (A-3 `$inspect` at module level in Angular, SEC-5 devtools splice, the four Lows of `stop()`), then the release 0.17.2.
+Next: M67 (`load({ throw: true })`), M68, M69, M70, then 0.18.0.
