@@ -17,8 +17,11 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 - Docker may be used for the backends. Project names `mig-umami`, `mig-chartbrew`, `mig-docmost`; the Hino containers
   that run are not touched.
 
-**Done:** the forks, the clones, the survey, the plan.
+- A new feature that `POST` invalidation or infinite lists need is built first, without stopping (releases still wait).
+- Three sessions, one per app; this repository's session (Sonnet) coordinates and does the library fixes.
 
-**Next step:** G1 of the plan (each app runs as it is, with seed data). Not started: the owner has not said to start.
+**Done:** the forks, the clones, the survey, the plan, the start of the three sessions.
+
+**Next step:** wait for the sessions' reports; fix blockers (L), then R2 to R4.
 
 **What did not work:** nothing yet.

@@ -26,12 +26,14 @@ The numbers are counts of text matches made on 2026-12-30, good for size, not ex
 2. **Docmost's `ee/`** is migrated too, and **never pushed**: its licence forbids distributing it.
 3. **Findings:** each gets a failing test and a line in the findings file. One that blocks the migration is fixed in the library at once. The rest wait for the owner after the report.
 4. **Branch:** the work is on a branch `re-runes` of each fork. `main` stays equal to upstream.
+5. **A missing feature for `POST` invalidation or infinite lists** that stops the rest is built first, in the library, and the work goes on: no stop for the owner (D1). Releases still wait for the owner.
+6. **Three sessions,** one for each app, run at the same time. A fourth, the coordinator, does the library work (milestone L), R2, R3 and R4. The subagents are started as this plan says. The coordinator runs on Sonnet; the steps that name Fable run on Fable.
 
 ## 3. Rules for every step
 
 - **The libraries are installed as a user gets them:** from npm, at the published version. After a blocker is fixed, the fork uses a tarball of the fixed build (`npm pack`) until the owner releases it; the report lists every such place.
 - **No release without the owner's word.** A fix in re-runes follows its `CLAUDE.md`: the test that fails first, the hostile matrix for a new way to follow state, both transforms checked, a changeset. A fix in torioki follows torioki's.
-- **Findings file:** `notes/MIGRATION-FINDINGS.md`, one entry as it is found: an id (`F-1`), the library, the app and file, what happened, the smallest input that shows it, the path of the failing test, whether it blocked, and what was done (fixed, worked around how, or left).
+- **Findings file:** each app session writes `MIGRATION-FINDINGS.md` in its fork (ids `U-1`, `C-1`, `D-1`), and the coordinator joins them in `notes/MIGRATION-FINDINGS.md`. One entry as it is found: an id, the library, the app and file, what happened, the smallest input that shows it, the path of the failing test, whether it blocked, and what was done (fixed, worked around how, or left).
   Three kinds, kept apart: **bug** (the library does the wrong thing), **cannot replace** (the app needs what the library does not have, with the reason and the change that would make it possible), **rough** (it works, but the code got worse than before, or the docs led the wrong way).
 - **Never weaken the app to make the port pass.** A behaviour that is lost is a finding, not a deletion. A test of the app that is rewritten keeps what it checks.
 - **One writer for a set of files.** Agents work in batches by folder that do not overlap. Library fixes go one at a time.
@@ -69,7 +71,9 @@ Written before the work, so that the report can say which guesses were right. Ea
 
 ## 5. The milestones
 
-The order is Umami, Chartbrew, Docmost: the smallest state first, the hardest API last, so that the pattern and the first fixes exist before the largest app. The three can also run as three sessions at once, one per fork, since they share no files; library fixes then go through one session.
+The three apps run at the same time, one session each, since they share no files. An app session does not edit re-runes or torioki: it sends a blocker to the coordinator, with the smallest input that shows it, and goes on with what does not depend on it. The baseline and the findings of each app are in its own fork (`MIGRATION-BASELINE.md`, `MIGRATION-FINDINGS.md`).
+
+**Ports,** so that the three do not collide with each other or with the Hino containers that run (5432, 6379, 6391, 8035, 1035, 9000, 9001, 55449): Umami uses 31xx (app 3100, Postgres 3132), Chartbrew 32xx (client 3200, API 3201, database 3232, Redis 3279), Docmost 33xx (client 3300, API 3301, collaboration 3302, Postgres 3332, Redis 3379).
 
 ### G: the ground
 
@@ -107,7 +111,7 @@ The order is Umami, Chartbrew, Docmost: the smallest state first, the hardest AP
 | Step | What | Agent, effort | Done when |
 | :--- | :--- | :--- | :--- |
 | D0 | **Two branches, one of them local for ever.** `re-runes` holds the AGPL part and is pushed. `re-runes-ee` is cut from it, holds the changes to `apps/client/src/ee/` and `packages/ee`, and can never be pushed: its push remote is set to a name that does not exist, and a `pre-push` hook of the clone refuses any push whose diff against `upstream/main` touches an `ee` path. On `re-runes`, `ee/` still reads the old atoms and hooks, so a thin layer keeps their names alive there (D6 removes it on the local branch only). | Fable, high | A push of `re-runes-ee` fails, tried once. `git diff upstream/main re-runes --stat -- '*/ee/*'` is empty. |
-| D1 | **The client and the hard questions, before any bulk work.** One torioki client over the app's axios instance's job (cookies, the redirect on 401, the workspace header). Then, each by hand on one real feature: a `POST` that reads (X1), a write that makes reads old (X2), an optimistic write, a `setQueryData` from a socket event (X4, X7), a Suspense boundary (X5), and one infinite list (X3). | Fable, xhigh | Each of X1 to X5 and X7 has an answer: the pattern in `MIGRATION.md`, or a finding. **The owner is asked here** if X2 or X3 turns out to need a new feature before the rest can go on: that is the one planned stop. |
+| D1 | **The client and the hard questions, before any bulk work.** One torioki client over the app's axios instance's job (cookies, the redirect on 401, the workspace header). Then, each by hand on one real feature: a `POST` that reads (X1), a write that makes reads old (X2), an optimistic write, a `setQueryData` from a socket event (X4, X7), a Suspense boundary (X5), and one infinite list (X3). | Fable, xhigh | Each of X1 to X5 and X7 has an answer: the pattern in `MIGRATION.md`, or a finding. If X2 or X3 needs a new feature before the rest can go on, it is asked of the coordinator and built first (L2), without stopping for the owner. |
 | D2 | **The atoms outside `ee/`** (54): plain atoms and `atomWithStorage` to rune files and `persisted`, reading what is stored today (X6); the 123 uses of a store outside React. | Opus, high | No import of `jotai` is left outside `ee/` and the layer of D0. |
 | D3 | **The data layer outside `ee/`,** by feature folder (`auth`, `user`, `workspace`, `space`, `page` and its tree, `comment`, `search`, `share`, `attachment`, `notification`, the rest), one commit each with the smoke flows green. | Sonnet, medium, one batch at a time; Opus, high for `page` and its tree | No import of `@tanstack/react-query` is left outside `ee/` and the layer. |
 | D4 | **The 211 tests outside `ee/`** that mock atoms or the query client, kept in what they check. | Sonnet, medium | The count of tests is the baseline's, and they pass. |
@@ -134,7 +138,7 @@ Not a phase: it happens when a step stops. Each is one commit in re-runes or tor
 | Step | What | Agent, effort | Done when |
 | :--- | :--- | :--- | :--- |
 | L1 | The smallest input that shows the blocker, as a test that fails in the library. If it passes, the fault is the port's and the finding is dropped. | Opus, high | The test fails for the stated reason. |
-| L2 | The fix, with the checks of that repository, and the decision in `DESIGN.md` if it settles a question. A fix that adds public API is not made: it is a proposal in the findings file, and the app is worked around or the step waits for the owner. | Opus, high; Fable reads the diff before the commit | The suite, type check, lint and size pass. |
+| L2 | The fix, with the checks of that repository, and the decision in `DESIGN.md` if it settles a question. A fix that adds public API is not made: it is a proposal in the findings file, and the app is worked around or the step waits for the owner. Excepted: the features of decision 5, which are made. | Opus, high; Fable reads the diff before the commit | The suite, type check, lint and size pass. |
 | L3 | The fork takes the fixed build as a tarball and the step goes on. | Sonnet, low | The step that stopped is green. |
 
 ### R: the review and the report
@@ -159,4 +163,4 @@ Not a phase: it happens when a step stops. Each is one commit in re-runes or tor
 
 ## 7. Size of the work
 
-This is many sessions, not one. A rough split: the ground a tenth, Umami a tenth, Chartbrew a quarter, Docmost two fifths, the breaking and the report the rest. The planned stop for the owner is D1. Others are a blocker that needs new public API, a release, and R4.
+This is many sessions, not one. A rough split: the ground a tenth, Umami a tenth, Chartbrew a quarter, Docmost two fifths, the breaking and the report the rest. Stops for the owner: a blocker that needs new public API other than the two of decision 5, a release, and R4.
