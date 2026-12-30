@@ -11,6 +11,8 @@ import { ErrorBoundary, renders } from '../helpers';
 import {
   DerivedReader,
   EffectReader,
+  HeldFactoryReader,
+  HeldFieldReader,
   LocalDerivedReader,
   ModuleReader,
   Suspend,
@@ -30,6 +32,8 @@ const KINDS: Record<Kind, Reader> = {
   derived: DerivedReader,
   localDerived: LocalDerivedReader,
   effect: EffectReader,
+  heldField: HeldFieldReader,
+  heldFactory: HeldFactoryReader,
 };
 
 beforeEach(() => {

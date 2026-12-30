@@ -10,7 +10,9 @@ import {
   WatchedSignal,
   batch,
   computed,
+  currentEpoch,
   currentObserver,
+  enqueue,
   hasRead,
   isTracking,
   signal,
@@ -514,10 +516,29 @@ class Handler implements ProxyHandler<object> {
  * field is not computed here, and an instance inside an array is not seen. A `#private` field counts
  * once a component has read it while rendering (through a getter or a method): only then does
  * something outside the class show what it holds.
+ *
+ * A plain object with getters in a rune field (a value that `createSubscriber` follows, a factory's
+ * object) is followed as a component follows one of a module: by what its getters read. That is once
+ * a component has read the field while rendering, whether it is private or not. Nothing links such an
+ * object to the instance, so a change of what they read is passed on from here.
  */
 class HoldingSignal extends Signal<number> {
   private readonly relay = { notify() {} };
-  private held = new Set<WatchedSignal>();
+  private held = new Set<Source<unknown>>();
+  /** The objects with getters among them. */
+  private outside: Outside = [];
+  private checkedAt = -1;
+  /** Hears of a change of what the getters read, and tells the instances once the batch is done. */
+  private readonly outsideRelay = {
+    queued: false,
+    notify() {
+      enqueue(this);
+    },
+    flush: () => {
+      this.outsideRelay.queued = false;
+      passOn(this.outside);
+    },
+  };
 
   constructor(private readonly meta: () => Meta) {
     super(0);
@@ -526,31 +547,68 @@ class HoldingSignal extends Signal<number> {
   /** Follows what is held now: new ones first, so that one that stays is not stopped and started. */
   follow(): void {
     if (this.subs.size === 0) return;
-    const now = new Set<WatchedSignal>();
-    collectHeld(this.meta(), new Set(), now);
-    for (const version of now) {
-      if (this.held.has(version)) continue;
-      version.subscribe(this.relay);
-      this.held.add(version);
+    const now = new Set<Source<unknown>>();
+    this.outside = [];
+    collectHeld(this.meta(), new Set(), now, this.outside);
+    for (const [view] of this.outside) now.add(view);
+    for (const source of now) {
+      if (this.held.has(source)) continue;
+      // Its getters are read first: what they read is what it subscribes to.
+      source.refresh();
+      source.subscribe(this.relayOf(source));
+      this.held.add(source);
     }
-    for (const version of this.held) {
-      if (now.has(version)) continue;
-      this.held.delete(version);
-      version.unsubscribe(this.relay);
+    for (const source of this.held) {
+      if (now.has(source)) continue;
+      this.held.delete(source);
+      source.unsubscribe(this.relayOf(source));
     }
+    // What changed between the render and now.
+    passOn(this.outside);
+  }
+
+  /** While nobody follows the instance, a change of what the getters read is found when it is read again. */
+  override refresh(): void {
+    if (!readsOutside || this.subs.size > 0 || this.checkedAt === currentEpoch()) return;
+    const outside: Outside = [];
+    collectHeld(this.meta(), new Set(), new Set(), outside);
+    passOn(outside, true);
+    this.checkedAt = currentEpoch();
+  }
+
+  /** A new version that nobody is told of. */
+  renew(): void {
+    this.bumpVersion();
+  }
+
+  private relayOf(source: Source<unknown>) {
+    return source instanceof Computed ? this.outsideRelay : this.relay;
   }
 
   private release(): void {
-    const held = this.held;
+    const { held } = this;
     this.held = new Set();
-    for (const version of held) version.unsubscribe(this.relay);
+    this.outside = [];
+    let failure: { error: unknown } | null = null;
+    for (const source of held) {
+      try {
+        source.unsubscribe(this.relayOf(source));
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
   }
 
   protected override watched(): void {
     try {
       this.follow();
     } catch (error) {
-      this.release();
+      try {
+        this.release();
+      } catch {
+        // The first error is the one to report.
+      }
       throw error;
     }
   }
@@ -560,25 +618,119 @@ class HoldingSignal extends Signal<number> {
   }
 }
 
-/** Counts the reads by a computed of a `#private` field that holds an instance and that is not marked. */
+/** Plain objects with getters, by what these read, each with the instance that holds it. */
+type Outside = [view: Computed<object>, holder: Meta][];
+
+/** Whether a component has read such an object of an instance. In most apps none has, and nothing is looked for. */
+let readsOutside = false;
+
+/**
+ * Gives the holders of what has changed a new version, so that render gets a new view of them. In
+ * silence when nobody follows them: that may be in the middle of a render.
+ */
+function passOn(outside: Outside, silent = false): void {
+  if (outside.length === 0) return;
+  batch(() => {
+    for (const [view, holder] of outside) {
+      view.refresh();
+      const heard = (holder.heard ??= new WeakMap());
+      const before = heard.get(view);
+      if (before === view.version) continue;
+      heard.set(view, view.version);
+      if (before === undefined) continue;
+      if (!silent) {
+        invalidate(holder);
+        continue;
+      }
+      visitAncestors(holder, (meta) => {
+        meta.frozen = null;
+        if (meta.version instanceof HoldingSignal) meta.version.renew();
+        return false;
+      });
+    }
+  });
+}
+
+/** Whether a plain object has getters, itself or in a plain object in it. Nothing in it is watched, so it is looked at once. */
+const withGetters = new WeakMap<object, boolean>();
+
+function hasGetters(value: unknown): value is object {
+  if (!isPlain(value) || Array.isArray(value) || metaOf(value)) return false;
+  const known = withGetters.get(value);
+  if (known !== undefined) return known;
+  // In a cycle, the object that is being looked into adds nothing.
+  withGetters.set(value, false);
+  const found = Object.keys(value).some((key) => {
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key)!;
+    return descriptor.get !== undefined || hasGetters(descriptor.value);
+  });
+  withGetters.set(value, found);
+  return found;
+}
+
+const getterViews = new WeakMap<object, Computed<object>>();
+
+/** Changes when anything changes that the getters of `value` read, or state that they give. */
+function getterView(value: object): Computed<object> {
+  let view = getterViews.get(value);
+  if (!view) {
+    view = computed(() => {
+      withSnapshots(() => readGetters(value, new Set()));
+      // A new one, so that each change of what was read is a new version.
+      return {};
+    });
+    getterViews.set(value, view);
+  }
+  return view;
+}
+
+function readGetters(value: object, seen: Set<object>): void {
+  if (seen.has(value)) return;
+  seen.add(value);
+  for (const key of Object.keys(value)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key)!;
+    if (!descriptor.get) {
+      if (hasGetters(descriptor.value)) readGetters(descriptor.value, seen);
+      continue;
+    }
+    try {
+      frozenView((value as Record<string, unknown>)[key]);
+    } catch {
+      // Whoever reads this one gets the error. What it read before that counts.
+    }
+  }
+}
+
+/** Counts the reads by a computed of a field that a render has to mark (`isUnread`). */
 let computedReads = 0;
 
-/** The instances with a `#private` field that a render read first, until the next commit. Weakly: it may not come. */
+/** The instances with a field that a render marked, until the next commit. Weakly: it may not come. */
 const readHidden = new Set<WeakRef<Meta>>();
 
-/** Whether `field` is a `#private` one that holds an instance and that is not marked. A server has no commits. */
+/**
+ * Whether `field` is not marked, and holds what is followed only once a render has read it: an instance in
+ * a `#private` field, or a plain object with getters. A server has no commits.
+ */
 function isUnread(field: FieldSignal<unknown>): boolean {
-  return !SERVER && field.isPrivate && metaOf(field.peek())?.fields !== undefined && !field.meta.hidden?.has(field);
+  if (SERVER || field.meta.hidden?.has(field)) return false;
+  const value = field.peek();
+  return (field.isPrivate && metaOf(value)?.fields !== undefined) || hasGetters(value);
 }
 
 /**
- * Notes that a render read a `#private` field. The mark stays, also of a render that was thrown away
+ * Notes that a render read such a field. The mark stays, also of a render that was thrown away
  * and for a component that does not read it: what is marked is started only by a commit, and only
  * while the instance is followed. React Compiler may skip the read the next time, so it is not taken
  * back.
  */
 function markRead(field: FieldSignal<unknown>): void {
   (field.meta.hidden ??= new Set()).add(field);
+  const value = field.peek();
+  if (hasGetters(value)) {
+    readsOutside = true;
+    // What this render shows is what the version of the instance stands for.
+    passOn([[getterView(value), field.meta]], true);
+  }
   readHidden.add(field.meta.ref);
   Source.afterSubscribe = followRead;
 }
@@ -598,20 +750,27 @@ function followRead(): void {
   }
 }
 
-/** The versions that run while followed, of the instances held in the rune fields of `meta`, however deep. */
-function collectHeld(meta: Meta, seen: Set<Meta>, out: Set<WatchedSignal>): void {
+/**
+ * The versions that run while followed, of the instances held in the rune fields of `meta`, however deep.
+ * To `outside` go the plain objects with getters in the fields that a render has read.
+ */
+function collectHeld(meta: Meta, seen: Set<Meta>, out: Set<Source<unknown>>, outside: Outside): void {
   if (seen.has(meta)) return;
   seen.add(meta);
-  for (const source of [...(meta.fields?.values() ?? []), ...(meta.hidden ?? [])]) {
+  for (const source of new Set([...(meta.fields?.values() ?? []), ...(meta.hidden ?? [])])) {
     if (!(source instanceof FieldSignal)) continue;
-    const held = metaOf(source.peek());
-    if (!held?.fields) continue;
-    if (held.version instanceof WatchedSignal) out.add(held.version);
-    collectHeld(held, seen, out);
+    const value: unknown = source.peek();
+    const held = metaOf(value);
+    if (held?.fields) {
+      if (held.version instanceof WatchedSignal) out.add(held.version);
+      collectHeld(held, seen, out, outside);
+    } else if (meta.hidden?.has(source) && hasGetters(value)) {
+      outside.push([getterView(value), meta]);
+    }
   }
 }
 
-/** After a rune field was set to or from an instance: the holders of it, and theirs, follow what they hold now. */
+/** After a rune field was set to or from an instance or an object with getters: the holders of it, and theirs, follow what they hold now. */
 function refollow(meta: Meta, onError?: (error: unknown) => void): void {
   visitAncestors(meta, (holder) => {
     try {
@@ -810,13 +969,15 @@ export function proxyVersion(value: unknown): Signal<number> | undefined {
  * told, so that all of `value` has to be followed: an array, a getter or a
  * method (which may read any key), a `$derived` field, a reactive built-in.
  */
-export function keySources(value: unknown, keys: readonly string[]): Signal<unknown>[] | null {
+export function keySources(value: unknown, keys: readonly string[]): Source<unknown>[] | null {
   const meta = metaOf(value);
   if (!meta || Array.isArray(meta.target)) return null;
-  const out: Signal<unknown>[] = [];
+  const out: Source<unknown>[] = [];
   const below = (held: unknown) => {
     const version = metaOf(held)?.version;
     if (version) out.push(version);
+    // What its getters read. A server renders once, and follows nothing.
+    else if (!SERVER && hasGetters(held)) out.push(getterView(held));
   };
   for (const key of keys) {
     if (meta.fields) {
@@ -943,7 +1104,7 @@ class FieldSignal<T> extends Signal<T> {
       readHook?.(this.meta, this);
       checkHeld(this.meta.target);
     }
-    if (this.isPrivate && isUnread(this)) {
+    if (typeof value === 'object' && value !== null && isUnread(this)) {
       const observer = currentObserver();
       if (observer instanceof Computed) computedReads++;
       else if (!observer && rendering()) markRead(this);
@@ -963,7 +1124,7 @@ class FieldSignal<T> extends Signal<T> {
       link(value, this.meta);
       super.set(value);
       invalidate(this.meta);
-      if (metaOf(previous) || metaOf(value)) refollow(this.meta);
+      if ([previous, value].some((held) => metaOf(held) || hasGetters(held))) refollow(this.meta);
     });
     return next;
   }

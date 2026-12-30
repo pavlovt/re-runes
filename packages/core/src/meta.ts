@@ -24,8 +24,13 @@ export interface Meta {
   root?: WeakRef<Meta>;
   /** Set for an instance of a class with rune fields: its public ones. */
   fields?: Map<string, { get(): unknown; peek(): unknown }>;
-  /** The `#private` fields that held an instance when a component read them while rendering. */
+  /**
+   * The fields that what they hold is followed through once a component has read them while rendering:
+   * a `#private` one that held an instance, and any that held a plain object with getters.
+   */
   hidden?: Set<{ peek(): unknown }>;
+  /** For the plain objects with getters in those: the version of what the getters read that `version` is up to date with. */
+  heard?: WeakMap<object, number>;
   /** Called after each change of this object or anything below it. */
   onChange?: () => void;
 }

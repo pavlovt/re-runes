@@ -1,9 +1,9 @@
 // The readers of the hostile matrix: one component per way of following state.
 // Each renders `<p data-reader={kind}>` with what it shows for `shared.n`.
 import { use } from 'react';
-import { $derived, $effect } from '@re-runes/react';
+import { $derived, $effect, useFactory } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { shared, theme, view } from './hostile-store.rune';
+import { Held, held, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
@@ -37,6 +37,21 @@ export function EffectReader({ id, slow }: Props) {
   });
   useMaybeSlow(id, shared.n, slow);
   return <p data-reader="effect">{shared.n}</p>;
+}
+
+/** An object with getters in a field of an instance of a module. */
+export function HeldFieldReader({ id, slow }: Props) {
+  useRenderCount(id);
+  useMaybeSlow(id, held.open.n, slow);
+  return <p data-reader="heldField">{held.open.n}</p>;
+}
+
+/** The same in private fields, through a getter and a `$derived` field, of an instance of the component. */
+export function HeldFactoryReader({ id, slow }: Props) {
+  useRenderCount(id);
+  const own = useFactory(() => new Held());
+  useMaybeSlow(id, own.hidden, slow);
+  return <p data-reader="heldFactory">{`${own.hidden} ${own.tripled}`}</p>;
 }
 
 /** Reads state, then suspends if given a promise. */

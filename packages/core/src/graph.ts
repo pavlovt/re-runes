@@ -29,6 +29,8 @@ let activeObserver: Observer | null = null;
 let batchDepth = 0;
 let flushing = false;
 let epoch = 0; // bumped on every signal write
+/** Changes with every signal write: while it is the same, nothing that was up to date is out of date. */
+export const currentEpoch = (): number => epoch;
 /** The effect that is running, even where `untrack` hides it from `activeObserver`. */
 let runningEffect: EffectNode | null = null;
 // How often one effect may run in a single flush before we call it a cycle.

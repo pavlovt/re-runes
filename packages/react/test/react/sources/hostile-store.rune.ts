@@ -1,6 +1,6 @@
 // State for the hostile matrix (runes/hostile.test.tsx): one value that every kind of reader follows.
 import { $derived, $state } from '@re-runes/react';
-import { persisted } from '@re-runes/react/reactivity';
+import { createSubscriber, persisted } from '@re-runes/react/reactivity';
 
 export const shared = $state({ n: 0 });
 
@@ -12,12 +12,39 @@ export const view = {
   },
 };
 
+// A value read through getters, in fields of a class. It is state and not from outside: a change from
+// outside before anything listens is one that nobody can hear of, and so the row of the time slices
+// could not hold. `outside-held.test.tsx` has the values of `createSubscriber`.
+const outside = () => {
+  const subscribe = createSubscriber(() => {});
+  return {
+    get n() {
+      subscribe();
+      return shared.n;
+    },
+  };
+};
+
+export class Held {
+  open = $state.raw(outside());
+  #hidden = $state.raw(outside());
+  #counted = $state.raw(outside());
+  tripled = $derived.by(() => this.#counted.n * 3);
+  get hidden() {
+    return this.#hidden.n;
+  }
+}
+
+export const held = new Held();
+
 /** What each kind of reader shows for a value of `n`. */
 export const shows = {
   module: (n: number) => n,
   derived: (n: number) => n * 2,
   localDerived: (n: number) => n + 100,
   effect: (n: number) => n,
+  heldField: (n: number) => n,
+  heldFactory: (n: number) => `${n} ${n * 3}`,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');

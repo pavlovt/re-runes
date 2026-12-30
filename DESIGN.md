@@ -559,6 +559,18 @@ From the audit of 0.17.1 (A-4): two packages had under 1% of room, so the next f
 - **The budget is of the package, not of what an app ships.** It sums every ES module file of `dist`. In `@re-runes/react` the largest file (25.6 kB of the 49.2) is the compiler, which runs in the build and reaches no browser; the runtime chunk is 9 kB. So no weight was taken out of the React runtime: a look at where the bytes are found none that is the runtime's to give. What an app pays is held by the tree-shaking tests (`side-effects.test.ts`, the bundler tests), which fail when an unused export is kept.
 - **`npm run size` prints the room that is left**, in bytes and percent, so that a package that nears its budget is seen before it fails.
 
+### Decisions after M70: a value of `createSubscriber` in a field of a class
+
+Found in an app with a query of torioki in a class field: `start` never ran, and the component kept the first value.
+
+- **A plain object with getters in a `$state.raw` field is followed by what its getters read**, as one of a module or of a factory is. A component follows an instance through its version. A held instance passes its changes on to that version, and a plain object had nothing that did, so what its getters read reached nobody: a value of `createSubscriber`, and also the state of a factory's object. `HoldingSignal` (`proxy.ts`) now follows a computed of the getters (`getterView`) while the instance is followed, and gives the instance a new version after each change. A new version and not a subscription of the component, because React Compiler and `memo` go by the identity of the view: with a subscription alone, a method's result and a `memo` child would stay old.
+- **Once a component has read the field, private or not** (`markRead`, as for an instance in a `#private` field). `start` runs for the first reader, so an object that only a handler uses, or that no component has read yet, starts nothing. All getters of the object count then, as for one of a module.
+- **The mark goes by the field.** An object that replaces another is followed at once, the old one stops, and a write to another field stops nothing.
+- **While nobody follows the instance, `refresh()` looks** whether the getters would give something else, and renews the version without telling anyone, since that is in the middle of a render. An app with no such field pays one test of a flag.
+- **A component that reads single keys of an instance of a module** (`keySources`) follows the getters themselves.
+- **Left out:** an object with getters in a `$state` field, which is deep state (a form with a getter for its full name is the common case, and would be computed and followed twice); a getter or a method of the class that calls `subscribe` itself, which is state outside the instance; an object of a class with no runes. `docs/limits.md` names them. Vue and Angular follow all of these, as a read reaches their own reactivity there (`outside-held.test.ts` of each).
+- Tests: `runes/outside-held.test.tsx`, core `outside-held.test.ts`, and the kinds `heldField` and `heldFactory` of the hostile matrix.
+
 ## Build integration
 
 Neither a Babel plugin nor an SWC plugin:
@@ -649,7 +661,7 @@ What the audit of 0.7.0 found (AUDIT.md) clustered in a few places where a passi
 
 ### The hostile matrix
 
-`packages/react/test/react/runes/hostile.test.tsx` crosses every way a component can follow state (`KINDS`: module state, a module `$derived`, a component `$derived`, an `$effect`) with every situation that has broken one: StrictMode, a write inside `startTransition` with a reader that mounts in it, a boundary that suspended on mount, an error boundary showing its fallback, two roots, a write between time slices, and a second root hydrating. Each ends with the same three checks: all readers agree with the state, nothing renders after unmount, and state can be written again. It runs with and without React Compiler. A new kind of reader goes in `KINDS` and `shows`, and a new situation is one more `test` in the `describe.each`; both are cheap, and every other row then covers the new one.
+`packages/react/test/react/runes/hostile.test.tsx` crosses every way a component can follow state (`KINDS`: module state, a module `$derived`, a component `$derived`, an `$effect`, an object with getters in a field of a class) with every situation that has broken one: StrictMode, a write inside `startTransition` with a reader that mounts in it, a boundary that suspended on mount, an error boundary showing its fallback, two roots, a write between time slices, and a second root hydrating. Each ends with the same three checks: all readers agree with the state, nothing renders after unmount, and state can be written again. It runs with and without React Compiler. A new kind of reader goes in `KINDS` and `shows`, and a new situation is one more `test` in the `describe.each`; both are cheap, and every other row then covers the new one.
 
 A write made while a boundary is suspended on an update is not in the matrix: in jsdom, under `act`, plain `useSyncExternalStore` readers never reveal the boundary after it resolves either, with or without runes (checked with a probe when the matrix was written). So the suspended row suspends on mount and writes after the boundary resolves. Revisit it with a browser test if that ever matters.
 
