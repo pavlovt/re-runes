@@ -711,6 +711,17 @@ Models and effort are as section 7 of [AUDIT-PLAN-2026-12-19-0.13.0.md](notes/AU
 
 Left out: one import name for torioki that every plugin reads as its own entry (`torioki/re-runes`), as `@re-runes/core/runes` is read. A shared rune file would need it, since `bind` is imported from the entry of one framework. It is proposed and not asked for. Also left out: a client that is registered once for the whole app, so that no `api.ts` exports `resource` (a module-level singleton, with the two-copies problem, and one client for each app), and a `$query` rune (the runes are Svelte's names).
 
+## Phase 9 — what the audit of 0.17.1 asked for (2026-12-30)
+
+The audit is [notes/AUDIT-2026-12-30.md](notes/AUDIT-2026-12-30.md), and the plan with the steps of each milestone is [notes/AUDIT-PLAN-2026-12-30.md](notes/AUDIT-PLAN-2026-12-30.md). Planned, not started.
+
+- **M65** — a type check of compiled output for Angular, and `typeof` of a rune variable in every type position.
+- **M66** — `$inspect` at module level in Angular, the `splice` of the devtools, the four Lows of `stop()` in Vue and Angular. Then 0.17.2.
+- **M67** — a failed `load()` that the server can see.
+- **M68** — `ng add` adds `provideRunesServer()`, and a warning when a server renders with no request guard.
+- **M69** — left open before 1.0: `$inspect.trace` in Angular, `ReactiveMap.getOrInsert` in the types, `ReactiveValue` exported, frozen compiled output.
+- **M70** — the size budgets. Then 0.18.0.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
