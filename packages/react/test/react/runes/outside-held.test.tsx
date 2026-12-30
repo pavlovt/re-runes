@@ -144,3 +144,32 @@ test('a plain object over state of its own, in a field', () => {
   fireEvent.click(screen.getByTestId('n'));
   expect(text()).toBe('1');
 });
+
+test.each([
+  ['a $derived list', <C.ListsDerived from={own()} />],
+  ['a field', <C.ListsField from={own()} />],
+  ['a method', <C.ListsCall from={own()} />],
+  ['a $derived list after a read above it', <C.ListsAfterReading from={own()} />],
+  ['a $derived list with an effect that reads the value', <C.ListsWithEffect from={own()} />],
+] as const)('in a list that captures the instance, through %s', (_, element) => {
+  const { from } = element.props;
+  render(element);
+  expect(text()).toBe('00');
+  write(from, 1);
+  expect(text()).toBe('11');
+  write(from, 2);
+  expect(text()).toBe('22');
+});
+
+test.each([
+  ['a $derived list', <C.ListsSteps from={own()} />],
+  ['a field', <C.ListsStep from={own()} />],
+  ['a method', <C.ListsStepCall from={own()} />],
+] as const)('in a list that captures the instance, state of its own through %s', (_, element) => {
+  render(element);
+  expect(text()).toBe('00');
+  fireEvent.click(screen.getByTestId('n').firstElementChild!);
+  expect(text()).toBe('11');
+  fireEvent.click(screen.getByTestId('n').firstElementChild!);
+  expect(text()).toBe('22');
+});

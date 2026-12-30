@@ -130,3 +130,31 @@ export const shared = own('shared');
 export const store = new Field(shared);
 export const sharedGetter = own('shared getter');
 export const getterStore = new Getter(sharedGetter);
+
+/** A page of an app: a list derived from the value and a method over it, and the same over state of the class. */
+export class Page {
+  work;
+  step = $state(0);
+  columns = $derived.by(() => ['a', 'b'].map((name) => ({ name, n: this.work.n })));
+  steps = $derived.by(() => ['a', 'b'].map((name) => ({ name, n: this.step })));
+  constructor(from: Own) {
+    this.work = $state.raw(from.value);
+  }
+  count() {
+    return this.work.n;
+  }
+  stepCount() {
+    return this.step;
+  }
+  add() {
+    this.step++;
+  }
+}
+
+/** With an effect of the class that reads the value too, as an app had to have before. */
+export class PageWithEffect extends Page {
+  constructor(from: Own) {
+    super(from);
+    $effect(() => void this.work.n);
+  }
+}

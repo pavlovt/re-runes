@@ -45,6 +45,7 @@ export const shows = {
   effect: (n: number) => n,
   heldField: (n: number) => n,
   heldFactory: (n: number) => `${n} ${n * 3}`,
+  heldList: (n: number) => n * 3,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');

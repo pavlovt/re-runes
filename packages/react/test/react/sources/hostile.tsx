@@ -54,6 +54,25 @@ export function HeldFactoryReader({ id, slow }: Props) {
   return <p data-reader="heldFactory">{`${own.hidden} ${own.tripled}`}</p>;
 }
 
+/**
+ * A `$derived` field of the same in a list whose callbacks capture the instance: React Compiler keeps such a list
+ * for as long as the view of the instance that it was given is the same.
+ */
+export function HeldListReader({ id, slow }: Props) {
+  useRenderCount(id);
+  const own = useFactory(() => new Held());
+  useMaybeSlow(id, own.hidden, slow);
+  return (
+    <p data-reader="heldList">
+      {['tripled'].map((key) => (
+        <span key={key} onClick={() => void own.open}>
+          {own.tripled}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** Reads state, then suspends if given a promise. */
 export function Suspend({ promise }: { promise?: Promise<void> }) {
   const n = shared.n;

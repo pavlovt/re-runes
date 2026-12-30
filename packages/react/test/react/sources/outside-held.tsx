@@ -10,6 +10,8 @@ import {
   Method,
   Outer,
   type Own,
+  Page,
+  PageWithEffect,
   store,
   Two,
   WithEffect,
@@ -119,5 +121,109 @@ export function ReadsCount() {
     <button data-testid="n" onClick={() => x.count.add()}>
       {x.count.n}
     </button>
+  );
+}
+
+// The readers below are inside what a callback that captures the instance is in: React Compiler keeps such
+// a block for as long as the instance it is given is the same.
+
+export function ListsDerived({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {x.columns.map((column) => (
+        <li key={column.name} onClick={() => x.add()}>
+          {column.n}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsField({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {['a', 'b'].map((name) => (
+        <li key={name} onClick={() => x.add()}>
+          {x.work.n}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsCall({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {['a', 'b'].map((name) => (
+        <li key={name} onClick={() => x.add()}>
+          {x.count()}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsSteps({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {x.steps.map((column) => (
+        <li key={column.name} onClick={() => x.add()}>
+          {column.n}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsStep({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {['a', 'b'].map((name) => (
+        <li key={name} onClick={() => x.add()}>
+          {x.step}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsStepCall({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  return (
+    <ul data-testid="n">
+      {['a', 'b'].map((name) => (
+        <li key={name} onClick={() => x.add()}>
+          {x.stepCount()}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** As the app had it: the value is read above the list too, so the component hears of it either way. */
+export function ListsAfterReading({ from }: Props) {
+  const x = useFactory(() => new Page(from));
+  if (x.work.n < 0) return null;
+  return (
+    <ul data-testid="n">
+      {x.columns.map((column) => (
+        <li key={column.name} onClick={() => x.add()}>
+          {column.n}
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function ListsWithEffect({ from }: Props) {
+  const x = useFactory(() => new PageWithEffect(from));
+  if (x.work.n < 0) return null;
+  return (
+    <ul data-testid="n">
+      {x.columns.map((column) => (
+        <li key={column.name} onClick={() => x.add()}>
+          {column.n}
+        </li>
+      ))}
+    </ul>
   );
 }

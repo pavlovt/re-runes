@@ -13,6 +13,7 @@ import {
   EffectReader,
   HeldFactoryReader,
   HeldFieldReader,
+  HeldListReader,
   LocalDerivedReader,
   ModuleReader,
   Suspend,
@@ -34,6 +35,7 @@ const KINDS: Record<Kind, Reader> = {
   effect: EffectReader,
   heldField: HeldFieldReader,
   heldFactory: HeldFactoryReader,
+  heldList: HeldListReader,
 };
 
 beforeEach(() => {
