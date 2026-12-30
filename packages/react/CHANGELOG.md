@@ -1,5 +1,12 @@
 # @re-runes/react
 
+## 0.17.1
+
+### Patch Changes
+
+- Updated dependencies [04390f9]
+  - @re-runes/core@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes
