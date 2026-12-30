@@ -27,7 +27,7 @@ The numbers are counts of text matches made on 2026-12-30, good for size, not ex
 3. **Findings:** each gets a failing test and a line in the findings file. One that blocks the migration is fixed in the library at once. The rest wait for the owner after the report.
 4. **Branch:** the work is on a branch `re-runes` of each fork. `main` stays equal to upstream.
 5. **A missing feature for `POST` invalidation or infinite lists** that stops the rest is built first, in the library, and the work goes on: no stop for the owner (D1). Releases still wait for the owner.
-6. **Three sessions,** one for each app, run at the same time. A fourth, the coordinator, does the library work (milestone L), R2, R3 and R4. The subagents are started as this plan says. The coordinator runs on Sonnet; the steps that name Fable run on Fable.
+6. **Three sessions,** one for each app, run at the same time. A fourth, the coordinator, does the library work (milestone L), R2, R3 and R4. The subagents are started as this plan says. The coordinator and the three app sessions run on Sonnet. Every step that names Fable is run by a subagent on the Fable model at the effort of the step. So are the judgment parts of the coordinator: the design of a new feature (before Opus builds it), the reading of each library diff (L2) and the report (R3). If the Fable limit is hit, Opus.
 
 ## 3. Rules for every step
 
