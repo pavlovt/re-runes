@@ -93,6 +93,8 @@ export interface TransformOptions {
   marked?: boolean;
   /** Import paths known to lead there, `*.rune` paths aside, such as a barrel's. */
   shared?: ReadonlySet<string>;
+  /** By import path, the exports there that are known to be plain data: they are left as they are written. */
+  constants?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Keep statements on their original lines, for tools that lose source maps. */
   retainLines?: boolean;
   /** The source map of `code`, if an earlier tool changed it; the map that comes back goes through it. */
@@ -114,7 +116,7 @@ function awaits(path: NodePath): boolean {
   return found;
 }
 
-function parseFile(code: string, filename: string) {
+export function parseFile(code: string, filename: string) {
   const plugins: ParserPlugin[] = ['decorators-legacy', 'decoratorAutoAccessors'];
   // `.ts` has no JSX, and in JavaScript `a < b > (c)` is not a generic call.
   if (/\.[cm]?tsx?$/.test(filename)) plugins.push('typescript');
@@ -133,7 +135,7 @@ export function transform(source: string, filename: string, options: TransformOp
 function compile(
   code: string,
   filename: string,
-  { marked = false, shared = new Set(), retainLines = false, inputMap = null }: TransformOptions,
+  { marked = false, shared = new Set(), constants = new Map(), retainLines = false, inputMap = null }: TransformOptions,
 ): TransformResult | null {
   if (!marked && !code.includes(PACKAGE) && !code.includes('.rune')) return null;
 
@@ -147,7 +149,7 @@ function compile(
     return null;
   }
 
-  const run = new Transform(ast, code, filename, shared);
+  const run = new Transform(ast, code, filename, shared, constants);
   if (!run.apply()) return null;
   const out = generate(
     ast,
@@ -198,6 +200,7 @@ class Transform {
     private readonly code: string,
     private readonly filename: string,
     private readonly shared: ReadonlySet<string>,
+    private readonly constants: ReadonlyMap<string, ReadonlySet<string>>,
   ) {
     traverse(ast, {
       Program: (path) => {
@@ -1505,6 +1508,8 @@ class Transform {
     if (this.runes.has(binding)) return true;
     // A plain variable that is assigned somewhere is left alone.
     if (binding.constantViolations.length > 0) return false;
+    // React Compiler refuses a call where it takes a constant: a `case`, a computed key, a default.
+    if (this.isConstantImport(binding)) return false;
     // React Compiler rejects a hook that is passed around as a value.
     if (HOOK_NAME.test(binding.identifier.name)) return false;
 
@@ -1720,8 +1725,19 @@ class Transform {
     }
   }
 
+  /** An import that the scan of the imports found to be plain data. */
+  private isConstantImport(binding: Binding): boolean {
+    if (binding.kind !== 'module' || this.constants.size === 0) return false;
+    const { node, parent } = binding.path;
+    const names = this.constants.get((parent as t.ImportDeclaration).source.value);
+    if (!names || t.isImportNamespaceSpecifier(node)) return false;
+    const imported = t.isImportSpecifier(node) ? node.imported : null;
+    return names.has(!imported ? 'default' : t.isIdentifier(imported) ? imported.name : imported.value);
+  }
+
   private isSharedImport(binding: Binding): boolean {
     if (binding.kind !== 'module') return false;
+    if (this.isConstantImport(binding)) return false;
     const source = (binding.path.parent as t.ImportDeclaration).source.value;
     return (
       source === REACTIVITY || source === WINDOW || RUNE_IMPORT.test(source) || this.shared.has(source)

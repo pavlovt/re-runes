@@ -789,6 +789,7 @@ function createMeta(
   fields?: Map<string, { get(): unknown; peek(): unknown }>,
 ): Meta {
   const meta: Meta = {
+    is: META,
     target,
     self: target,
     ref: undefined as unknown as WeakRef<Meta>,

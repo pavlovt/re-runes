@@ -5,8 +5,9 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, posix, win32 } from 'node:path';
 import { ownEntry } from '@re-runes/core/vite';
+import { exportsOf, type Exports } from './constants.ts';
 import { RUNE_FILE, RUNE_IMPORT } from './transform/index.ts';
-import { PACKAGE } from './transform/names.ts';
+import { HOOK_NAME, PACKAGE } from './transform/names.ts';
 
 /** What is needed from the bundler. */
 export interface Files {
@@ -40,6 +41,8 @@ const FOR_RUNES = /^(@[\w.-]+\/)?[\w.-]+\/re-runes\/react$/;
 /** Only plain files in the app are looked into. */
 const PLAIN_FILE = /\.[cm]?[jt]s$/;
 const PACKAGE_FILE = /[\\/]node_modules[\\/]/;
+/** What a bundler makes plain data of. */
+const DATA_FILE = /\.(css|pcss|postcss|scss|sass|less|styl|stylus|json)$/;
 
 /**
  * `code` with its comments blanked out. Strings and template literals are kept
@@ -112,6 +115,121 @@ async function inPackage(file: string): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/** What the transform is told of the imports of a file (`TransformOptions`). */
+export interface Imports {
+  shared: Set<string>;
+  constants: Map<string, Set<string>>;
+}
+
+/** Looks through what `code`, found in `file`, imports. */
+export async function scanImports(files: Files, file: string, code: string): Promise<Imports> {
+  // Both looks go to the same files.
+  const resolved = new Map<string, Promise<string | null>>();
+  const contents = new Map<string, Promise<string>>();
+  const watched = new Set<string>();
+  const once: Files = {
+    resolve(specifier, folder, importer) {
+      const key = `${importer}\0${specifier}`;
+      if (!resolved.has(key)) resolved.set(key, files.resolve(specifier, folder, importer));
+      return resolved.get(key)!;
+    },
+    read(target) {
+      if (!contents.has(target)) contents.set(target, files.read(target));
+      return contents.get(target)!;
+    },
+    watch(target) {
+      if (!watched.has(target)) files.watch(target);
+      watched.add(target);
+    },
+  };
+  const shared = await sharedImports(once, file, code);
+  // Nothing else is rewritten.
+  const rewritten = shared.size > 0 || code.includes('re-runes') || code.includes('.rune');
+  return { shared, constants: rewritten ? await constantImports(once, file, code) : new Map() };
+}
+
+/** An import with names, type-only ones aside: what stands before `from`, and the path. */
+const NAMED = /(?:^|;)[ \t]*import\b(?!\s+type\s+[\w{*])([^'"`;()=]*?)\bfrom\s*['"]([^'"\n]+)['"]/gm;
+
+/** The names of a module that the part of an import before `from` takes. */
+function namesIn(clause: string): string[] {
+  const [before, braces] = clause.split(/[{}]/) as [string, string?];
+  const names = (braces ?? '')
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one) => one && !/^type\s+[\w$]/.test(one))
+    .map((one) => one.split(/\s+as\s+/)[0]!);
+  if (/^\s*[\w$]/.test(before)) names.push('default');
+  return names.filter((name) => !HOOK_NAME.test(name));
+}
+
+/**
+ * By import path in `code`, the names there that are plain data, as far as their files show it. A name that is not
+ * among them may be state, and is read as if it were.
+ */
+export async function constantImports(files: Files, file: string, code: string): Promise<Map<string, Set<string>>> {
+  const found = new Map<string, Set<string>>();
+  for (const [, clause, specifier] of withoutComments(code).matchAll(NAMED)) {
+    for (const name of namesIn(clause!)) {
+      if (!(await isConstant(files, file, specifier!, name, new Set()))) continue;
+      found.set(specifier!, (found.get(specifier!) ?? new Set()).add(name));
+    }
+  }
+  return found;
+}
+
+const parsed = new Map<string, Exports | null>();
+/** Null for a file that cannot be parsed: whoever compiles that one says so. Kept by content, as `scanned` is. */
+function parsedExports(code: string, file: string): Exports | null {
+  const key = `${file.slice(file.lastIndexOf('.'))}\0${code}`;
+  let known = parsed.get(key);
+  if (known === undefined) {
+    try {
+      known = exportsOf(code, file);
+    } catch {
+      known = null;
+    }
+    if (parsed.size >= 500) parsed.clear();
+    parsed.set(key, known);
+  }
+  return known;
+}
+
+/** Whether the export `name` of what `specifier` means in `file` is plain data, also passed on by other files. */
+async function isConstant(files: Files, file: string, specifier: string, name: string, seen: Set<string>): Promise<boolean> {
+  const target = await files.resolve(specifier, folderOf(file), file);
+  // Files may pass a name on to each other in a circle.
+  if (!target || seen.has(`${target}\0${name}`)) return false;
+  seen.add(`${target}\0${name}`);
+  if (DATA_FILE.test(target)) return true;
+  // An importer is not built again for each change of a rune file.
+  if (RUNE_FILE.test(target)) return false;
+  if (!PLAIN_FILE.test(target) || !onDisk(target) || (await inPackage(target))) return false;
+  files.watch(target);
+  let content: string;
+  try {
+    content = await files.read(target);
+  } catch {
+    // The look for shared state, which reads the same file, reports what is worth it.
+    return false;
+  }
+  // Most files are not worth the parser.
+  if (!/\bexport\s*(?:const|default|enum|\{|\*)/.test(content)) return false;
+  if (!content.includes(name) && !/\bexport\s*\*/.test(content)) return false;
+  const known = parsedExports(content, target);
+  if (!known) return false;
+  if (known.constants.has(name)) return true;
+  const passed = known.passed.get(name);
+  if (passed) return isConstant(files, target, passed.specifier, passed.name, seen);
+  // A name that the file exports itself is not the one of an `export *`.
+  if (name === 'default' || known.own.has(name)) return false;
+  for (const star of known.stars) {
+    // Whether a data file has the name is not known.
+    if (!DATA_FILE.test(star) && (await isConstant(files, target, star, name, seen))) return true;
+  }
+  return false;
 }
 
 /** The import paths in `code`, found in `file`, that lead to a rune file. */

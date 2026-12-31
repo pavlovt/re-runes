@@ -23,6 +23,7 @@ import {
   computed,
   currentObserver,
   enqueue,
+  familiesMade,
   type Subscriber,
   inComponent,
   SERVER,
@@ -34,6 +35,7 @@ import {
   frozenSnapshot,
   Lazy,
   frozenView,
+  isFamily,
   isInstance,
   isFollowed,
   isHeldPlainly,
@@ -129,7 +131,9 @@ function warnUnfollowed({ seen, reads }: Session): void {
 
 interface TrackedEntry {
   calls: Calls;
+  /** What the calls of this render read, and how many there were. */
   called?: Map<Source<unknown>, number>;
+  times: number;
 }
 
 interface HandleEntry {
@@ -196,9 +200,27 @@ function outdated(seen: Map<Source<unknown>, number>): boolean {
  */
 interface Calls {
   read: Map<Source<unknown>, number>;
+  /** How many calls that was. */
+  times: number;
+  /** `read` may have more than what is still called, so the next render starts over. */
+  loose?: boolean;
   /** The function as it records what it reads. */
   wrapped: object | null;
   handle: Handle<unknown> | null;
+}
+
+/**
+ * Notes what a render read in the calls of one function. With fewer calls than before, React Compiler may have
+ * skipped one and taken its result from the cache, so what only an earlier render read is still followed. It may also
+ * be a call that is no longer made, which looks the same here, so the next render makes all of them again.
+ */
+function keepRead(calls: Calls, called: Map<Source<unknown>, number>, times: number): void {
+  const read = new Map(called);
+  calls.loose = times < calls.times;
+  if (calls.loose) {
+    for (const [source, version] of calls.read) if (!read.has(source)) read.set(source, version);
+  } else calls.times = times;
+  calls.read = read;
 }
 
 /** What a component got for an object with methods. */
@@ -305,7 +327,7 @@ class ScopeStore implements Subscriber {
     this.wrappers = new WeakMap();
     this.calls.clear();
     for (const [fn, entry] of render.tracked) {
-      if (entry.called !== undefined) entry.calls.read = entry.called;
+      if (entry.called !== undefined) keepRead(entry.calls, entry.called, entry.times);
       this.calls.set(fn, entry.calls);
     }
     this.shown.clear();
@@ -680,6 +702,11 @@ export function useModuleRune(
   value: unknown,
   keys?: readonly string[],
 ): DerivedRune<unknown> {
+  const handle = useModuleValue(scope, value, keys);
+  return recorderOf(scope, value)?.handleOf(handle) ?? handle;
+}
+
+function useModuleValue(scope: RuneScope, value: unknown, keys?: readonly string[]): DerivedRune<unknown> {
   if (value instanceof Signal) return useSignal(scope, value);
   if (value instanceof Computed) {
     let derived = moduleDerived.get(value);
@@ -734,31 +761,191 @@ export function useModuleRune(
 
 const primitives = new Map<unknown, Handle<unknown>>();
 
-function makeWrapped(store: ScopeStore, fn: object): object {
-  return new Proxy(fn, {
-    apply(target, self, args) {
-      const call = () => Reflect.apply(target as (...a: unknown[]) => unknown, self, args);
-      if (!snapshotMode() || currentObserver()) return call();
-      const probe = computed(() => withSnapshots(() => frozenView(call())));
-      try {
-        return probe.get();
-      } finally {
-        const render = isRendering() ? activeRender.get(store) : undefined;
-        const entry = render?.tracked.get(fn);
-        if (render && entry) {
-          entry.called ??= new Map();
-          for (const [source, version] of probe.deps) {
-            entry.called.set(source, version);
-            render.seen.set(source, version);
-          }
+/**
+ * Records what the calls of `key` read while a component renders, and gives render what it sees of their results.
+ * Replaced, as `Calls.wrapped`, when any of what was read changes. `key` is a function that the component calls, or
+ * an object in which a family of `keyed` is held.
+ */
+class Recorder {
+  /** Lists that were looked through and hold no state, by their length then. */
+  private readonly plain = new WeakMap<unknown[], number>();
+  private shown = new WeakMap<object, object>();
+  /** The render that `shown` and `handles` are of, until one is committed. */
+  private madeIn: RenderState | undefined;
+  private handles = new WeakMap<object, FamilyHandle>();
+
+  constructor(
+    private readonly store: ScopeStore,
+    private readonly key: object,
+  ) {}
+
+  run(call: () => unknown): unknown {
+    if (!snapshotMode() || currentObserver()) return call();
+    const probe = computed(() => withSnapshots(() => this.view(call())));
+    try {
+      return this.show(probe.get());
+    } finally {
+      const render = isRendering() ? activeRender.get(this.store) : undefined;
+      const entry = render?.tracked.get(this.key);
+      if (render && entry) {
+        entry.called ??= new Map();
+        entry.times++;
+        for (const [source, version] of probe.deps) {
+          entry.called.set(source, version);
+          render.seen.set(source, version);
         }
       }
-    },
+    }
+  }
+
+  /**
+   * As `frozenView`, which goes through all of a plain value. A list without state is looked through once, for as
+   * long as nothing changes that the function read and it has the same length: React Compiler keeps the whole result
+   * for as long. An object is each time, as `config.user = user` puts state into one with nothing to see it by.
+   */
+  private view(value: unknown): unknown {
+    if (!isPlainArray(value)) return frozenView(value);
+    if (this.plain.get(value) === value.length) return value;
+    const view = frozenView(value);
+    if (view === value) this.plain.set(value, value.length);
+    return view;
+  }
+
+  /**
+   * `value` with the families of `keyed` in it as this component sees them. React Compiler keeps what `family.of(id)`
+   * gave for as long as the family is the same, so a component needs one that records and is replaced.
+   */
+  show(value: unknown): unknown {
+    return leadsToFamily(value) ? this.stand(value) : value;
+  }
+
+  /** The same for an object that is known to lead to one, maybe through a getter. */
+  stand(value: object): object {
+    this.renew();
+    let known = this.shown.get(value);
+    if (!known) {
+      known = isFamily(value) ? this.family(value as Fields) : this.holder(value as Fields);
+      this.shown.set(value, markStandIn(known, value));
+    }
+    return known;
+  }
+
+  /**
+   * React Compiler keeps what a render gave for the second one of StrictMode, and would skip the calls that this has
+   * to record there: each render gets objects of its own, until one is committed.
+   */
+  private renew(): void {
+    const render = activeRender.get(this.store);
+    if (!render || render === this.madeIn) return;
+    if (this.madeIn && this.store.calls.get(this.key)?.wrapped !== render.tracked.get(this.key)?.calls.wrapped) {
+      this.shown = new WeakMap();
+      this.handles = new WeakMap();
+    }
+    this.madeIn = render;
+  }
+
+  handleOf(inner: DerivedRune<unknown>): FamilyHandle {
+    this.renew();
+    let known = this.handles.get(inner);
+    if (!known) this.handles.set(inner, (known = new FamilyHandle(inner, this)));
+    return known;
+  }
+
+  /** `show` for what such an object holds: one with getters is let through, as nobody knows yet what they give. */
+  private showHeld(value: unknown): unknown {
+    return leadsToFamily(value) || readsState(value) ? this.stand(value) : value;
+  }
+
+  private family(live: Fields): object {
+    const out: Fields = {};
+    for (const [key, method] of Object.entries(live)) {
+      out[key] = (...args: unknown[]) => this.run(() => (method as (...a: unknown[]) => unknown)(...args));
+    }
+    return out;
+  }
+
+  private holder(live: Fields): object {
+    if (!hasFrozenOwnData(live)) {
+      return new Proxy(live, { get: (target, key) => this.showHeld(Reflect.get(target, key, target)) });
+    }
+    // A proxy has to give what a frozen object holds.
+    const out: object = Array.isArray(live) ? [] : {};
+    for (const key of Object.keys(live)) {
+      Object.defineProperty(out, key, { enumerable: true, configurable: true, get: () => this.showHeld(live[key]) });
+    }
+    return out;
+  }
+}
+
+/** What was looked into for a family, with how many had been made by then. */
+const lookedInto = new WeakMap<object, { leads: boolean; made: number }>();
+
+/** Whether a value is a family of `keyed`, or a plain object or array that holds one at any depth. */
+function leadsToFamily(value: unknown): value is object {
+  const made = familiesMade();
+  if (made === 0 || SERVER || !(isPlainArray(value) || isPlainHolder(value))) return false;
+  const known = lookedInto.get(value);
+  if (known && (known.leads || known.made === made)) return known.leads;
+  const seen = new Set<object>([value]);
+  for (const holder of seen) {
+    if (isFamily(holder)) return lead(value, made);
+    for (const key of Object.keys(holder)) {
+      // Not by reading it, which would run a getter. One key at a time, as a result may be new for each render,
+      // and all descriptors of an object at once take three times as long.
+      const held = Object.getOwnPropertyDescriptor(holder, key)!.value;
+      if (typeof held !== 'object' || held === null) continue;
+      const inside = lookedInto.get(held);
+      if (inside?.leads) return lead(value, made);
+      // State holds copies of plain objects, and so do its snapshots: a family in one is none.
+      if (inside?.made !== made && (isPlainArray(held) || isPlainHolder(held)) && stateOf(held) === held) seen.add(held);
+    }
+  }
+  const none = { leads: false, made };
+  for (const holder of seen) lookedInto.set(holder, none);
+  return false;
+}
+
+function lead(value: object, made: number): true {
+  lookedInto.set(value, { leads: true, made });
+  return true;
+}
+
+/**
+ * What records the calls of the families that `value` holds, for a component that got `value`. Null for one that
+ * holds none, and for a family itself, whose methods are recorded as those of any object.
+ */
+function recorderOf(scope: RuneScope, value: unknown): Recorder | null {
+  if (!scope.store || familiesMade() === 0 || !(isPlainArray(value) || isPlainHolder(value)) || isFamily(value)) {
+    return null;
+  }
+  // A getter may give one.
+  if (!leadsToFamily(value) && !leadsToFamily(views.get(value)?.peek())) return null;
+  return tracked(scope, value).wrapped as Recorder;
+}
+
+/** An object that holds a family of `keyed`: in render the family records, outside it is the one of the app. */
+class FamilyHandle implements DerivedRune<unknown> {
+  constructor(
+    private readonly inner: DerivedRune<unknown>,
+    private readonly recorder: Recorder,
+  ) {}
+
+  get(): unknown {
+    const value = this.inner.get();
+    return snapshotMode() ? this.recorder.stand(value as object) : value;
+  }
+}
+
+function makeWrapped(store: ScopeStore, key: object): object {
+  const recorder = new Recorder(store, key);
+  if (typeof key !== 'function') return recorder;
+  return new Proxy(key, {
+    apply: (target, self, args) => recorder.run(() => Reflect.apply(target, self, args)),
   });
 }
 
 /**
- * `fn` as this component calls it: it records what it reads when called while
+ * `fn` (or an object that holds a family, see `Recorder`) as this component calls it: it records what it reads when called while
  * the component renders, and is replaced when that changes. Other calls, in
  * handlers or inside a derived or an effect, go straight through.
  */
@@ -770,7 +957,7 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
 
   const committed = store.calls.get(fn);
   let calls: Calls;
-  if (!committed || hasOutdated(committed.read)) {
+  if (!committed || committed.loose || hasOutdated(committed.read)) {
     const prev = committed ? committed.wrapped : null;
     const cached = store.wrappers.get(fn);
     let wrapped: object;
@@ -780,7 +967,7 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
       wrapped = makeWrapped(store, fn);
       store.wrappers.set(fn, { prev, wrapped });
     }
-    calls = { read: new Map(), wrapped, handle: null };
+    calls = { read: new Map(), times: 0, wrapped, handle: null };
   } else {
     calls = committed;
     if (render) {
@@ -788,7 +975,7 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
       for (const [source, version] of committed.read) render.seen.set(source, version);
     }
   }
-  if (render) render.tracked.set(fn, { calls });
+  if (render) render.tracked.set(fn, { calls, times: 0 });
   else store.calls.set(fn, calls);
   return { calls, wrapped: calls.wrapped! };
 }
@@ -1134,6 +1321,11 @@ export function useFactory<T>(create: () => T): T {
 
 /** What a component gets of a store, so that it hears of changes to it. */
 function useShown<T>(scope: RuneScope, live: T): T {
+  const shown = useShownValue(scope, live);
+  return (recorderOf(scope, live)?.stand(shown as object) as T) ?? shown;
+}
+
+function useShownValue<T>(scope: RuneScope, live: T): T {
   // State itself only needs a new identity when it changes; reading and writing
   // go through to it.
   const deep = proxyVersion(live);

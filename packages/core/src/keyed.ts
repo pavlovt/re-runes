@@ -1,6 +1,7 @@
 // `keyed`: a resource for each key, in one family. A component asks for the one of a prop with `of(id)`
 // while it renders, which is no hook, and two of them with one key share one resource and its request.
 
+import { markFamily } from './family';
 import { untrack } from './graph';
 import { asModule } from './guard';
 import { type Resource, keyOf, onServer } from './resource';
@@ -60,8 +61,8 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
       }
     };
 
-    return {
-      of(key) {
+    return markFamily({
+      of(key: K) {
         const name = nameOf(key);
         // A family of a module would show the answers of one visitor to the next.
         if (onServer()) return made(key);
@@ -73,9 +74,9 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         if (!known) drop(now);
         return member;
       },
-      get: (key) => members.get(nameOf(key))?.member,
+      get: (key: K) => members.get(nameOf(key))?.member,
       values: () => [...members.values()].map(({ member }) => member),
-    };
+    });
   };
 }
 

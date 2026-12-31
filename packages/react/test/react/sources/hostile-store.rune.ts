@@ -48,6 +48,10 @@ export const members = keyed((_: string) =>
   }),
 );
 
+/** The same family where it is no export of its own: in an object, and given by a function. */
+export const holders = { page: { user: members } };
+export const membersOf = () => members;
+
 /** What each kind of reader shows for a value of `n`. */
 export const shows = {
   module: (n: number) => n,
@@ -58,6 +62,8 @@ export const shows = {
   heldFactory: (n: number) => `${n} ${n * 3}`,
   heldList: (n: number) => n * 3,
   member: (n: number) => n,
+  memberInObject: (n: number) => n,
+  memberFromCall: (n: number) => n,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');

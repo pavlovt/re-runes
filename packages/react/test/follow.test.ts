@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { sharedImports, type Files } from '../src/follow';
+import { constantImports, scanImports, sharedImports, type Files } from '../src/follow';
 
 /** An in-memory project: `files` by path, and what `resolve` finds by specifier. */
 function project(files: Record<string, string>, resolves: Record<string, string | null>) {
@@ -235,5 +235,217 @@ describe('a file that binds a resource', () => {
     expect(await names('some-package/re-runes')).toEqual(await names('some-package/re-runes/react'));
     expect(await names('some-package/re-runes')).toEqual(['some-package/re-runes/react']);
     expect(asked.map(({ specifier }) => specifier)).not.toContain('some-package/re-runes');
+  });
+});
+
+// U-6: a component reads its imports through a hook, which React Compiler refuses where it takes a constant only.
+describe('the exports of a file that are plain data', () => {
+  /** Whether `value`, exported as `X`, is found to be. */
+  async function isPlain(content: string, name = 'X') {
+    const { found } = project({ '/app/constants.ts': content }, { './constants': '/app/constants.ts' });
+    const constants = await constantImports(found, '/app/a.tsx', `import { ${name} } from './constants';`);
+    return constants.get('./constants')?.has(name) ?? false;
+  }
+
+  test.each([
+    "'a'",
+    '1',
+    '-1',
+    '60 * 60',
+    'null',
+    '/a/g',
+    '`${globalThis.origin}/q`',
+    'process.env.X',
+    "process.env.X || 'x'",
+    "{ a: 'a', b: { c: [1, 2] } }",
+    "{ a: 'a' } as const",
+    "Object.freeze({ a: 'a' })",
+    "[{ name: 'id', type: 'string' }]",
+    '{ ...Y, b: Y.a }',
+    'Y',
+  ])('%s is', async (value) => {
+    expect(await isPlain(`const Y = { a: 1 };\nexport const X: unknown = ${value};`)).toBe(true);
+  });
+
+  // Each may be state, or a place that state is put into.
+  test.each([
+    'make()',
+    'new Map()',
+    '{}',
+    '[]',
+    '{ cart: null }',
+    '{ cart: undefined }',
+    '{ a: make() }',
+    '{ get a() { return 1; } }',
+    '{ a: () => 1 }',
+    '() => 1',
+    'make',
+    'other',
+    'Z',
+  ])('%s is not', async (value) => {
+    const file = `import { make } from './make';\nlet other = 1;\nconst Z = { a: 1 }; Z.a = make();\nexport const X = ${value};`;
+    expect(await isPlain(file)).toBe(false);
+  });
+
+  test('a variable is not, nor a list that its file adds to, nor a name that is not there', async () => {
+    expect(await isPlain('export let X = 1;')).toBe(false);
+    expect(await isPlain('export const X = [1]; X.push(make());')).toBe(false);
+    expect(await isPlain('export const Y = 1;')).toBe(false);
+    expect(await isPlain('export const X = ;')).toBe(false);
+  });
+
+  // A frozen component says nothing, and a compile error does: what may be written to is not plain data.
+  test.each([
+    ['given to a function', 'install(X);'],
+    ['given to a function in a function', 'export function start() { install(X); }'],
+    ['a part of it given to a function', 'install(X.b);'],
+    ['an alias of a part of it', 'const alias = X.b; alias.cart = cart;'],
+    ['an alias in a function', 'function f() { const alias = X; alias.cart = cart; }'],
+    ['an alias through `any`', 'const alias = X as any; alias.cart = cart;'],
+    ['an alias of an alias', 'const one = { X }; const two = [one]; install(two);'],
+    ['written through `any`', '(X as any).cart = cart;'],
+    ['written at a key', 'X[name] = cart;'],
+    ['written in a pattern', '[X.cart] = [cart];'],
+    ['written in an object pattern', '({ cart: X.cart } = { cart });'],
+    ['written by a loop', 'for (X.cart of [cart]);'],
+    ['written where it is empty', 'X.a ||= cart;'],
+    ['Object.assign', 'Object.assign(X, { cart });'],
+    ['Object.assign of a part', 'Object.assign(X.b, { cart });'],
+    ['merge() of a library', 'merge(X, { cart });'],
+    ['Reflect.set', "Reflect.set(X, 'cart', cart);"],
+    ['a method by its name', "X.b['push'](cart);"],
+    ['its values, which are objects', 'Object.values(X).forEach((one) => (one.cart = cart));'],
+    ['taken apart', 'const { b } = X; b.cart = cart;'],
+    ['returned', 'export const get = () => X;'],
+  ])('an object is not when its file lets go of it: %s', async (_, use) => {
+    expect(await isPlain(`export const X = { a: 'a', b: { c: 1 } };\n${use}`)).toBe(false);
+    expect(await isPlain(`export const X = { a: 'a', b: { c: 1 } } as const;\n${use}`)).toBe(false);
+    // What it is made of is the same object.
+    expect(await isPlain(`const Y = { a: 'a', b: { c: 1 } };\nexport const X = Y;\n${use}`)).toBe(false);
+    expect(await isPlain(`export const X = { a: 'a', b: { c: 1 } };\nconst Z = X;\n${use.replaceAll('X', 'Z')}`)).toBe(false);
+  });
+
+  test.each([
+    ['a type', 'export type Role = (typeof X)[keyof typeof X]; let role: typeof X.a;'],
+    ['a value that is no object', 'install(X.a, X.b.c, X.a.length); const { length } = X.a;'],
+    ['a copy', 'install({ ...X.b });'],
+    ['a list of its keys', 'install(Object.keys(X)); install(Object.values(X.b));'],
+    ['a comparison', "if (X.b === other || 'a' in X || typeof X === 'object') install();"],
+    ['a constant made of it', 'export const Y = { [X.a]: X.b, d: [X] };'],
+    ['an export', 'export { X as Z }; export default X;'],
+    ['frozen later', 'Object.freeze(X); for (const key in X) install(key);'],
+  ])('and it is when its file only reads it: %s', async (_, use) => {
+    expect(await isPlain(`export const X = { a: 'a', b: { c: 1 } };\n${use}`)).toBe(true);
+  });
+
+  test('a string or a number is, whatever is done with it, and so is a frozen object of those', async () => {
+    expect(await isPlain("export const X = 'a'; install(X);")).toBe(true);
+    expect(await isPlain("export const X = Object.freeze({ a: 'a' }); install(X);")).toBe(true);
+    expect(await isPlain('export const X = Object.freeze({ a: { b: 1 } }); install(X);')).toBe(false);
+    expect(await isPlain("const Y = { a: 'a' }; install(Y); export const X = Object.freeze(Y);")).toBe(false);
+  });
+
+  test('a list and an expression that its file only reads', async () => {
+    expect(await isPlain("export const X = ['a']; export const has = (a: string) => X.includes(a);")).toBe(true);
+    expect(await isPlain('export const X = /a/; export const has = (a: string) => X.test(a);')).toBe(true);
+    expect(await isPlain("export const X = ['a']; export const add = (a: string) => X.push(a);")).toBe(false);
+    expect(await isPlain("export const X = ['a']; X.forEach((_, i, all) => (all[i] = cart));")).toBe(false);
+  });
+
+  // Each was looked at again for each name that leads to it.
+  test('constants that are made of each other take no time', async () => {
+    const list = (count: number, one: (i: number) => string) => Array.from({ length: count }, (_, i) => one(i)).join('\n');
+    const theme = [
+      `const colors = { ${list(200, (i) => `c${i}: '#${i}',`)} };`,
+      `const X = { ${list(400, (i) => `t${i}: colors.c${i % 200},`)} };`,
+      list(200, (i) => `export const u${i} = X.t${i} + colors.c${i};`),
+      'export { X };',
+    ].join('\n');
+    const chain = `const n0 = { a: 1 };\n${list(10, (i) => `const n${i + 1} = { a: n${i}, b: n${i}, c: n${i}, d: n${i} };`)}\nexport const X = n10;`;
+    const start = performance.now();
+    expect(await isPlain(theme)).toBe(true);
+    expect(await isPlain(theme, 'u7')).toBe(true);
+    expect(await isPlain(chain)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1000);
+  }, 60_000);
+
+  test('constants that are made of each other in a circle are not', async () => {
+    expect(await isPlain('export const X = { a: Y }; const Y = { b: X };')).toBe(false);
+    expect(await isPlain('const Y = { b: X.a }; export const X = { a: Y.b };')).toBe(false);
+    expect(await isPlain('export const X = X;')).toBe(false);
+  });
+
+  test('an enum is not when it is also a namespace, or its file lets go of it', async () => {
+    expect(await isPlain("export enum X { a = 'a' } export namespace X { export const cart = make(); }")).toBe(false);
+    expect(await isPlain("export enum X { a = 'a' } (X as any).cart = cart;")).toBe(false);
+    expect(await isPlain("export enum X { a = 'a' } install(X);")).toBe(false);
+    expect(await isPlain("export enum X { a = 'a' } install(X.a, Object.values(X));")).toBe(true);
+  });
+
+  // What the file exports itself is what an import gets, not the one of the same name behind an `export *`.
+  test.each([
+    'export const X = make();',
+    'export let X = make();',
+    'export function X() {}',
+    'export class X {}',
+    'export const { X } = make();',
+    'export const [a, { b: X = 1 }, ...rest] = make();',
+    "import { X } from './make';\nexport { X };",
+    "export * as X from './make';",
+    'export namespace X { export const a = make(); }',
+  ])('a name that a file exports itself is not looked for behind its `export *`: %s', async (own) => {
+    const { found } = project(
+      { '/app/index.ts': `export * from './c';\nexport * from './d.json';\n${own}`, '/app/c.ts': 'export const X = 1;', '/app/d.json': '{}' },
+      { './index': '/app/index.ts', './c': '/app/c.ts', './d.json': '/app/d.json' },
+    );
+    expect(await constantImports(found, '/app/a.tsx', "import { X } from './index';")).toEqual(new Map());
+  });
+
+  test('a data file behind `export *` does not make a name plain data', async () => {
+    const { found } = project(
+      { '/app/index.ts': "export * from './d.json';\nexport * from './e';", '/app/e.ts': 'export const X = make();', '/app/d.json': '{}' },
+      { './index': '/app/index.ts', './e': '/app/e.ts', './d.json': '/app/d.json' },
+    );
+    expect(await constantImports(found, '/app/a.tsx', "import { X } from './index';")).toEqual(new Map());
+  });
+
+  test('an enum and a default export are', async () => {
+    expect(await isPlain("export enum X { a = 'a' }")).toBe(true);
+    const { found } = project({ '/app/c.ts': "export default { a: 'a' };" }, { './c': '/app/c.ts' });
+    expect(await constantImports(found, '/app/a.tsx', "import c from './c';")).toEqual(new Map([['./c', new Set(['default'])]]));
+  });
+
+  test('also through files that pass them on, under another name, and in a circle', async () => {
+    const { found } = project(
+      {
+        '/app/index.ts': "export { ROLES as X, make } from './c';\nexport * from './circle';\nexport * from './d';",
+        '/app/circle.ts': "export * from './index';\nexport { Q } from './index';",
+        '/app/c.ts': "export const ROLES = { a: 'a' };\nexport const make = () => 1;",
+        '/app/d.ts': 'export const D = 1;',
+      },
+      { './index': '/app/index.ts', './circle': '/app/circle.ts', './c': '/app/c.ts', './d': '/app/d.ts' },
+    );
+    const constants = await constantImports(found, '/app/a.tsx', "import { X as Y, make, D, Q, type T } from './index';");
+    expect(constants).toEqual(new Map([['./index', new Set(['X', 'D'])]]));
+  });
+
+  test('a CSS module and JSON are; an installed package is not looked into', async () => {
+    const { found } = project(
+      { '/app/node_modules/p/index.js': 'export const X = 1;' },
+      { './a.module.css': '/app/a.module.css', './b.json': '/app/b.json', p: '/app/node_modules/p/index.js' },
+    );
+    const code = "import styles from './a.module.css';\nimport b from './b.json';\nimport { X } from 'p';";
+    expect([...(await constantImports(found, '/app/a.tsx', code)).keys()]).toEqual(['./a.module.css', './b.json']);
+  });
+
+  test('are looked for only in a file that is rewritten, and each file is found once for both looks', async () => {
+    const files = { '/app/c.ts': "import './x.rune';\nexport const X = 1;" };
+    const { found, asked } = project(files, { './c': '/app/c.ts', './x.rune': '/app/x.rune.ts' });
+    const both = await scanImports(found, '/app/a.tsx', "import { X } from './c';");
+    expect(both).toEqual({ shared: new Set(['./c']), constants: new Map([['./c', new Set(['X'])]]) });
+    expect(asked.filter(({ specifier }) => specifier === './c')).toHaveLength(1);
+
+    const plain = project({ '/app/c.ts': 'export const X = 1;' }, { './c': '/app/c.ts' });
+    expect((await scanImports(plain.found, '/app/a.tsx', "import { X } from './c';")).constants.size).toBe(0);
   });
 });

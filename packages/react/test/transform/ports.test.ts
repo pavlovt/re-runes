@@ -1,8 +1,8 @@
-// Open bugs of the transform, found in the ports of Umami (U-n) and Docmost (D-n). `test.fails` says what
-// should happen: when one is fixed its test turns red, and the `.fails` goes.
+// Bugs of the transform, found in the ports of Umami (U-n) and Docmost (D-n).
 import { transformAsync } from '@babel/core';
 import { transformWithOxc } from 'vite';
 import { beforeAll, describe, expect, test } from 'vitest';
+import { scanImports } from '../../src/follow';
 import { transform } from '../../src/transform';
 
 async function compile(code: string): Promise<void> {
@@ -18,8 +18,8 @@ async function compile(code: string): Promise<void> {
 // React Compiler loads on the first compile, which takes seconds on a busy disk.
 beforeAll(() => compile('export const warm = 1;'), 60_000);
 
-// U-6: a constant from a plain file is rewritten as if it could be state, because the component also imports
-// a rune file. React Compiler takes the code as it was written, and refuses the rewritten one.
+// U-6: a constant from a plain file was rewritten as if it could be state, because the component also imports
+// a rune file. React Compiler takes the code as it was written, and refused the rewritten one.
 describe('U-6: React Compiler accepts a component with state that uses an imported constant', () => {
   const imports = `import { useMemo } from 'react';\nimport { HEADER, ROLES } from './constants';\nimport { n } from './s.rune';\n`;
   const cases: [name: string, code: string][] = [
@@ -45,10 +45,40 @@ describe('U-6: React Compiler accepts a component with state that uses an import
     await expect(compile(imports + code)).resolves.toBeUndefined();
   });
 
-  test.fails.each(cases)('%s: rewritten', async (_, code) => {
-    // As a bundler's scan of the imports says it: only `./s.rune` leads to state.
-    const out = transform(imports + code, 'a.tsx', { marked: true, shared: new Set(['./s.rune']) })!.code;
+  /** As a bundler does it, with these files beside the component. */
+  async function rewritten(code: string, files: Record<string, string>) {
+    const scan = await scanImports(
+      {
+        resolve: async (specifier) => (specifier in files ? specifier.replace('./', '/app/') + '.ts' : null),
+        read: async (file) => files[file.replace('/app/', './').replace(/\.ts$/, '')]!,
+        watch: () => {},
+      },
+      '/app/a.tsx',
+      code,
+    );
+    return transform(code, 'a.tsx', { marked: scan.shared.size > 0, ...scan })!.code;
+  }
+  const constants = "export const HEADER = 'x';\nexport const ROLES = { a: 'a' } as const;";
+
+  test.each(cases)('%s: rewritten', async (_, code) => {
+    const out = await rewritten(imports + code, { './constants': constants });
+    expect(out).toContain('useModuleRune($$scope, n)');
     await expect(compile(out)).resolves.toBeUndefined();
+  });
+
+  test('also when the file of the constant leads to state itself', async () => {
+    const file = `export { n } from './s.rune';\n${constants}`;
+    const out = await rewritten(imports + cases[0]![1], { './constants': file });
+    expect(out).not.toContain('_ROLES');
+    await expect(compile(out)).resolves.toBeUndefined();
+  });
+
+  test('what may be state is still read through a hook', async () => {
+    const file = "import { make } from './make';\nexport const HEADER = make();\nexport const ROLES = { a: null };";
+    const code = 'export function A() { return <b title={HEADER.x}>{ROLES.a}{n}</b>; }';
+    const out = await rewritten(imports + code, { './constants': file });
+    expect(out).toContain('useModuleRune($$scope, HEADER, ["x"])');
+    expect(out).toContain('useModuleRune($$scope, ROLES, ["a"])');
   });
 });
 

@@ -65,7 +65,7 @@ export interface ResourceOptions<T> {
    * to listen to what says that its answers are old, such as the cache of an HTTP client, a
    * WebSocket or a `BroadcastChannel`, and to call `invalidate()`, `set()` or `update()` then. It
    * starts with the first reader and ends just after the last, so a component that is replaced by
-   * another makes one subscription. It runs while `when` gives `false` too, and never on a server.
+   * another makes one subscription. It also runs while a `load()` in the browser does. It runs while `when` gives `false` too, and never on a server.
    * What it throws is reported with `console.error`, and the resource goes on.
    */
   follow?: (resource: Resource<T>) => Cleanup | void;
@@ -270,6 +270,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   /** Counts requests; only the answer of the newest one is kept. */
   #token = 0;
   #request: Request | undefined;
+  /** What `follow` returned, while it runs. */
+  #following: { end?: Cleanup | void } | undefined;
   /** Ends the effect that follows the source, while something reads the resource. */
   #stopEffect: Cleanup | undefined;
   /** The last reader went: the effect stops after the current task, unless one comes. */
@@ -431,6 +433,14 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   async load(options?: ResourceLoadOptions): Promise<T | undefined> {
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
+    if (!onServer() && !this.#following && this.#follow) {
+      untrack(() => {
+        // Before the request: a drop that was missed is then older than it, and a reader that comes joins it.
+        // The source first, so that what is shown is known to what follows.
+        this.#move(this.#evaluate(), 'set');
+        this.#hear();
+      });
+    }
     const clears = this.#clears;
     // The request is for this caller too: the last reader that leaves does not abort it.
     this.#loads++;
@@ -439,7 +449,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
       while (clears === this.#clears && this.#request) await this.#request.promise;
     } finally {
-      this.#loads--;
+      // `clear()` has let go of those that ran.
+      if (clears === this.#clears) {
+        this.#loads--;
+        this.#unhear();
+      }
     }
     // What is asked for after a `clear()` is for whoever is there now, not for who asked here.
     if (clears !== this.#clears) {
@@ -499,6 +513,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    */
   clear(): void {
     this.#clears++;
+    // Nobody waits for the requests of before, and one whose fetcher goes on after its abort may never end.
+    this.#loads = 0;
     batch(() => {
       this.#entries.clear();
       this.#order.clear();
@@ -514,6 +530,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       // Not `keepPrevious`: nothing is kept, and the source may have moved.
       untrack(() => this.#sync('clear'));
     });
+    this.#unhear();
   }
 
   /**
@@ -743,16 +760,31 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#move(this.#evaluate(), kind);
     });
     const unlisten = this.#listen();
-    const following: { end?: Cleanup | void } = {};
     this.#stopEffect = () => {
       stopEffect();
       unlisten?.();
-      if (following.end) this.#followed(following.end);
     };
     // After the effect, so that the source value that is shown is known to what follows. And after
     // `#stopEffect` is there: an `invalidate()` as it starts, for what was missed while nobody
     // read, fetches only for a resource that is followed.
-    following.end = this.#followed(() => this.#follow?.(this as unknown as Resource<T>));
+    this.#hear();
+  }
+
+  /** Starts `follow`, for a reader or for a `load()` that runs. */
+  #hear(): void {
+    if (this.#following || !this.#follow) return;
+    const following: { end?: Cleanup | void } = (this.#following = {});
+    following.end = this.#followed(() => this.#follow!(this as unknown as Resource<T>));
+    // It called `clear()`, before there was anything to end.
+    if (this.#following !== following && following.end) this.#followed(following.end);
+  }
+
+  /** Ends it with the last of those. */
+  #unhear(): void {
+    if (this.#stopEffect || this.#loads) return;
+    const end = this.#following?.end;
+    this.#following = undefined;
+    if (end) this.#followed(end);
   }
 
   /** The last reader went. Another one may come in the same commit, so wait a task. */
@@ -764,6 +796,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#dropped = false;
       this.#stopEffect?.();
       this.#stopEffect = undefined;
+      this.#unhear();
       if (!this.#loads) this.#cancel();
     });
   };

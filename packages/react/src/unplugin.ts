@@ -3,7 +3,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { createUnplugin } from 'unplugin';
-import { sharedImports, type Files } from './follow.ts';
+import { scanImports, type Files } from './follow.ts';
 import { loaderFiles } from './next-loader.ts';
 import { transform } from './transform/index.ts';
 
@@ -52,7 +52,7 @@ export const unplugin = createUnplugin(() => {
       async handler(code, id) {
         const found = files(this);
         forget(id);
-        const shared = await sharedImports(
+        const { shared, constants } = await scanImports(
           {
             ...found,
             watch(file) {
@@ -64,7 +64,7 @@ export const unplugin = createUnplugin(() => {
           id,
           code,
         );
-        return transform(code, id, { marked: shared.size > 0, shared });
+        return transform(code, id, { marked: shared.size > 0, shared, constants });
       },
     },
     vite: {

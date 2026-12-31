@@ -977,7 +977,7 @@ export const prices = resource(({ signal }) => fetch('/api/prices', { signal }).
 });
 ```
 
-- **It starts with the first reader and ends just after the last**, as the request does. In React's `StrictMode`, and when one component replaces another that shows the same resource, it runs once. In Vue and Angular a resource made at module level is followed for ever from its first read, and so is this.
+- **It starts with the first reader and ends just after the last**, as the request does. It runs during a `load()` in the browser too, so that a reader that comes meanwhile joins the request, also when `follow` said at its start that the kept answer is old. In React's `StrictMode`, and when one component replaces another that shows the same resource, it runs once. In Vue and Angular a resource made at module level is followed for ever from its first read, and so is this.
 - **It runs while [`when`](#only-on-its-page-when) gives `false` too.** What it marks old then is asked for when `when` holds again.
 - **It never runs on a server.**
 - **What it throws is written to the console**, and the resource goes on with what it has.

@@ -5,6 +5,7 @@
 // packages also pass on.
 
 export * from './copies';
+export { familiesMade, isFamily } from './family';
 export * from './graph';
 export * from './guard';
 export * from './helpers';

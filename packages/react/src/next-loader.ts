@@ -1,7 +1,7 @@
 // The webpack loader that Next.js runs, under webpack and Turbopack, on every
 // source file of the app. It rewrites runes.
 
-import { EXTENSIONS, sharedImports, type Files } from './follow.ts';
+import { EXTENSIONS, scanImports, type Files } from './follow.ts';
 import { transform } from './transform/index.ts';
 
 /** The parts of the webpack loader context used here. Turbopack has them too. */
@@ -44,9 +44,9 @@ export default function reRunesLoader(this: LoaderContext, source: string, input
   const files = loaderFiles(this);
 
   const run = async () => {
-    const shared = await sharedImports(files, file, source);
+    const { shared, constants } = await scanImports(files, file, source);
     // Turbopack drops loader source maps in places, so lines are kept too.
-    const options = { marked: shared.size > 0, shared, retainLines: true };
+    const options = { marked: shared.size > 0, shared, constants, retainLines: true };
     let out;
     try {
       out = transform(source, file, { ...options, inputMap: inputMap as object | null | undefined });

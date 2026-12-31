@@ -78,7 +78,8 @@ export function fresh(value: unknown): unknown {
 const standsFor = new WeakMap<object, object>();
 
 export function markStandIn<T extends object>(standIn: T, live: object): T {
-  standsFor.set(standIn, live);
+  // One may be made of another.
+  standsFor.set(standIn, standsFor.get(live) ?? live);
   return standIn;
 }
 

@@ -6,6 +6,7 @@ const files: Record<string, string> = {
   '/app/stores/cart.rune.ts': 'export const cart = { n: 0 };',
   '/app/stores/index.ts': "export { cart } from './cart.rune';",
   '/app/stores/all.ts': "export * from './index';",
+  '/app/lib/constants.ts': "export const ROLES = { a: 'a' };\nexport const made = make();",
   '/app/stores/plain.ts': 'export const cart = 1;',
   '/app/stores/typed.ts': "import type { Cart } from './cart.rune';\nexport const cart = 1 as Cart;",
   '/app/stores/two-on-a-line.ts': "import './plain'; export { cart } from './cart.rune';",
@@ -222,4 +223,14 @@ describe('a component that creates state gets a render check', () => {
     const source = component('plain()');
     expect((await run(source)).code).toBe(source);
   });
+});
+
+test('an imported constant is left as it is written, and its file is watched', async () => {
+  const { code, dependencies } = await run(
+    "import { cart } from '../stores/cart.rune';\nimport { ROLES, made } from '@/lib/constants';\n" +
+      'export function Page() { return <p title={ROLES.a}>{cart.n}{made.x}</p>; }',
+  );
+  expect(code).toContain('title={ROLES.a}');
+  expect(code).toContain('useModuleRune($$scope, made, ["x"])');
+  expect(dependencies).toContain('/app/lib/constants.ts');
 });

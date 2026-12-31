@@ -6,8 +6,9 @@ import { join } from 'node:path';
 
 // Set in M70, at 0.18.0, with about 5% of room each, so that a fix does not have to raise a budget
 // and a raise still means that a package grew on purpose (DESIGN.md, "Decisions from M70").
-// Core, Vue and Angular were raised for `pages` and `keyed` (DESIGN.md, "Decisions from M71").
-const budgets = { core: 42200, react: 51700, vue: 12100, angular: 9250, transform: 12500 };
+// Core, Vue and Angular were raised for `pages` and `keyed` (DESIGN.md, "Decisions from M71"), and React for the
+// scan of constants and the families held in objects ("Decisions after M71: what the ports of three apps found").
+const budgets = { core: 42200, react: 55500, vue: 12100, angular: 9250, transform: 12500 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

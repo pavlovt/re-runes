@@ -2,9 +2,11 @@
 
 import type { Signal } from './graph';
 
-export const META = Symbol('re-runes.meta');
+export const META: unique symbol = Symbol('re-runes.meta');
 
 export interface Meta {
+  /** Tells it from what an object answers that has something for every key (`metaOf`). */
+  is: typeof META;
   /** Our own copy of the object, with children proxied in place on first read.
    *  For a class instance, the instance itself. */
   target: object;
@@ -35,9 +37,19 @@ export interface Meta {
   onChange?: () => void;
 }
 
+/**
+ * The bookkeeping of a proxy or an instance. Any object is asked, also one of the app that is a `Proxy` of its
+ * own: it may refuse a symbol (Vitest's stand-in for a CSS module, or for a mocked module), or answer it with
+ * something, as it does any key (a deep mock). Neither is state.
+ */
 export function metaOf(value: unknown): Meta | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  return (value as { [META]?: Meta })[META];
+  try {
+    const meta = (value as { [META]?: Meta })[META];
+    return meta?.is === META ? meta : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The state each frozen snapshot was taken of. */

@@ -1,6 +1,25 @@
 import { useRenderLog } from '../helpers';
-import { families, familyOf, holder, plainFamily, selectQueries, selectRows, thing } from './ports.rune';
-import { styles } from './ports-styles';
+import { useFactory } from '@re-runes/react';
+import {
+  configOf,
+  selectKept,
+  allFamilies,
+  beside,
+  countOf,
+  createFamilies,
+  families,
+  familyOf,
+  fresh,
+  freshOf,
+  holder,
+  lateFamilies,
+  places,
+  plainFamily,
+  selectQueries,
+  selectRows,
+  thing,
+} from './ports.rune';
+import { mocked, styles, stub } from './ports-styles';
 
 export function PlainFamily({ id }: { id: string }) {
   return <p>{plainFamily.of(id).current ?? 'loading'}</p>;
@@ -14,6 +33,67 @@ export function FamilyFromFunction({ id }: { id: string }) {
   return <p>{familyOf().of(id).current ?? 'loading'}</p>;
 }
 
+export function FamilyByKey({ id, type }: { id: string; type: keyof typeof families }) {
+  return <p>{families[type].of(id).current ?? 'loading'}</p>;
+}
+
+export function FamilyInList({ id }: { id: string }) {
+  return <p>{places.deep.list[0]!.of(id).current ?? 'loading'}</p>;
+}
+
+export function FamilyInFrozen({ id }: { id: string }) {
+  return <p>{`${places.frozen.user.of(id).current ?? 'loading'}, ${places.frozen.list[0]!.of(id).current ?? 'loading'}`}</p>;
+}
+
+export function FamilyFromGetter({ id }: { id: string }) {
+  return <p>{places.getter.user.of(id).current ?? 'loading'}</p>;
+}
+
+export function FamilyBesideMethod({ id }: { id: string }) {
+  const { user, count } = beside;
+  return <p>{`${user.of(id).current ?? 'loading'} ${count()}`}</p>;
+}
+
+export function LateFamily({ id }: { id: string }) {
+  return <p>{lateFamilies.user?.of(id).current ?? 'loading'}</p>;
+}
+
+export function FamilyInResult({ id }: { id: string }) {
+  return <p>{allFamilies().user.of(id).current ?? 'loading'}</p>;
+}
+
+export function FamilyInFactory({ id }: { id: string }) {
+  const own = useFactory(createFamilies);
+  return <p>{own.user.of(id).current ?? 'loading'}</p>;
+}
+
+/** Writes through the family of the object in a handler. */
+export function FamilyInHandler({ id }: { id: string }) {
+  return (
+    <button onClick={() => families.user.get(id)?.set('written')}>
+      <p>{families.user.of(id).current ?? 'loading'}</p>
+    </button>
+  );
+}
+
+/** Two calls of one function, one of which React Compiler skips when only the other argument changes. */
+export function TwoCounts({ a, b }: { a: string; b: string }) {
+  const first = countOf(a);
+  const second = countOf(b);
+  return <p>{`${first} ${second}`}</p>;
+}
+
+export function TwoMembers({ a, b }: { a: string; b: string }) {
+  const first = fresh.user.of(a).current;
+  const second = fresh.user.of(b).current;
+  return <p>{`${first} ${second}`}</p>;
+}
+
+/** The function that gives the family reads state too. */
+export function MemberOfPicked({ id }: { id: string }) {
+  return <p>{freshOf().of(id).current ?? 'loading'}</p>;
+}
+
 export function Queries() {
   return <p>{selectQueries().join()}</p>;
 }
@@ -22,8 +102,24 @@ export function RowCount({ again }: { again: number }) {
   return <p data-again={again}>{selectRows().length}</p>;
 }
 
+export function KeptCount({ again }: { again: number }) {
+  return <p data-again={again}>{selectKept().length}</p>;
+}
+
+export function ConfigUser({ again }: { again: number }) {
+  return <p data-again={again}>{configOf().user?.count ?? 'none'}</p>;
+}
+
 export function Styled() {
   return <p className={styles.text}>{holder.count}</p>;
+}
+
+export function Stubbed() {
+  return <p className={String(stub.text)}>{holder.count}</p>;
+}
+
+export function Mocked() {
+  return <p className={mocked.text}>{holder.count}</p>;
 }
 
 export function Unstyled() {

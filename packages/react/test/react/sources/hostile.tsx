@@ -3,7 +3,7 @@
 import { use } from 'react';
 import { $derived, $effect, useFactory } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { Held, held, members, shared, theme, view } from './hostile-store.rune';
+import { Held, held, holders, members, membersOf, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
@@ -79,6 +79,22 @@ export function MemberReader({ id, slow, of = 'n' }: Props & { of?: string }) {
   const member = members.of(of);
   useMaybeSlow(id, member.current, slow);
   return <p data-reader="member">{member.current}</p>;
+}
+
+/** The same, of a family that an object of the module holds. */
+export function MemberInObjectReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const member = holders.page.user.of(of);
+  useMaybeSlow(id, member.current, slow);
+  return <p data-reader="memberInObject">{member.current}</p>;
+}
+
+/** The same, of a family that a function of the module gives. */
+export function MemberFromCallReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const member = membersOf().of(of);
+  useMaybeSlow(id, member.current, slow);
+  return <p data-reader="memberFromCall">{member.current}</p>;
 }
 
 /** Reads state, then suspends if given a promise. */

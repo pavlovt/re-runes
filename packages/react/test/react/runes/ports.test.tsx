@@ -1,19 +1,35 @@
-// Open bugs found in the ports of Umami (U-n), Chartbrew (C-n) and Docmost (D-n) to re-runes. `test.fails` says
-// what should happen: when one is fixed its test turns red, and the `.fails` goes. The tests beside them that
-// pass show that the rest of the case works, so that a `test.fails` fails for its reason only.
+// Bugs found in the ports of Umami (U-n), Chartbrew (C-n) and Docmost (D-n) to re-runes. A `test.fails` is one that
+// is open, and says what should happen: when it is fixed its test turns red, and the `.fails` goes. The tests beside
+// it that pass show that the rest of the case works, so that a `test.fails` fails for its reason only.
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, inject, test, vi, type MockInstance } from 'vitest';
 import {
+  ConfigUser,
+  FamilyBesideMethod,
+  FamilyByKey,
   FamilyFromFunction,
+  FamilyFromGetter,
+  FamilyInFactory,
+  FamilyInFrozen,
+  FamilyInHandler,
+  FamilyInList,
   FamilyInObject,
+  FamilyInResult,
+  KeptCount,
+  LateFamily,
+  MemberOfPicked,
+  Mocked,
   PlainFamily,
   Queries,
   RowCount,
   Shown,
+  Stubbed,
   Styled,
+  TwoCounts,
+  TwoMembers,
   Unstyled,
 } from '../sources/ports';
-import { client, loadQueries, setRows, thing } from '../sources/ports.rune';
+import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, setRows, thing } from '../sources/ports.rune';
 
 let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
@@ -24,7 +40,7 @@ afterEach(() => vi.restoreAllMocks());
 const text = () => screen.getByText(/.*/, { selector: 'p' }).textContent;
 const answered = () => act(async () => {});
 
-// U-21 and D-41: the component stays at `loading` for ever: no request, no error and no warning.
+// U-21 and D-41: the component stayed at `loading` for ever: no request, no error and no warning.
 describe('U-21, D-41: a component that reads a member of a family of `keyed` shows its answer', () => {
   test('when the family is an export', async () => {
     render(<PlainFamily id="a" />);
@@ -32,16 +48,105 @@ describe('U-21, D-41: a component that reads a member of a family of `keyed` sho
     expect(text()).toBe('data of a');
   });
 
-  test.fails('when the family is held in an exported object', async () => {
+  test('when the family is held in an exported object', async () => {
     render(<FamilyInObject id="a" />);
     await answered();
     expect(text()).toBe('data of a');
   });
 
-  test.fails('when an exported function gives the family', async () => {
+  test('when an exported function gives the family', async () => {
     render(<FamilyFromFunction id="a" />);
     await answered();
     expect(text()).toBe('data of a');
+  });
+
+  test.each([
+    ['by a key that is a variable', <FamilyByKey id="b" type="user" />, 'data of b'],
+    ['in a list in an object', <FamilyInList id="b" />, 'data of b'],
+    ['in a frozen object and list', <FamilyInFrozen id="b" />, 'data of b, data of b'],
+    ['given by a getter', <FamilyFromGetter id="b" />, 'data of b'],
+    ['beside a method that reads state', <FamilyBesideMethod id="b" />, 'data of b 0'],
+    ['in an object that a function gives', <FamilyInResult id="b" />, 'data of b'],
+    ['in what a factory made for the component', <FamilyInFactory id="b" />, 'data of b'],
+  ])('when it is %s', async (_, element, shows) => {
+    render(element);
+    await answered();
+    expect(text()).toBe(shows);
+  });
+
+  test('beside a method that reads state, which is still followed', async () => {
+    render(<FamilyBesideMethod id="a" />);
+    await answered();
+    act(() => void (holder.count = 1));
+    expect(text()).toBe('data of a 1');
+    act(() => void (holder.count = 0));
+  });
+
+  test('when it came into the object after a component had read that', async () => {
+    const { rerender } = render(<LateFamily id="a" />);
+    expect(text()).toBe('loading');
+    addLate();
+    rerender(<LateFamily id="b" />);
+    await answered();
+    expect(text()).toBe('data of b');
+  });
+
+  test('when the key changes, and after a write in a handler', async () => {
+    const { rerender } = render(<FamilyInHandler id="x" />);
+    await answered();
+    rerender(<FamilyInHandler id="y" />);
+    await answered();
+    expect(text()).toBe('data of y');
+    act(() => screen.getByRole('button').click());
+    expect(text()).toBe('written');
+  });
+
+  test('and nothing holds the member after an unmount', async () => {
+    const { unmount } = render(<TwoMembers a="u" b="v" />);
+    await answered();
+    expect(fresh.user.get('u')!._held()).toBe(true);
+    unmount();
+    await answered();
+    expect(fresh.user.get('u')!._held()).toBe(false);
+  });
+});
+
+// With React Compiler the call whose argument stays the same is skipped, and what it had read was forgotten when
+// the other one ran.
+describe('two calls of one function, when the argument of one changes', () => {
+  test('both are still followed', () => {
+    const { rerender } = render(<TwoCounts a="a" b="b" />);
+    rerender(<TwoCounts a="a" b="c" />);
+    act(() => void (counts.a = 1));
+    expect(text()).toBe('1 0');
+    act(() => void (counts.c = 2));
+    expect(text()).toBe('1 2');
+    act(() => Object.assign(counts, { a: 0, c: 0 }));
+  });
+
+  test('both members of a family in an object are, and the one that was left is let go', async () => {
+    for (const id of ['1', '2', '3']) await fresh.user.of(id).load();
+    const { rerender } = render(<TwoMembers a="1" b="2" />);
+    await answered();
+    rerender(<TwoMembers a="1" b="3" />);
+    await answered();
+    act(() => fresh.user.get('1')!.set('new'));
+    expect(text()).toBe('new 3');
+    await answered();
+    expect(fresh.user.get('2')!._held()).toBe(false);
+    act(() => fresh.user.get('3')!.set('newer'));
+    expect(text()).toBe('new newer');
+  });
+
+  test('and so is what the function read that gave the family', async () => {
+    for (const id of ['4', '5']) await fresh.user.of(id).load();
+    const { rerender } = render(<MemberOfPicked id="4" />);
+    rerender(<MemberOfPicked id="5" />);
+    expect(text()).toBe('5');
+    act(() => void (picked.n = -1));
+    await answered();
+    expect(text()).toBe('data of 5');
+    act(() => void (picked.n = 0));
   });
 });
 
@@ -62,37 +167,85 @@ describe('C-8: a component that reads a resource through a selector', () => {
   });
 });
 
-// C-15: what a selector gives is searched for state at every depth on each render, also what is `$state.raw` and
+// C-15: what a selector gives was searched for state at every depth on each render, also what is `$state.raw` and
 // did not change: 411 ms for each render beside 100,000 rows. React Compiler keeps what the selector gave.
-(inject('compiler') ? test : test.fails)('C-15: a render does not go through a `$state.raw` list that did not change', () => {
-  let looked = 0;
-  const row = new Proxy(
-    { id: 1 },
-    {
-      ownKeys(target) {
-        looked++;
-        return Reflect.ownKeys(target);
+describe('C-15: a `$state.raw` list behind a selector', () => {
+  test('a render does not go through one that did not change', () => {
+    let looked = 0;
+    const row = new Proxy(
+      { id: 1 },
+      {
+        ownKeys(target) {
+          looked++;
+          return Reflect.ownKeys(target);
+        },
       },
-    },
-  );
-  setRows([row]);
-  const { rerender } = render(<RowCount again={0} />);
-  looked = 0;
-  rerender(<RowCount again={1} />);
-  expect(looked).toBe(0);
+    );
+    setRows([row]);
+    const { rerender } = render(<RowCount again={0} />);
+    looked = 0;
+    rerender(<RowCount again={1} />);
+    expect(looked).toBe(0);
+  });
+
+  test('one that is replaced, and state that is put into one, are seen', () => {
+    const list: object[] = [{ id: 1 }];
+    setRows(list);
+    const { rerender } = render(<RowCount again={0} />);
+    act(() => setRows([{ id: 1 }, holder]));
+    expect(text()).toBe('2');
+    act(() => setRows(list));
+    rerender(<RowCount again={1} />);
+    expect(text()).toBe('1');
+  });
+
+  // React Compiler keeps the whole result for as long as nothing changes that the function read.
+  test.skipIf(inject('compiler'))('state that is put into an object that a function gives is seen', () => {
+    const { rerender } = render(<ConfigUser again={0} />);
+    expect(text()).toBe('none');
+    config.user = holder;
+    rerender(<ConfigUser again={1} />);
+    expect(text()).toBe('0');
+    act(() => void (holder.count = 1));
+    expect(text()).toBe('1');
+    act(() => void (holder.count = 0));
+    config.user = null;
+  });
+
+  // Any family in the app had each row of a new list looked into for one, on each render.
+  test('a row that stays is not looked into for a family again', () => {
+    let looked = 0;
+    const count = { ownKeys: (target: object) => (looked++, Reflect.ownKeys(target)) };
+    kept.push(new Proxy({ id: 1 }, count));
+    const { rerender } = render(<KeptCount again={0} />);
+    looked = 0;
+    rerender(<KeptCount again={1} />);
+    // Once, for state: a new list may hold some.
+    expect(looked).toBeLessThanOrEqual(1);
+    expect(text()).toBe('1');
+  });
 });
 
 // U-7 and D-15: every object that a component with state imports is asked for the symbol of re-runes. Vitest's
-// stand-in for a CSS module makes text of any key: "Cannot convert a Symbol value to a string".
+// stand-in for a CSS module makes text of any key ("Cannot convert a Symbol value to a string"), and the one for a
+// mocked module throws for an export that it does not have.
 describe('U-7, D-15: a component that reads state', () => {
   test('renders', () => {
     render(<Unstyled />);
     expect(text()).toBe('0');
   });
 
-  test.fails('renders with an imported object that takes no symbol as a key', () => {
+  test('renders with an imported object that takes no symbol as a key', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<Styled />);
+    expect(text()).toBe('0');
+  });
+
+  test.each([
+    ['throws for what it does not have', <Mocked />],
+    ['has something for every key', <Stubbed />],
+  ])('renders with an imported object that %s', (_, element) => {
+    render(element);
     expect(text()).toBe('0');
   });
 });

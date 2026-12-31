@@ -1,7 +1,7 @@
 // `follow`: a function that runs while something reads the resource, and says when its answers are old.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { effect, signal } from '../src/graph';
-import { resource, type Resource, type ResourceOptions } from '../src/reactivity';
+import { bindResource, resource, type Resource, type ResourceOptions } from '../src/reactivity';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -180,5 +180,154 @@ describe('follow', () => {
     stop();
     await settle();
     expect(ran).toBe(1);
+  });
+});
+
+// D-52 (Docmost): the pointer enters a tab, which calls `load()`, and the click shows the list.
+describe('a load() with no reader', () => {
+  /** What a client with a cache does: it counts the drops, and looks at the count as it starts to listen. */
+  function client() {
+    let drops = 0;
+    let seen = 0;
+    let sent = 0;
+    const listeners = new Set<() => void>();
+    let answers: (() => void)[] = [];
+    const resourceOf = bindResource<string>({
+      send: () => {
+        const number = ++sent;
+        return new Promise((resolve) => answers.push(() => resolve(number)));
+      },
+      follow(old) {
+        const hear = () => {
+          seen = drops;
+          old();
+        };
+        if (drops !== seen) hear();
+        listeners.add(hear);
+        return () => void listeners.delete(hear);
+      },
+    });
+    const todos = resourceOf<number>(() => '/todos', { staleTime: Infinity });
+    return {
+      todos,
+      listeners,
+      sent: () => sent,
+      read: () => effect(() => void [todos.current, todos.loading]),
+      drop: () => {
+        drops++;
+        for (const hear of [...listeners]) hear();
+      },
+      answer: async () => {
+        for (const give of answers) give();
+        answers = [];
+        await settle();
+      },
+    };
+  }
+
+  /** The list was read and left, and has an answer. */
+  async function left() {
+    const one = client();
+    const stop = one.read();
+    await one.answer();
+    stop();
+    await settle();
+    expect([one.sent(), one.todos.current, one.listeners.size]).toEqual([1, 1, 0]);
+    return one;
+  }
+
+  test('after a drop: the reader that comes while it runs joins it', async () => {
+    const { todos, read, drop, sent, answer, listeners } = await left();
+    drop();
+    const loaded = todos.load();
+    const stop = read();
+    await answer();
+    expect([sent(), todos.current, await loaded]).toEqual([2, 2, 2]);
+    expect(listeners.size).toBe(1);
+    stop();
+    await settle();
+    expect(listeners.size).toBe(0);
+  });
+
+  test('after a drop: the reader that comes after its answer finds it', async () => {
+    const { todos, read, drop, sent, answer, listeners } = await left();
+    drop();
+    const loaded = todos.load();
+    await answer();
+    await loaded;
+    expect(listeners.size).toBe(0);
+    const stop = read();
+    await settle();
+    expect([sent(), todos.current]).toEqual([2, 2]);
+    stop();
+  });
+
+  test('a drop while it runs still makes its answer old', async () => {
+    const { todos, read, drop, sent, answer } = await left();
+    const loaded = todos.load();
+    drop();
+    const stop = read();
+    await settle();
+    expect(sent()).toBe(3);
+    await answer();
+    expect([todos.current, await loaded]).toEqual([3, 3]);
+    drop();
+    await settle();
+    expect(sent()).toBe(4);
+    stop();
+  });
+
+  test('clear() ends its listener, also when the fetcher never settles', async () => {
+    let started = 0;
+    let stopped = 0;
+    let settles = false;
+    const todos = resource(() => (settles ? Promise.resolve(1) : new Promise<number>(() => {})), {
+      follow: () => {
+        started++;
+        return () => void stopped++;
+      },
+    });
+    void todos.load();
+    expect([started, stopped]).toEqual([1, 0]);
+    todos.clear();
+    await settle();
+    expect([started, stopped]).toEqual([1, 1]);
+
+    // The next one listens again, and with a reader it goes on.
+    settles = true;
+    const loaded = todos.load();
+    expect([started, stopped]).toEqual([2, 1]);
+    const stop = effect(() => void todos.current);
+    todos.clear();
+    await settle();
+    expect([started, stopped]).toEqual([2, 1]);
+    await loaded;
+    stop();
+    await settle();
+    expect([started, stopped]).toEqual([2, 2]);
+  });
+
+  test('a listener that calls clear() as it starts is ended, and the load goes on', async () => {
+    let stopped = 0;
+    const todos: Resource<number, number | undefined> = resource(async () => 1, {
+      follow: (made) => {
+        made.clear();
+        return () => void stopped++;
+      },
+    });
+    expect(await todos.load()).toBe(1);
+    expect(stopped).toBe(1);
+  });
+
+  test('a reader that goes while it runs leaves it one listener, which ends with it', async () => {
+    const { todos, read, drop, sent, answer, listeners } = await left();
+    drop();
+    const loaded = todos.load();
+    read()();
+    await settle();
+    expect([sent(), listeners.size]).toEqual([2, 1]);
+    await answer();
+    await loaded;
+    expect(listeners.size).toBe(0);
   });
 });
