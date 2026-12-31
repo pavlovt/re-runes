@@ -36,6 +36,10 @@ re-runes 0.20.0 on npm, so publish re-runes first, then raise torioki's dev depe
 `>=0.20.0`; a plain `resource` keeps an answer as fresh when `invalidate()` with no reader comes during `load()`
 (found in review, older than this feature, not fixed).
 
+**Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
+real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
+qa-gard.
+
 **Moved to C: (2026-12-31, owner):** testing happens in `C:\work\{umami,chartbrew,docmost,docmost-baseline,getby}`,
 copied without `node_modules` and `.next`, so install again. The `D:\work\ai` folders of the three apps are stale: a
 running session locks each, so tell each session to move to its `C:\work` folder when it resumes. `getby` and
