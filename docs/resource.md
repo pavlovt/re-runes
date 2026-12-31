@@ -122,7 +122,7 @@ import { fetchTodos } from './api';
 export const everything = resource((context) => fetchTodos('all', context.signal));
 ```
 
-The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It aborts when the source changes or the last reader goes. A fetcher that ignores it is still safe: only the answer of the newest request is kept.
+The fetcher gets an `AbortSignal` in its last argument. Pass it to `fetch`. It aborts when the source changes or the last reader goes, unless a `load()` waits for it. A fetcher that ignores it is still safe: only the answer of the newest request is kept.
 
 ## Reading the result
 

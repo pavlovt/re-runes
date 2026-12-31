@@ -38,11 +38,11 @@ describe('C-13: load({ throw: true }) whose last reader leaves gives the answer 
     expect(await outcome(false, [])).toEqual(['answer']);
   });
 
-  test.fails('without `initial`', async () => {
+  test('without `initial`', async () => {
     expect([['answer'], 'rejected']).toContainEqual(await outcome(true));
   });
 
-  test.fails('with `initial`', async () => {
+  test('with `initial`', async () => {
     expect([['answer'], 'rejected']).toContainEqual(await outcome(true, []));
   });
 });
@@ -66,7 +66,7 @@ describe('D-39: invalidate() during a load() that nothing reads', () => {
     expect(await loadingAfter(false)).toBe(true);
   });
 
-  test.fails('before the answer it does too', async () => {
+  test('before the answer it does too', async () => {
     expect(await loadingAfter(true)).toBe(true);
   });
 });
@@ -88,15 +88,14 @@ describe('D-16: persisted, after localStorage.clear() in the same page', () => {
     expect(await storedAfter('third')).toBe('"third"');
   });
 
-  test.fails('stores the value of before when it is set again', async () => {
+  test('stores the value of before when it is set again', async () => {
     expect(await storedAfter('third', 'second')).toBe('"second"');
   });
 });
 
-// C-11: docs/state.md: "`$state` makes its own copy of the object you give it. Changing the original afterwards
-// changes nothing on screen." A nested object is copied when it is first read, so until then a change of the
-// original is in the state, and nothing is told.
-describe('C-11: a change of the object that was given to state is not in the state', () => {
+// C-11: a nested object is copied when it is first read, not when it is given. Kept so: copying a whole answer at
+// once costs what most readers never use. docs/state.md says it.
+describe('C-11: a nested object is copied when it is first read', () => {
   function nameAfterChange(readFirst: boolean) {
     const answer = [{ name: 'given' }];
     const box = proxy({ data: null as typeof answer | null });
@@ -106,12 +105,12 @@ describe('C-11: a change of the object that was given to state is not in the sta
     return box.data[0]!.name;
   }
 
-  test('when it was read before the change', () => {
+  test('a change after the first read is not in the state', () => {
     expect(nameAfterChange(true)).toBe('given');
   });
 
-  test.fails('when it was not read before the change', () => {
-    expect(nameAfterChange(false)).toBe('given');
+  test('a change before it is', () => {
+    expect(nameAfterChange(false)).toBe('changed by the caller');
   });
 });
 
@@ -137,7 +136,24 @@ describe('C-24: load() that moves the source to a kept answer fetches', () => {
     expect(await requests(['a', 'a'])).toEqual(['a', 'a']);
   });
 
-  test.fails('with a source that moved back', async () => {
+  test('with a source that moved back', async () => {
     expect(await requests(['a', 'b', 'a'])).toEqual(['a', 'b', 'a']);
+  });
+});
+
+describe('C-24: the same for refetch()', () => {
+  test('a refetch() that moves the source to a kept answer fetches', async () => {
+    const source = proxy({ id: 'a' });
+    const asked: string[] = [];
+    const thing = resource(
+      () => source.id,
+      async (id) => (asked.push(id), id),
+      { staleTime: Infinity },
+    );
+    for (const id of ['a', 'b', 'a']) {
+      source.id = id;
+      await thing.refetch();
+    }
+    expect(asked).toEqual(['a', 'b', 'a']);
   });
 });

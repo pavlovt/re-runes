@@ -6,6 +6,7 @@
 import { type Cleanup, batch, effect, probe, renderWaitingReaders, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
+import { readHook, setReadHook } from './render-mode';
 import { COUNT, ResourceGroup, type ResourceWrite, lastWrite, nextWrite } from './resource-group';
 
 // Replaced by the bundler, as in React.
@@ -264,6 +265,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #cleared = 0;
   /** How often `clear()` was called, for a `load()` that was running then. */
   #clears = 0;
+  /** How many `load()` calls wait for the request. */
+  #loads = 0;
   /** Counts requests; only the answer of the newest one is kept. */
   #token = 0;
   #request: Request | undefined;
@@ -429,9 +432,15 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
     const clears = this.#clears;
-    await untrack(() => this.#sync('load'));
-    // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
-    while (clears === this.#clears && this.#request) await this.#request.promise;
+    // The request is for this caller too: the last reader that leaves does not abort it.
+    this.#loads++;
+    try {
+      await untrack(() => this.#sync('load'));
+      // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
+      while (clears === this.#clears && this.#request) await this.#request.promise;
+    } finally {
+      this.#loads--;
+    }
     // What is asked for after a `clear()` is for whoever is there now, not for who asked here.
     if (clears !== this.#clears) {
       if (!options?.throw) return undefined;
@@ -467,8 +476,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    */
   invalidate(): Promise<void> {
     for (const entry of this.#entries.values()) entry.stale = true;
-    // It adds to an answer that is old now. With a reader another request takes its place below.
-    if (this.#request?.more) this.#request.old = true;
+    // Its answer may be from before the write. With a reader another request takes its place below.
+    if (this.#request) this.#request.old = true;
     if (this.#stopping) {
       // A reader that comes in this task will fetch, so it is shown as loading from its first read.
       this.#dropped = true;
@@ -755,7 +764,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#dropped = false;
       this.#stopEffect?.();
       this.#stopEffect = undefined;
-      this.#cancel();
+      if (!this.#loads) this.#cancel();
     });
   };
 
@@ -806,12 +815,18 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #evaluate(): Look<T> {
     let on = true;
     let value: unknown;
+    // What `when` and the source read is followed by the resource, and a component follows
+    // the resource: in development it is no read that nobody follows.
+    const heard = DEV ? readHook : null;
+    if (heard) setReadHook(null);
     try {
       on = !this.#when || !!this.#when();
       // Also while it is off: a write is for the source value of now.
       value = this.#source?.();
     } catch (error) {
       return { key: null, on, launch: () => Promise.reject(error) };
+    } finally {
+      if (heard) setReadHook(heard);
     }
     if (!this.#source) return { key: '', on, launch: (signal) => this.#alone(signal) };
     if (isIdle(value)) return { key: undefined, on, launch: () => Promise.reject(new Error('idle')) };
@@ -891,7 +906,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#cancel();
       // What hydration gave was for the first start only.
       this.#spend(this.#key);
-      need = key !== undefined && this.#isMissing(key);
+      // A call for a request sends one, also where the answer that is kept is fresh.
+      need = key !== undefined && (kind === 'load' || kind === 'refetch' || this.#isMissing(key));
     } else if (kind === 'refetch' || kind === 'invalidate' || kind === 'load' || kind === 'clear') {
       need = key !== undefined;
     } else if (kind === 'rerun' && !begins) {
@@ -931,7 +947,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     return async (signal) => {
       renderWaitingReaders();
       await undefined;
-      if (this.#stopping && !signal.aborted) {
+      if (this.#stopping && !this.#loads && !signal.aborted) {
         // A reader that still comes fetches.
         this.#cancel();
         this.#dropped = true;

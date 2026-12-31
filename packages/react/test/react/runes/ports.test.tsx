@@ -49,7 +49,7 @@ describe('U-21, D-41: a component that reads a member of a family of `keyed` sho
 // that state". Only the source of the resource reads it, and the component does update.
 describe('C-8: a component that reads a resource through a selector', () => {
   // The first test here: the warning comes once for each state and key.
-  test.fails('gets no warning about the state that the source reads', async () => {
+  test('gets no warning about the state that the source reads', async () => {
     render(<Queries />);
     await act(async () => void loadQueries('two'));
     expect(warn.mock.calls).toEqual([]);

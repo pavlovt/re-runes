@@ -241,9 +241,11 @@ export class Persisted<T> {
       warn(`"${this.#id()}" could not be stored: serialize failed (${String(error)}).`);
       return;
     }
-    if (text === this.#text || text === this.#unread) return;
+    if (text === this.#unread) return;
     try {
       const storage = this.#storage();
+      // Already there, unless the storage was emptied (`localStorage.clear()`) since it was written.
+      if (text === this.#text && (text === null || storage?.getItem(id) !== null)) return;
       if (text === null) storage?.removeItem(id);
       else storage?.setItem(id, text);
       this.#text = text;

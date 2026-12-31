@@ -2094,6 +2094,8 @@ class Transform {
             }
             id.typeAnnotation = cloned;
           }
+          // TypeScript takes no required parameter after an optional one.
+          if (wrapperParams.some((p) => (p as t.Identifier).optional)) id.optional = true;
         } else {
           const pat = param as t.ObjectPattern | t.ArrayPattern;
           id.optional = pat.optional;

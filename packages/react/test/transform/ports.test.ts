@@ -61,7 +61,7 @@ describe('D-11: an optional parameter before one with a default', () => {
     await expect(transformWithOxc(code, 'a.ts')).resolves.toBeDefined();
   });
 
-  test.fails('is still TypeScript when it is rewritten', async () => {
+  test('is still TypeScript when it is rewritten', async () => {
     await expect(transformWithOxc(transform(code, 'a.ts')!.code, 'a.ts')).resolves.toBeDefined();
   });
 });
