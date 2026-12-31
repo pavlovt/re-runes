@@ -29,6 +29,13 @@ placeholder on npm with its trusted publisher.
 current status. The `getby` install has not finished in any run, so nothing is checked there; let the next run finish
 before pausing, or stop the sessions' installs while it runs. The state at the first pause:
 
+**Moved to C: (2026-12-31, owner):** testing happens in `C:\work\{umami,chartbrew,docmost,docmost-baseline,getby}`,
+copied without `node_modules` and `.next`, so install again. The `D:\work\ai` folders of the three apps are stale: a
+running session locks each, so tell each session to move to its `C:\work` folder when it resumes. `getby` and
+`docmost-baseline` on D: are junctions to C:. Old copies to delete by hand: `D:\work\ai\getby-on-d`,
+`D:\work\ai\docmost-baseline-on-d`, `D:\work\ai\getby-old-node_modules`, `C:\work-ai`, and later the three stale
+app folders.
+
 - **The three sessions** were told to stop their agents and containers, commit work in progress locally (no push),
   and write what is half-done and the next step at the top of their fork's `MIGRATION.md`. All three confirmed it:
   Umami `7e1901208` (app ran with seed data, inventory, tests recorded; database in memory, so seed again), Chartbrew
