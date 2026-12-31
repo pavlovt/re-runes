@@ -25,9 +25,9 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 **Done:** the forks, the clones, the survey, the plan, the start of the three sessions, the `getby.js@0.0.1`
 placeholder on npm with its trusted publisher.
 
-**Paused by the owner (2026-12-31).** Nothing resumes until the owner says so. Each fork's `MIGRATION.md` has its
-current status. The `getby` install has not finished in any run, so nothing is checked there; let the next run finish
-before pausing, or stop the sessions' installs while it runs. The state at the first pause:
+**Resumed 2026-12-31.** `getby` in `C:\work\getby` passes build, type check, lint and 1863 tests and is pushed
+(`5d4628b`): only the npm name changed, the stored names and the command stay `torioki` until R3a. The sessions were
+told to move to their `C:\work` folders. The state at the first pause, for reference:
 
 **Moved to C: (2026-12-31, owner):** testing happens in `C:\work\{umami,chartbrew,docmost,docmost-baseline,getby}`,
 copied without `node_modules` and `.next`, so install again. The `D:\work\ai` folders of the three apps are stale: a
@@ -42,10 +42,7 @@ app folders.
   `9bc9be72` (app never started; run `npm ci` in `server` again), Docmost `ebb783e09` (nine findings, none blocking;
   setup unfinished; nothing checked). No app code is ported yet. Read `MIGRATION.md` first, then send each session a
   message.
-- **getby** (`D:\work\ai\getby`): torioki 0.31.1 was merged in with its history, the package renamed to `getby.js`
-  in import paths, `package.json` and the workflows. A local commit, **not pushed**, and **never installed, built or
-  tested**. Next: `pnpm install`, build, typecheck, lint, test, then push. Do not create a GitHub release before that:
-  it publishes to npm. The rest of the brand rename stays in step R3a. Library fixes are still made in torioki and
+- **getby:** no GitHub release before the rename is done, it publishes to npm. Library fixes are made in torioki and
   copied over at R3a.
 - Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
 
