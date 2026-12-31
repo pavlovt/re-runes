@@ -726,6 +726,28 @@ The audit is [notes/AUDIT-2026-12-30.md](notes/AUDIT-2026-12-30.md), and the pla
 
 - **M71** — `pages` and `bindPages`, a list that grows page by page, and `keyed`, a resource for each key. Asked for by the ports of Docmost, Chartbrew and Umami. The design, with the tests, is [notes/DESIGN-pages.md](notes/DESIGN-pages.md), and what was decided is in `DESIGN.md`, "Decisions from M71". In all three frameworks, and torioki has `bind(api).pages`. **Result (2026-12-31): built, not released.** Left out: a window of pages, counting the readers of a member in Vue and Angular, and a warning for `useFactory` whose factory reads a prop.
 
+## Phase 11 — small gaps beside TanStack Query (asked for 2026-12-31)
+
+The owner asked what `resource` lacks beside TanStack Query. The large items are in `docs/resource.md`, "When `resource` is not enough", and stay as they are: torioki or TanStack Query has them. Five smaller ones were not written anywhere. Two are planned, three are left out with a reason. Neither milestone is started.
+
+- **M72 — `previous`: whose data is shown.** With `keepPrevious`, `current` is the data of the previous source value while the new one loads, and nothing says so: `loading` is also `true` for a refetch of the same value. A read-only member `previous` is `true` only while `current` is the data of another source value than the present one (TanStack Query's `isPlaceholderData`), so a list can be dimmed while another filter loads. The resource already knows it (`#from` beside `#key`).
+  - *Steps.* (1) The name and what it is in each state, as a table in `DESIGN.md`: no `keepPrevious`, an idle source, `pages` while a new source value loads, a member of `keyed`, the server and hydration (always `false` there, so the HTML matches). (2) Core, with a test that fails first for each row of the table. (3) The wrappers of Vue and Angular, and the type of a bound resource. (4) The kind in the hostile matrix: a component that reads only `previous` updates when it changes, with and without React Compiler. (5) `docs/resource.md` ("Reading the result", "Lists, search and pagination", the compared table), `docs/api.md`, the pages of rules for assistants, a changeset, minor.
+  - *Not in it:* an `isStale` member (`loading` already says that a request will start) and a member for the first load (`loading && !current` is in the docs).
+  - *Done when* the shop example dims its list with `previous` in React, Vue and Angular, and the same browser test passes in the three.
+
+- **M73 — one place that hears a failed request.** An app shows a message, writes a log or signs the user out on a 401 in one place (TanStack Query's `QueryCache({ onError })`). Today each resource is watched by an `$effect` of its own. Proposed: an `onError` option of `resourceGroup(name, options)`, called with the error and the resource's name for each failed request of a resource in the group. A group is something an app already makes and each resource names, so there is no new singleton.
+  - *Steps.* (1) The design, in `DESIGN.md`: the option of a group, or an `onError` of `bindResource(client, …)`, or both; what is not reported (an abort that the resource caused, a request that was replaced, a failed `load()` on the server, which the loader sees with `{ throw: true }`); whether a request that fails again reports again; what happens when the handler throws; two copies of the package. (2) Core, each rule with a test that fails first, and a test that the handler is not held after the group is dropped. (3) Vue and Angular: nothing if the group is core's own, checked by a test in each. (4) `docs/resource.md` ("Errors and retries", "Several resources at once"), `docs/api.md`, a changeset, minor.
+  - *Done when* the shop example shows the error of any of its resources in one banner, with no `$effect` for each.
+
+**Left out, with the reason.**
+
+- **The error of the server carried to the browser.** Decided in M67 (`DESIGN.md`): an error is not plain data, and a browser that asks again is the better default.
+- **Dropping an answer by its age** (`gcTime`). `max` limits what is kept, and `clear()` drops the data of a user. A timer for answers that nobody reads is a new way to leak, for no case that a port has shown.
+- **Options for every resource of the app** (`defaultOptions`). A module-level singleton, with the two-copies problem, as the registered client that M64 left out. An app writes its own `resource` function that adds its options.
+- **A version for each of `current`, `loading` and `error`.** A component that shows a resource reads `loading` too, so it gains little, and a `$derived` of `current` already gives it to code that needs it. It would change how the three frameworks follow a resource, which is where the hostile matrix has found the most bugs. To be looked at again if a port measures the cost.
+
+Both milestones add public API of `resource`, so criterion 1 of "Before 1.0" is open until they are shipped or dropped.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
