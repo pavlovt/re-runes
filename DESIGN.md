@@ -528,6 +528,7 @@ From the audit of 0.17.1 (A-2). The form `load({ throw: true })` is the owner's 
 
 - **`error` and `loading` keep showing the fallback on the server**, also after a `load()` that failed. The browser shows the fallback while it hydrates, and `dehydrate()` gives nothing after an error, so HTML that showed the error would not match the first render of the browser. The audit's first proposal, to let `error` read the real state there, was dropped for this reason.
 - **`load({ throw: true })` rejects with what the request threw**, on the server and in the browser, with the outcome of the newest request if its own was replaced. `load()` without it is unchanged and never rejects, so nothing breaks. An idle source gives `undefined` in both forms: with the option, `undefined` means idle and nothing else.
+- **A `load()` that `clear()` cuts off takes no later answer.** It gives `undefined`, or rejects with an `AbortError`: the request after a `clear()` is the next user's. A change of source still gives the newest answer, as documented.
 - **The error is not carried to the browser.** An error is not plain data, and a browser that asks again after a failed request of the server is the better default. An app that wants the error page from the server throws in its loader.
 
 ### Decisions from M68 (the request guard of Angular by default)

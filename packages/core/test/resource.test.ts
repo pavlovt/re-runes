@@ -1165,6 +1165,36 @@ describe('resource', () => {
       await expect(none).rejects.toBeInstanceOf(Error);
     });
 
+    // C-12 of the Chartbrew port: a sign-out while a load ran gave `undefined`, or the next user's answer.
+    test('a load that clear() cuts off rejects, and takes no later answer', async () => {
+      const api = backend<string>();
+      // Nothing reads this one: `clear()` starts no other request.
+      const unread = resource(() => 'a', api.fetcher);
+      const cut = unread.load({ throw: true });
+      const plain = unread.load();
+      unread.clear();
+      // Its fetcher does not listen to the abort, and answers late.
+      for (const request of api.requests) request.resolve('of the user who left');
+      await expect(cut).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(plain).resolves.toBeUndefined();
+
+      // This one is read: `clear()` asks again, for whoever is there now.
+      const read = resource(() => 'b', api.fetcher);
+      const { stop } = watching(() => read.current);
+      const before = read.load({ throw: true });
+      const quiet = read.load();
+      const old = api.requests.length - 1;
+      read.clear();
+      await Promise.resolve();
+      const after = read.load({ throw: true });
+      for (const request of api.requests.slice(0, old + 1)) request.resolve('of the user who left');
+      api.last().resolve('of the next user');
+      await expect(before).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(quiet).resolves.toBeUndefined();
+      await expect(after).resolves.toBe('of the next user');
+      stop();
+    });
+
     test('load({ throw: true }) rejects in the browser too, and with the outcome of the newest request', async () => {
       const api = backend<number>();
       const data = resource(() => 1, api.fetcher);

@@ -46,6 +46,10 @@ shows under another. Smallest inputs: `MIGRATION-FINDINGS.md` in the Umami fork.
 resolves it with `undefined`; if the key is asked for again, the caller from before the sign-out gets the new answer.
 Test: `client/test/findings/c12-clear-during-load.test.js` in the Chartbrew fork.
 
+**Fixed on the owner's word (2026-12-31):** C-12 (`load()` cut off by `clear()`), with a changeset (patch), **not
+released**. U-23 is not fixable in code (a resource knows its call only): documented in torioki `docs/re-runes.md` with a
+test. Left for the report: a `load()` still takes the newest answer after a change of source alone, as documented.
+
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
 qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does

@@ -262,6 +262,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #forgotten = 0;
   /** The writes that had begun at the last `clear()`. */
   #cleared = 0;
+  /** How often `clear()` was called, for a `load()` that was running then. */
+  #clears = 0;
   /** Counts requests; only the answer of the newest one is kept. */
   #token = 0;
   #request: Request | undefined;
@@ -416,6 +418,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * to see a failure on the server, where `error` shows nothing: the browser shows the
    * fallback while it hydrates, and the HTML has to match it.
    *
+   * A `clear()` while it runs gives no answer: `undefined`, or with `throw` an `AbortError`.
+   *
    * On the server make the resource for the request (a Server Component, a loader):
    * one made at module level is shared by every request. A Server Component that
    * loads one is refused; a loader or a route handler that does is not caught, and
@@ -424,9 +428,15 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   async load(options?: ResourceLoadOptions): Promise<T | undefined> {
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
+    const clears = this.#clears;
     await untrack(() => this.#sync('load'));
     // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
-    while (this.#request) await this.#request.promise;
+    while (clears === this.#clears && this.#request) await this.#request.promise;
+    // What is asked for after a `clear()` is for whoever is there now, not for who asked here.
+    if (clears !== this.#clears) {
+      if (!options?.throw) return undefined;
+      throw Object.assign(new Error('re-runes: the resource was cleared while this load() ran'), { name: 'AbortError' });
+    }
     if (typeof this.#key !== 'string') return undefined;
     if (this.#error !== undefined) {
       if (options?.throw) throw this.#error;
@@ -479,6 +489,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * must not find them. On the server it empties the cache and fetches nothing.
    */
   clear(): void {
+    this.#clears++;
     batch(() => {
       this.#entries.clear();
       this.#order.clear();
