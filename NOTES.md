@@ -42,6 +42,10 @@ returned by a function, stays loading for ever with no request and no error (Vit
 unread shows in the first render with `loading: false`; U-23 `shared`/`keyed` ignores `vary`, so one share token's answer
 shows under another. Smallest inputs: `MIGRATION-FINDINGS.md` in the Umami fork.
 
+**From Chartbrew (not verified here, not fixed):** C-12: `clear()` while `of(key).load({ throw: true })` is in flight
+resolves it with `undefined`; if the key is asked for again, the caller from before the sign-out gets the new answer.
+Test: `client/test/findings/c12-clear-during-load.test.js` in the Chartbrew fork.
+
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
 qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does

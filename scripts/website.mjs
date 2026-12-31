@@ -116,6 +116,15 @@ function summary(markdown, title, name) {
   return `re-runes ${title}: ${sentence}`;
 }
 
+// A docs page names its markdown copy and llms.txt, for AI tools. The index page's copy is README.md.
+function aiLinks(path) {
+  const page = /^projects\/re-runes\/docs\/(?:([\w-]+)\/)?$/.exec(path);
+  if (!page) return '';
+  return `
+<link rel="alternate" type="text/markdown" href="${ORIGIN}projects/re-runes/docs/${page[1] ?? 'README'}.md">
+<link rel="describedby" type="text/plain" href="${ORIGIN}projects/re-runes/llms.txt" title="llms.txt">`;
+}
+
 function document_(depth, title, description, body, path) {
   const up = '../'.repeat(depth);
   const style = /href="(style\.css[^"]*)"/.exec(home)?.[1] ?? 'style.css';
@@ -128,7 +137,7 @@ function document_(depth, title, description, body, path) {
 <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark'; } catch {}</script>
 <title>${escape(title)} · pavlovt</title>
 <meta name="description" content="${escape(description)}">
-<link rel="canonical" href="${ORIGIN}${path}">
+<link rel="canonical" href="${ORIGIN}${path}">${aiLinks(path)}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="pavlovt">
 <meta property="og:title" content="${escape(title)} · pavlovt">
@@ -356,17 +365,6 @@ const LLMS_HEAD = `# re-runes
 Read the "Rules for AI coding assistants" page for your framework first. After installing, the same pages are in \`node_modules/@re-runes/<framework>/docs/\`.
 
 `;
-write(
-  'llms.txt',
-  `${LLMS_HEAD}${llmsSections
-    .map(
-      ({ title, pages }) =>
-        `## ${title}\n\n${pages
-          .map((page) => `- [${plain(page.title)}](${SITE_DOCS}${page.name}.md): ${blurb(page)}`)
-          .join('\n')}\n`,
-    )
-    .join('\n')}`,
-);
 // Links to other pages become absolute, so a page makes sense on its own in one long file.
 // A link with an anchor goes to the page on the site, where the anchor works; one without goes to the .md.
 const absolute = (markdown, name) =>
@@ -382,12 +380,24 @@ const absolute = (markdown, name) =>
             .replace(/\]\((#[^)\s]*)\)/g, `](${SITE_DOCS}${name}/$1)`),
     )
     .join('');
+const full = `${LLMS_HEAD}${llmsSections
+  .flatMap(({ pages }) => pages)
+  .map(({ name }) => `---\n\n${absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`)}`)
+  .join('\n')}`;
+const index = `${LLMS_HEAD}${llmsSections
+  .map(
+    ({ title, pages }) =>
+      `## ${title}\n\n${pages
+        .map((page) => `- [${plain(page.title)}](${SITE_DOCS}${page.name}.md): ${blurb(page)}`)
+        .join('\n')}\n`,
+  )
+  .join('\n')}`;
+// The site's llms.txt says how large llms-full.txt is, as some tools cannot load all of it.
+const size = (Buffer.byteLength(full) / 1e6).toFixed(2);
+write('llms-full.txt', full);
 write(
-  'llms-full.txt',
-  `${LLMS_HEAD}${llmsSections
-    .flatMap(({ pages }) => pages)
-    .map(({ name }) => `---\n\n${absolute(markdownOf(name), name).replace(/^(# .+)\n/, `$1\n\nURL: ${SITE_DOCS}${name}.md\n`)}`)
-    .join('\n')}`,
+  'llms.txt',
+  index.replace('\n## ', `\nEverything in one file: ${ORIGIN}projects/re-runes/llms-full.txt (${size} MB)\n\n## `),
 );
 
 // Every link and image that stays on the site must lead somewhere.
