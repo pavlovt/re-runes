@@ -1,5 +1,13 @@
 # @re-runes/vue
 
+## 0.20.1
+
+### Patch Changes
+
+- Updated dependencies [2ec19a4]
+  - @re-runes/core@0.20.1
+  - @re-runes/transform@0.20.1
+
 ## 0.20.0
 
 ### Minor Changes
