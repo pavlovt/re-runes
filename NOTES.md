@@ -29,12 +29,9 @@ placeholder on npm with its trusted publisher.
 (`5d4628b`): only the npm name changed, the stored names and the command stay `torioki` until R3a. The sessions were
 told to move to their `C:\work` folders. The state at the first pause, for reference:
 
-**Growing lists (X3):** built and committed here (`pages`, `bindPages`, `keyed`; `notes/DESIGN-pages.md`), not
-released; tarballs in `C:\work\builds`. torioki's half is **uncommitted** in `D:\work\torioki`: its CI needs
-re-runes 0.20.0 on npm, so publish re-runes first, then raise torioki's dev dependencies, example and lockfile.
-`D:\work\ai\torioki-re-runes-0.17.0` can go after that. For the report and the owner: torioki's peer range becomes
-`>=0.20.0`; a plain `resource` keeps an answer as fresh when `invalidate()` with no reader comes during `load()`
-(found in review, older than this feature, not fixed).
+**Growing lists (X3):** `pages`, `bindPages`, `keyed` are released in re-runes 0.20.0; torioki's half is committed
+(`25b8e07`, not pushed, **not released**; its peer range is now `>=0.20.0`). For the report: a plain `resource` keeps an
+answer as fresh when `invalidate()` with no reader comes during `load()` (found in review, not fixed).
 
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
