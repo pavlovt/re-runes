@@ -74,6 +74,19 @@ export function moduleResume<T>(settled: Settled<T>): T {
   return settled.value;
 }
 
+/**
+ * Runs `make` as a module body runs, for state of a module that is made late: a member of a family (`keyed`) is
+ * first asked for while a component renders. It cannot end without its end, so no microtask has to end it.
+ */
+export function asModule<T>(make: () => T): T {
+  moduleDepth++;
+  try {
+    return make();
+  } finally {
+    moduleEnd();
+  }
+}
+
 /** Whether the code that runs is the body of a module that said so. */
 export const inModule = (): boolean => moduleDepth > 0;
 

@@ -31,9 +31,9 @@ const SPECIFIER =
 /** What a file with shared state is imported as, from outside the app. */
 const WINDOW = ['@re-runes/react/reactivity/window', '@re-runes/core/runes/reactivity/window'];
 
-/** Where `bindResource` is from, and a call of it. */
+/** Where `bindResource` and `bindPages` are from, and a call of one. */
 const REACTIVITY = ['@re-runes/react/reactivity', '@re-runes/core/runes/reactivity'];
-const BINDS = /\bbindResource\s*(<[^()]*>)?\s*\(/;
+const BINDS = /\bbind(?:Resource|Pages)\s*(<[^()]*>)?\s*\(/;
 /** The entry that another package has for this one, as `torioki/re-runes/react`: what it gives makes shared state. */
 const FOR_RUNES = /^(@[\w.-]+\/)?[\w.-]+\/re-runes\/react$/;
 
@@ -164,7 +164,7 @@ async function leadsToRune(
     return false;
   }
   const specifiers = specifiersOf(content);
-  // What `bindResource` gives makes shared state wherever it is called, and no name says so. A file
+  // What `bindResource` or `bindPages` gives makes shared state wherever it is called, and no name says so. A file
   // that binds one is taken for a rune file, and so is what imports it.
   if (BINDS.test(withoutComments(content)) && specifiers.some((one) => REACTIVITY.includes(one))) return true;
   for (const next of specifiers) {

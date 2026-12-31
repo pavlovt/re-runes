@@ -1,0 +1,134 @@
+// `pages` and `keyed` in Vue: the reads of a list of pages update a template, and a member of a family is not
+// released with the component that asks for it first.
+import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { defineComponent, h, nextTick, ref } from 'vue';
+import { bindPages, keyed, pages, resource, type PageContext } from '../src/reactivity';
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+let warn: ReturnType<typeof vi.spyOn>;
+beforeEach(() => (warn = vi.spyOn(console, 'warn').mockImplementation(() => {})));
+afterEach(() => vi.restoreAllMocks());
+
+const next = (last: { next?: number }) => last.next;
+
+it('P13: a template that reads `hasMore` and `loadingMore` updates', async () => {
+  const asked: string[] = [];
+  let answer!: () => void;
+  const name = ref('a');
+  const List = defineComponent(() => {
+    const list = pages(
+      () => name.value,
+      (source, { cursor = 1 }: PageContext<number>) => {
+        asked.push(`${source}${cursor}`);
+        return new Promise<{ id: string; next?: number }>((resolve) => {
+          answer = () => resolve({ id: `${source}${cursor}`, next: cursor < 2 ? cursor + 1 : undefined });
+        });
+      },
+      { next, keepPrevious: true, staleTime: Infinity },
+    );
+    return () =>
+      h('div', [
+        h('p', list.current?.map(({ id }) => id).join(' ') ?? '-'),
+        h('i', String(list.hasMore)),
+        h('b', { onClick: () => void list.more() }, String(list.loadingMore)),
+      ]);
+  });
+  const w = mount(List);
+  const shows = () => ['p', 'i', 'b'].map((tag) => w.find(tag).text());
+  expect(shows()).toEqual(['-', 'false', 'false']);
+  answer();
+  await settle();
+  expect(shows()).toEqual(['a1', 'true', 'false']);
+  await w.find('b').trigger('click');
+  expect(shows()).toEqual(['a1', 'true', 'true']);
+  // A new source value: the old list is still shown, and only the two reads change.
+  name.value = 'b';
+  await nextTick();
+  expect(shows()).toEqual(['a1', 'false', 'false']);
+  answer();
+  await settle();
+  await w.find('b').trigger('click');
+  answer();
+  await settle();
+  expect(shows()).toEqual(['b1 b2', 'false', 'false']);
+  expect(asked).toEqual(['a1', 'a2', 'b1', 'b2']);
+  w.unmount();
+});
+
+it('`bindPages` binds the `pages` of Vue', async () => {
+  const bound = bindPages({ send: async (call: { url: string; page?: number }) => ({ id: `${call.url}${call.page ?? 1}` }) });
+  const url = ref('/a');
+  const List = defineComponent(() => {
+    const list = bound<{ id: string }>(() => ({ url: url.value }), {
+      next: (_, first) => ({ ...first, page: 2 }),
+    });
+    return () => h('p', { onClick: () => void list.more() }, list.current?.map(({ id }) => id).join(' ') ?? '-');
+  });
+  const w = mount(List);
+  await settle();
+  await w.find('p').trigger('click');
+  await settle();
+  expect(w.text()).toBe('/a1 /a2');
+  url.value = '/b';
+  await settle();
+  expect(w.text()).toBe('/b1');
+  w.unmount();
+});
+
+it('K9: a member that a component asked for first still updates after it is gone', async () => {
+  const seed = ref(0);
+  const things = keyed((id: string) => {
+    void seed.value;
+    return resource(() => id, async (name) => name.toUpperCase());
+  });
+  let renders = 0;
+  const Thing = defineComponent({
+    props: { id: { type: String, required: true } },
+    setup: (props) => () => {
+      renders++;
+      return h('p', things.of(props.id).current ?? 'loading');
+    },
+  });
+  const InSetup = defineComponent(() => {
+    const thing = things.of('a');
+    return () => h('p', thing.current ?? 'loading');
+  });
+  const first = mount(InSetup);
+  const second = mount(Thing, { props: { id: 'a' } });
+  await settle();
+  first.unmount();
+  things.get('a')!.set('after');
+  await settle();
+  expect(second.text()).toBe('after');
+  await second.setProps({ id: 'b' });
+  expect(second.text()).toBe('loading');
+  await settle();
+  expect(second.text()).toBe('B');
+  // What `make` read is not followed by the render that made the member.
+  const before = renders;
+  seed.value++;
+  await settle();
+  expect(renders).toBe(before);
+  second.unmount();
+  const third = mount(Thing, { props: { id: 'b' } });
+  things.get('b')!.set('again');
+  await settle();
+  expect(third.text()).toBe('again');
+  third.unmount();
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it('more members that were read than `max` are kept, and named once', async () => {
+  const things = keyed((id: number) => resource(() => id, async (n) => n), { max: 2 });
+  const w = mount(defineComponent(() => () => h('p', [1, 2, 3].map((id) => things.of(id).current ?? '-').join(' '))));
+  await settle();
+  expect(w.text()).toBe('1 2 3');
+  w.unmount();
+  things.of(4);
+  things.of(5);
+  expect(things.get(1)).toBeDefined();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls[0]![0])).toContain('more than 2 resources that were read');
+});

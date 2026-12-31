@@ -568,6 +568,16 @@ export { entryState, Persisted, persisted, type PersistedOptions } from './persi
 export { ResourceGroup, resourceGroup, type ResourceGroupOptions, type ResourceGroupWrite, type ResourceWrite } from './resource-group';
 export { SearchParam, searchParam, type SearchParamOptions } from './search-params';
 export { bindResource, bindWith, type BoundResource, type ResourceClient } from './resource-client';
+export { keyed, keyedWith, type Keyed, type KeyedOptions } from './keyed';
+export {
+  bindPages,
+  bindPagesWith,
+  Pages,
+  pages,
+  type BoundPages,
+  type PageContext,
+  type PagesOptions,
+} from './resource-pages';
 export { fetchClient, HttpError, type FetchCall, type FetchClientOptions } from './fetch-client';
 export {
   Resource,

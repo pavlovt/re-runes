@@ -1,6 +1,6 @@
 // State for the hostile matrix (runes/hostile.test.tsx): one value that every kind of reader follows.
-import { $derived, $state } from '@re-runes/react';
-import { createSubscriber, persisted } from '@re-runes/react/reactivity';
+import { $derived, $effect, $state } from '@re-runes/react';
+import { createSubscriber, keyed, persisted, resource } from '@re-runes/react/reactivity';
 
 export const shared = $state({ n: 0 });
 
@@ -37,6 +37,17 @@ export class Held {
 
 export const held = new Held();
 
+/** Members of a family that hold `shared.n`: what is written to one reaches those that asked for it by its key. */
+export const members = keyed((_: string) =>
+  resource(async () => shared.n, {
+    initial: shared.n,
+    staleTime: Infinity,
+    follow: (member) => $effect.root(() => {
+        $effect(() => member.set(shared.n));
+      }),
+  }),
+);
+
 /** What each kind of reader shows for a value of `n`. */
 export const shows = {
   module: (n: number) => n,
@@ -46,10 +57,12 @@ export const shows = {
   heldField: (n: number) => n,
   heldFactory: (n: number) => `${n} ${n * 3}`,
   heldList: (n: number) => n * 3,
+  member: (n: number) => n,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');
 
 export function reset() {
   shared.n = 0;
+  for (const member of members.values()) member.set(0);
 }

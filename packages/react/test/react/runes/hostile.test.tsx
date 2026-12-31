@@ -15,6 +15,7 @@ import {
   HeldFieldReader,
   HeldListReader,
   LocalDerivedReader,
+  MemberReader,
   ModuleReader,
   Suspend,
   ThemeText,
@@ -36,6 +37,7 @@ const KINDS: Record<Kind, Reader> = {
   heldField: HeldFieldReader,
   heldFactory: HeldFactoryReader,
   heldList: HeldListReader,
+  member: MemberReader,
 };
 
 beforeEach(() => {

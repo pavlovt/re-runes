@@ -35,8 +35,22 @@ const plain = (v: unknown): v is object => {
   return p === Object.prototype || p === null || Array.isArray(v);
 };
 
+let outside = false;
+
+/** Runs `make` as at module level: what it makes belongs to no component, and what it reads is followed by nothing. */
+export function forEver<R>(make: () => R): R {
+  const before = outside;
+  outside = true;
+  try {
+    return untracked(make);
+  } finally {
+    outside = before;
+  }
+}
+
 /** The `DestroyRef` of the injection context that is running, or none at module level, which is for ever. */
 export function lifetime(): DestroyRef | undefined {
+  if (outside) return undefined;
   try {
     return inject(DestroyRef);
   } catch {

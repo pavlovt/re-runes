@@ -197,7 +197,7 @@ export function useCounter() { const b = $state(2); return b; }`;
 });
 
 describe('reactive values made at the module level of a plain file', () => {
-  const R = "import { persisted, resource, searchParam, entryState, ReactiveMap } from '@re-runes/react/reactivity';\n";
+  const R = "import { keyed, pages, persisted, resource, searchParam, entryState, ReactiveMap } from '@re-runes/react/reactivity';\n";
   const NS = "import * as R from '@re-runes/react/reactivity';\n";
 
   test.each([
@@ -205,6 +205,8 @@ describe('reactive values made at the module level of a plain file', () => {
     ['resource', `${R}export const user = resource(() => 1, (n) => n);`, 'resource(', 'a resource'],
     ['searchParam', `${R}export const page = searchParam('page');`, 'searchParam(', 'a searchParam'],
     ['entryState', `${R}export const open = entryState('open', false);`, 'entryState(', 'an entryState'],
+    ['pages', `${R}export const list = pages(async () => 1, { next: () => undefined });`, 'pages(', 'a paged resource'],
+    ['keyed', `${R}export const of = keyed((id) => resource(() => id, ask));`, 'keyed(', 'a family of `keyed`'],
     ['a persisted with type arguments', `${R}export const theme = persisted<{ mode: string }>('theme', { mode: 'light' });`, 'persisted<', 'a persisted'],
     ['a persisted in a type assertion', `${R}export const theme = persisted('theme', {}) as any;`, "persisted('theme'", 'a persisted'],
     ['a namespace new', `${NS}export const m = new R.ReactiveMap();`, 'new R.ReactiveMap()', 'a ReactiveMap'],

@@ -13,7 +13,7 @@ declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== 'production';
 
 export { fetchClient, HttpError, ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { BoundResource, FetchCall, FetchClientOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceLoadOptions, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { BoundPages, BoundResource, FetchCall, FetchClientOptions, Keyed, KeyedOptions, PageContext, PagesOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceLoadOptions, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 /** A `Map` that Vue follows. */
 export class ReactiveMap<K, V> extends Map<K, V> {
@@ -224,6 +224,47 @@ export function resource(...args: unknown[]): core.Resource<any, any, any> {
 
 /** A `resource` for an HTTP client; see `bindResource` of `@re-runes/core/reactivity`. */
 export const bindResource = /* @__PURE__ */ core.bindWith(resource);
+
+/** What is read of a list of pages. All of it is of one version, so `loading` stands for it. */
+const PAGE_READS = /* @__PURE__ */ new Set<PropertyKey>(['current', 'loading', 'error', 'hasMore', 'loadingMore']);
+
+/** A list that grows page by page, followed by Vue: `hasMore` and `loadingMore` are reads too. */
+export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source = unknown> extends core.Pages<P, Current, Source> {
+  constructor(fetcher: (context: core.PageContext<any>) => Promise<P>, options: core.PagesOptions<P, any, never>);
+  constructor(
+    source: () => unknown,
+    fetcher: (source: any, context: core.PageContext<any>) => Promise<P>,
+    options: core.PagesOptions<P, any, any>,
+  );
+  constructor(...args: unknown[]) {
+    super(...followedArgs(args));
+    return bridged(bridgeOwner(this), () => this.loading, (key) => !PAGE_READS.has(key));
+  }
+}
+
+/** A list that grows page by page; see `pages` of `@re-runes/core/reactivity`. */
+export const pages = ((...args: [never, never, never]) => new Pages(...args)) as unknown as typeof core.pages;
+
+/** A `pages` for an HTTP client; see `bindPages` of `@re-runes/core/reactivity`. */
+export const bindPages = /* @__PURE__ */ core.bindPagesWith(pages);
+
+/**
+ * In a scope that never ends, so that a member is not released with the component that asks for it first; and in an
+ * effect that is stopped at once, so that a render which makes one follows nothing of what its making reads.
+ */
+function outside<R>(make: () => R): R {
+  let made!: R;
+  const reads = effectScope(true);
+  try {
+    reads.run(() => vueEffect(() => void (made = effectScope(true).run(make)!), { scheduler: () => {} }));
+  } finally {
+    reads.stop();
+  }
+  return made;
+}
+
+/** A resource for each key; see `keyed` of `@re-runes/core/reactivity`. A member that was read is never dropped here. */
+export const keyed = /* @__PURE__ */ core.keyedWith(outside, false);
 
 /** Whether a media query matches, followed while its component lives. */
 export class MediaQuery extends core.MediaQuery {

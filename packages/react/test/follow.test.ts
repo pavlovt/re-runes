@@ -194,7 +194,9 @@ describe('a file that binds a resource', () => {
 
   test('with a type argument, and from the entry for every framework', async () => {
     const code = "import { bindResource } from '@re-runes/core/runes/reactivity';\nexport const resource = bindResource<string>(client);";
+    const paged = "import { bindPages } from '@re-runes/react/reactivity';\nexport const pages = bindPages(client);";
     expect(await shared({ '/app/http.ts': code }, "import { resource } from './http';")).toEqual(['./http']);
+    expect(await shared({ '/app/http.ts': paged }, "import { pages } from './http';")).toEqual(['./http']);
   });
 
   test('not for the name in a comment, or with no import of the entry', async () => {

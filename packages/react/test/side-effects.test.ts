@@ -109,7 +109,7 @@ test('an app that uses ReactiveMap alone has nothing of resource, resourceGroup 
 });
 
 // `fetchClient` and `bindResource` are in the entry of `resource`: an app that uses neither has neither.
-test('an app that uses resource alone has nothing of fetchClient or bindResource', async () => {
+test('an app that uses resource alone has nothing of fetchClient, bindResource, pages or keyed', async () => {
   for (const entry of [`${react}dist/reactivity.js`, `${vue}dist/reactivity.js`, `${here('../../core/')}dist/reactivity.js`]) {
     const build = (names: string) =>
       esbuild.build({
@@ -122,9 +122,14 @@ test('an app that uses resource alone has nothing of fetchClient or bindResource
       });
     const alone = (await build('resource')).outputFiles[0]!.text;
     expect(alone).toContain('cache key of its answer');
+    // What the messages of `pages` and `keyed` say, and a name that only they have.
+    for (const text of ['gave the cursor', 'loadingMore', 'was asked for a key']) expect(alone, `${entry}: ${text}`).not.toContain(text);
     // The name of the error of `fetchClient`, its `accept` header, and the client's `follow` of a bound resource.
     for (const text of ['HttpError', 'application/json', '.follow?.(']) expect(alone, `${entry}: ${text}`).not.toContain(text);
     const both = (await build('bindResource, fetchClient')).outputFiles[0]!.text;
     for (const text of ['HttpError', 'application/json', '.follow?.(']) expect(both, `${entry}: ${text}`).toContain(text);
+    for (const text of ['gave the cursor', 'loadingMore']) expect(both, `${entry}: ${text}`).not.toContain(text);
+    const paged = (await build('bindPages, keyed')).outputFiles[0]!.text;
+    for (const text of ['gave the cursor', 'loadingMore', 'was asked for a key']) expect(paged, `${entry}: ${text}`).toContain(text);
   }
 });

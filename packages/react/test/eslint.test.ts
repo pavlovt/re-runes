@@ -7,7 +7,7 @@ import reRunes from '../src/eslint';
 const HEAD = `import { $derived, $state, useFactory } from '@re-runes/react';
 import { ReactiveSet } from '@re-runes/react/reactivity';
 import { createQuery } from '@re-runes/react/query';
-import { persisted, searchParam, entryState, resource } from '@re-runes/react/reactivity';
+import { keyed, pages, persisted, searchParam, entryState, resource } from '@re-runes/react/reactivity';
 import * as reactivity from '@re-runes/react/reactivity';
 import * as store from './cart.rune';
 import { createContextStore } from '@re-runes/react';
@@ -81,6 +81,8 @@ describe('no-factory-in-render', () => {
     ['persisted', component("const saved = persisted('a', 1);")],
     ['searchParam', component("const page = searchParam('page');")],
     ['entryState', component("const note = entryState('n', '');")],
+    ['pages', component('const list = pages(ask, { next });')],
+    ['keyed', component('const of = keyed((id) => resource(() => id, ask));')],
     ['resource', component('const todos = resource(() => 1, (id) => fetchTodos(id));')],
     ['createContextStore', component('const [Provider, useStore] = createContextStore(() => 1);')],
     ['a call through a namespace', component("const saved = reactivity.persisted('a', 1);")],
@@ -102,6 +104,7 @@ describe('no-factory-in-render', () => {
     ['an async component, which is a Server Component', "export default async function Page() {\n  const todos = resource(() => 1, (id) => fetchTodos(id));\n  await todos.load();\n  return <b />;\n}"],
     ['a resource at module level', 'export const todos = resource(() => 1, (id) => fetchTodos(id));'],
     ['a resource in useFactory', component('const todos = useFactory(() => resource(() => 1, (id) => fetchTodos(id)));')],
+    ['a member of a family', `import { userOf } from './users.rune';\n${component('const user = userOf.of(1);\nuserOf.get(2);')}`],
     ['persisted in useFactory', component("const saved = useFactory(() => persisted('a', 1));")],
     ['a context store at module level', 'export const [Provider, useStore] = createContextStore(() => 1);'],
     ['a namespace of something else', component('const date = Intl.DateTimeFormat();\nconst x = new Intl.Collator();')],

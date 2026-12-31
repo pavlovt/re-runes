@@ -95,7 +95,7 @@ export interface ResourceLoadOptions {
 export type ResourceIdle = undefined | null | false;
 
 // Not `window`, which some servers define. Read each time, for tests.
-const onServer = () => typeof document === 'undefined';
+export const onServer = () => typeof document === 'undefined';
 
 const isIdle = (value: unknown): value is ResourceIdle => value === undefined || value === null || value === false;
 
@@ -155,6 +155,21 @@ const sortKeys = (_: string, value: unknown): unknown => {
     : value;
 };
 
+/** The cache key of `value`, which `given` says the origin of: `the source of x gave a value`. */
+export function keyOf(value: unknown, given: string): string {
+  try {
+    return JSON.stringify(snapshot(value), sortKeys);
+  } catch (failure) {
+    // In production too: a key that others share would show one user's data to another.
+    throw new Error(
+      `re-runes: ${given} that cannot be turned into JSON, which is the ` +
+        `cache key of its answer (${String(failure)}). Give a value of plain data, ` +
+        'such as ids and strings, and have the fetcher look the rest up.',
+      { cause: failure },
+    );
+  }
+}
+
 interface Entry<T> {
   value: T;
   /** When the answer came. */
@@ -172,6 +187,10 @@ interface Entry<T> {
 interface Request {
   key: string | null | undefined;
   controller: AbortController;
+  /** `more()` of a list of pages asked for it. */
+  more: boolean;
+  /** `invalidate()` came while it ran and asked for nothing, so its answer is old when it comes. */
+  old?: boolean;
   /** Ends when the answer has been handled, or has been dropped. */
   promise: Promise<void>;
 }
@@ -182,6 +201,8 @@ type Kind = 'start' | 'rerun' | 'refetch' | 'invalidate' | 'focus' | 'load' | 's
 /** What a look at the source and at `when` gave. */
 interface Look<T> {
   key: Key;
+  /** What the source gave, for `next` of a list of pages. */
+  from?: unknown;
   /** `when` holds, or there is none. */
   on: boolean;
   launch: (signal: AbortSignal) => Promise<T>;
@@ -224,10 +245,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #entries = new Map<string, Entry<T>>();
   /** The source value that `current`, `loading` and `error` are for. */
   #key: Key;
+  /** What the source gave for `#key`. */
+  #from: unknown;
   /** What `when` gave. */
   #on: boolean;
   #current: T | undefined;
   #loading: boolean;
+  /** What readers were told of `Request.more`. */
+  #more = false;
+  /** The request that was launched last is for more than what is kept. */
+  #grows = false;
   #error: unknown = undefined;
   /** The newest write that `begin()` numbered, by source value, the last to write at the end. */
   readonly #order = new Map<Key, number>();
@@ -277,6 +304,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#when = options?.when;
     const start = untrack(() => this.#evaluate());
     this.#key = this.#firstKey = start.key;
+    this.#from = start.from;
     this.#on = start.on;
     if (options?.initial !== undefined && typeof this.#key === 'string') {
       this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false, initial: true });
@@ -429,6 +457,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    */
   invalidate(): Promise<void> {
     for (const entry of this.#entries.values()) entry.stale = true;
+    // It adds to an answer that is old now. With a reader another request takes its place below.
+    if (this.#request?.more) this.#request.old = true;
     if (this.#stopping) {
       // A reader that comes in this task will fetch, so it is shown as loading from its first read.
       this.#dropped = true;
@@ -560,6 +590,85 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     });
   }
 
+  /**
+   * Whether something reads the resource, or a request of it runs: `keyed` drops no such member.
+   * @internal
+   */
+  _held(readers = false): boolean {
+    return this.#stopEffect !== undefined || (!readers && this.#request !== undefined);
+  }
+
+  /**
+   * The answer that is kept for the source value of `#key`, whatever is shown, and followed by nothing.
+   * @internal
+   */
+  _kept(): T | undefined {
+    return typeof this.#key === 'string' ? this.#entries.get(this.#key)?.value : undefined;
+  }
+
+  /**
+   * For `hasMore`: the answer of the source value of now, not one that `keepPrevious` shows, and that value.
+   * @internal
+   */
+  _answer(): [answer: T | undefined, from: unknown] {
+    this.#state.watch();
+    if (this.#fallback()) {
+      const seeded = this.#seeded();
+      return [seeded ? seeded.value : this.#initial, this.#from];
+    }
+    const other = this.#unfollowed();
+    return other ? [other.kept, other.from] : [this._kept(), this.#from];
+  }
+
+  /**
+   * For `loadingMore`: a request of `_grow` runs.
+   * @internal
+   */
+  _growing(): boolean {
+    this.#state.watch();
+    return !this.#fallback() && !this.#unfollowed() && this.#request?.more === true;
+  }
+
+  /**
+   * For the launch of a whole request: whether it takes the place of one for more, and has to ask for that too.
+   * @internal
+   */
+  _grows(): boolean {
+    return this.#grows;
+  }
+
+  /**
+   * For `more()`: a request for more of the answer that is kept. `plan` is given that answer, its source value,
+   * and whether it is old or asked for now, and gives what to launch, or `undefined` for nothing. What is launched
+   * gives a function that makes the answer of the one that is kept when it comes. The promise ends when more has
+   * come or failed, also by a request that took the place of this one.
+   * @internal
+   */
+  _grow(
+    plan: (kept: T, from: unknown, old: boolean) => ((signal: AbortSignal) => Promise<(kept: T) => T>) | undefined,
+  ): Promise<void> {
+    if (onServer()) return Promise.resolve();
+    return untrack(() => {
+      // With no reader, a new source value is looked at and not asked for, as for a write.
+      this.#move(this.#evaluate(), this.#stopEffect ? 'rerun' : 'set');
+      const running = this.#request;
+      const key = this.#key;
+      if (running?.more && !running.old) return this.#grown(key);
+      const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
+      const launch = entry && this.#on ? plan(entry.value, this.#from, entry.stale || running !== undefined) : undefined;
+      if (!launch) return Promise.resolve();
+      this.#write(() => {
+        this.#fetch(key, launch, false, true);
+        this.#loading = true;
+      });
+      return this.#grown(key);
+    });
+  }
+
+  async #grown(key: Key): Promise<void> {
+    for (let request; (request = this.#request)?.more && request.key === key; ) await request.promise;
+  }
+
   /** On the server and while hydrating the HTML must match, so the constructed values show. */
   #fallback(): boolean {
     if (!onServer() && !isHydrating()) return false;
@@ -571,14 +680,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * With no reader, the source may have moved since the last one: what shows then is
    * for the source value that it gives now, without writing anything.
    */
-  #unfollowed(): { current: T | undefined; loading: boolean; moved: boolean } | undefined {
+  #unfollowed(): { current: T | undefined; kept: T | undefined; from: unknown; loading: boolean; moved: boolean } | undefined {
     if (this.#stopEffect || onServer() || isHydrating() || !(this.#source || this.#when)) return undefined;
-    const { key, on } = untrack(() => this.#evaluate());
+    const { key, from, on } = untrack(() => this.#evaluate());
     const moved = key !== this.#key;
     if (!moved && on === this.#on) return undefined;
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
     return {
       current: !moved ? this.#current : entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
+      kept: entry?.value,
+      from,
       loading: on && key !== undefined && this.#isMissing(key),
       moved,
     };
@@ -603,6 +714,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   /** Follows the source: starts with the first reader. */
   #begin(): void {
     this.#loading = this.#projected();
+    // The last reader may have left while `more()` ran.
+    this.#more = this.#request?.more === true;
     let first = true;
     const stopEffect = effect(() => {
       const kind: Kind = first ? 'start' : 'rerun';
@@ -691,21 +804,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     }
     if (!this.#source) return { key: '', on, launch: (signal) => this.#alone(signal) };
     if (isIdle(value)) return { key: undefined, on, launch: () => Promise.reject(new Error('idle')) };
-    return { key: this.#keyOf(value), on, launch: (signal) => untrack(() => this.#fetcher(value, { signal })) };
+    return { key: this.#keyOf(value), from: value, on, launch: (signal) => untrack(() => this.#fetcher(value, { signal })) };
   }
 
   #keyOf(value: unknown): string {
-    try {
-      return JSON.stringify(snapshot(value), sortKeys);
-    } catch (failure) {
-      // In production too: a key that others share would show one user's data to another.
-      throw new Error(
-        `re-runes: the source of ${this.#name} gave a value that cannot be turned into JSON, which is the ` +
-          `cache key of its answer (${String(failure)}). Give a value of plain data, ` +
-          'such as ids and strings, and have the fetcher look the rest up.',
-        { cause: failure },
-      );
-    }
+    return keyOf(value, `the source of ${this.#name} gave a value`);
   }
 
   #undefinedError(): Error {
@@ -748,7 +851,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     const before = [this.#current, this.#loading, this.#error];
     change();
     // `Object.is`: a `NaN` answer written again is not a change.
-    if (Object.is(before[0], this.#current) && before[1] === this.#loading && Object.is(before[2], this.#error)) return;
+    const more = this.#request?.more === true;
+    if (Object.is(before[0], this.#current) && before[1] === this.#loading && Object.is(before[2], this.#error) && more === this.#more) return;
+    this.#more = more;
     batch(() => this.#state.changed());
   }
 
@@ -764,8 +869,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * for a start or a focus when its answer is stale; one request runs for a value
    * at a time, and a start that finds it running joins it. `when` turning `true` is a start.
    */
-  #move({ key, on, launch }: Look<T>, kind: Kind): void {
+  #move({ key, from, on, launch }: Look<T>, kind: Kind): void {
     const moved = key !== this.#key;
+    this.#from = from;
     const begins = on && (kind === 'start' || !this.#on);
     this.#on = on;
     if (!on) this.#cancel();
@@ -781,8 +887,10 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       // The source read something that changed, and gives the same value.
       need = false;
     } else {
-      need = key !== undefined && !this.#request && this.#isMissing(key);
+      need = key !== undefined && (!this.#request || this.#request.old === true) && this.#isMissing(key);
     }
+    // `more()` runs, and its page would be lost with the request: this one asks for it too.
+    const grows = !moved && kind !== 'clear' && this.#request?.more === true;
     if (kind === 'set' || !on) need = false;
     if (begins && kind !== 'set') this.#spend(key);
     this.#write(() => {
@@ -793,7 +901,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#key = key;
       }
       const later = kind === 'clear' || kind === 'invalidate';
-      if (need) this.#fetch(key, later ? this.#later(launch) : launch, kind === 'load');
+      if (need) this.#fetch(key, later ? this.#later(launch) : launch, kind === 'load', false, grows);
       this.#loading = key !== undefined && this.#request !== undefined;
     });
   }
@@ -821,22 +929,34 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     };
   }
 
-  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded = false): void {
+  /**
+   * With `more`, what `launch` gives makes the answer of the one that is kept when it comes. With `grows` it is
+   * a whole answer, for which `launch` asks for more than what is kept.
+   */
+  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded: boolean, more: false, grows: boolean): void;
+  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<(kept: T) => T>, seeded: boolean, more: true): void;
+  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<any>, seeded = false, more = false, grows = more): void {
     this.#cancel();
+    this.#grows = grows;
     const token = this.#token;
     const controller = new AbortController();
-    let launched: Promise<T>;
+    let launched: Promise<any>;
     try {
       launched = launch(controller.signal);
     } catch (error) {
       launched = Promise.reject(error);
     }
     const promise = Promise.resolve(launched).then(
-      (value) => {
+      (given) => {
         if (token !== this.#token) return;
+        const value: T = more ? given(this._kept()) : given;
+        const old = this.#request?.old;
         this.#request = undefined;
         this.#write(() => {
-          if (typeof key === 'string') this.#store(key, value, seeded);
+          if (typeof key === 'string') {
+            this.#store(key, value, seeded);
+            if (old) this.#entries.get(key)!.stale = true;
+          }
           this.#current = value;
           this.#error = undefined;
           this.#loading = false;
@@ -852,7 +972,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         });
       },
     );
-    this.#request = { key, controller, promise };
+    this.#request = { key, controller, more: grows, promise };
   }
 }
 

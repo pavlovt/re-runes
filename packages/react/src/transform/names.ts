@@ -12,9 +12,13 @@ export const WINDOW = '@re-runes/react/reactivity/window';
 export const MODULE_VALUES: ReadonlySet<string> = new Set([
   'persisted',
   'resource',
+  'pages',
+  'keyed',
   'searchParam',
   'entryState',
 ]);
+/** What a message calls those whose own name is no noun. */
+export const MADE_AS: Readonly<Record<string, string>> = { pages: 'a paged resource', keyed: 'a family of `keyed`' };
 /** An import of a file that holds shared state. */
 export const RUNE_IMPORT = /\.rune(\.[cm]?[jt]sx?)?$/;
 /** The name such a file has. */

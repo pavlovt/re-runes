@@ -15,6 +15,7 @@ import {
   HOOK_NAME,
   HTTP_METHODS,
   INTERNAL,
+  MADE_AS,
   MODULE_VALUES,
   PACKAGE,
   REACT_PACKAGE,
@@ -778,7 +779,7 @@ class Transform {
   /**
    * A reactive built-in made outside a component or hook is state that may be
    * shared, so like other such state it has to be in a *.rune file. So is a
-   * persisted, resource, search parameter or entry state made at the top level.
+   * persisted, resource, list of pages, family, search parameter or entry state made at the top level.
    */
   private checkReactive(): void {
     for (const binding of Object.values(this.program.scope.bindings)) {
@@ -833,10 +834,10 @@ class Transform {
         if (this.unitAround(path)) continue;
         // These are made by a call, and only at the top level are they shared.
         if (!made.isNewExpression() && !atModuleLevel(made)) continue;
-        const article = /^[aeiou]/i.test(name) ? 'an' : 'a';
+        const what = MADE_AS[name] ?? `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
         this.requireRuneFile(
           reference.node,
-          `${article} ${name} made outside a component or custom hook can be shared between files, so it`,
+          `${what} made outside a component or custom hook can be shared between files, so it`,
           made.isNewExpression()
             ? ', or make it inside a component or a hook'
             : ', or make it inside a function, a component or a hook',

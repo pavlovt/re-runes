@@ -1,0 +1,87 @@
+// `keyed`: a resource for each key, in one family. A component asks for the one of a prop with `of(id)`
+// while it renders, which is no hook, and two of them with one key share one resource and its request.
+
+import { untrack } from './graph';
+import { asModule } from './guard';
+import { type Resource, keyOf, onServer } from './resource';
+import { snapshot } from './snapshot';
+
+// Replaced by the bundler, as in React.
+declare const process: { env: { NODE_ENV?: string } };
+const DEV = process.env.NODE_ENV !== 'production';
+
+/** What `keyed()` gives: the resources of a family, by key. */
+export interface Keyed<K, R> {
+  /** The resource of a key, made the first time. It is no hook, and may be called while a component renders. */
+  of(key: K): R;
+  /** The resource of a key if it was made: for a write or an event that should make none. */
+  get(key: K): R | undefined;
+  /** Every resource that is kept: for a write that reaches them all. */
+  values(): R[];
+}
+
+export interface KeyedOptions {
+  /** How many resources that nothing uses are kept; the least recently asked for go first. Default `50`. */
+  max?: number;
+}
+
+/**
+ * For how long, in milliseconds, a member stays after it was asked for, whatever `max` is: a component
+ * reads it when React has committed the render, and one list may ask for more than `max`.
+ */
+const GRACE = 1000;
+
+/**
+ * Makes `keyed` of a package. Not for apps: in Vue and Angular a member must not belong to the component that
+ * asks for it first, so `outside` makes it apart from that, and nothing there says that a reader has gone.
+ */
+export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
+  return <K, R extends Resource<any, any, any>>(make: (key: K) => R, options?: KeyedOptions): Keyed<K, R> => {
+    /** The least recently asked for first. */
+    const members = new Map<string, { member: R; asked: number }>();
+    const max = Math.max(1, options?.max ?? 50) || 50;
+    let warned = false;
+    const nameOf = (key: K) => untrack(() => keyOf(key, 'keyed() was asked for a key'));
+    // A copy of the key: what the caller does with its own later changes no member.
+    const made = (key: K) => untrack(() => outside(() => make(snapshot(key))));
+
+    const drop = (now: number) => {
+      if (members.size <= max) return;
+      // What is used, or was asked for just now to be used, counts for nothing.
+      const unused = [...members].filter(([, { member, asked }]) => now - asked >= GRACE && !member._held());
+      for (const [name] of unused.slice(0, -max)) members.delete(name);
+      if (DEV && !released && !warned && [...members.values()].filter(({ member }) => member._held(true)).length > max) {
+        warned = true;
+        console.warn(
+          `re-runes: a family of keyed() has more than ${max} resources that were read. Nothing says here when ` +
+            'the last reader of one has gone, so they are all kept, and follow their sources. Make the resource in ' +
+            'the component, from its props, or raise `max` if there are that many keys.',
+        );
+      }
+    };
+
+    return {
+      of(key) {
+        const name = nameOf(key);
+        // A family of a module would show the answers of one visitor to the next.
+        if (onServer()) return made(key);
+        const known = members.get(name);
+        const now = Date.now();
+        const member = known ? known.member : asModule(() => made(key));
+        members.delete(name);
+        members.set(name, { member, asked: now });
+        if (!known) drop(now);
+        return member;
+      },
+      get: (key) => members.get(nameOf(key))?.member,
+      values: () => [...members.values()].map(({ member }) => member),
+    };
+  };
+}
+
+/**
+ * A resource for each key: `const userOf = keyed((id: string) => resource(() => id, fetchUser))` at module
+ * level, and `userOf.of(props.id).current` in a component. `make` gives what `resource`, `pages` or a bound
+ * resource gives, and runs once for a key.
+ */
+export const keyed = /* @__PURE__ */ keyedWith((make) => make(), true);

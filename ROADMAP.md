@@ -722,6 +722,10 @@ The audit is [notes/AUDIT-2026-12-30.md](notes/AUDIT-2026-12-30.md), and the pla
 - **M69** — left open before 1.0: `$inspect.trace` in Angular, `ReactiveMap.getOrInsert` in the types, `ReactiveValue` exported, frozen compiled output.
 - **M70** — the size budgets. Then 0.18.0.
 
+## Phase 10 — what the ports of real apps asked for (2026-12-31)
+
+- **M71** — `pages` and `bindPages`, a list that grows page by page, and `keyed`, a resource for each key. Asked for by the ports of Docmost, Chartbrew and Umami. The design, with the tests, is [notes/DESIGN-pages.md](notes/DESIGN-pages.md), and what was decided is in `DESIGN.md`, "Decisions from M71". In all three frameworks, and torioki has `bind(api).pages`. **Result (2026-12-31): built, not released.** Left out: a window of pages, counting the readers of a member in Vue and Angular, and a warning for `useFactory` whose factory reads a prop.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.

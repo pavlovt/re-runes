@@ -1,0 +1,225 @@
+// `keyed`: a resource for each key.
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
+import { effect, signal } from '../src/graph';
+import { inComponent, setServerRenderCheck } from '../src/guard';
+import { proxy, setRenderCheck } from '../src/proxy';
+import { keyed, resource, resourceGroup, type Keyed, type Resource } from '../src/reactivity';
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** A family that answers with its key, in capitals, and a log of what it asked for. */
+function family(max?: number) {
+  const log: string[] = [];
+  const made: string[] = [];
+  const signals: AbortSignal[] = [];
+  const of = keyed(
+    (id: string) => {
+      made.push(id);
+      return resource(
+        () => id,
+        async (name, { signal }) => {
+          log.push(name);
+          signals.push(signal);
+          await undefined;
+          return name.toUpperCase();
+        },
+      );
+    },
+    { max },
+  );
+  return { of, log, made, signals };
+}
+
+/** A second later: what was asked for before may be dropped now. */
+const later = () => vi.setSystemTime(Date.now() + 1000);
+
+beforeEach(() => {
+  vi.stubGlobal('document', {});
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
+afterEach(() => {
+  setRenderCheck(() => false);
+  setServerRenderCheck(() => false);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test('a member is made once for a key, and `get` makes none', () => {
+  const { of, made } = family();
+  expect(of.get('a')).toBeUndefined();
+  const a = of.of('a');
+  expect(of.of('a')).toBe(a);
+  expect(of.get('a')).toBe(a);
+  expect(of.of('b')).not.toBe(a);
+  expect(of.values()).toEqual([a, of.of('b')]);
+  expect(made).toEqual(['a', 'b']);
+  expectTypeOf(of).toEqualTypeOf<Keyed<string, Resource<string, string | undefined, string>>>();
+});
+
+test('a member may be made while a component renders, and nothing else may', () => {
+  const { of } = family();
+  setRenderCheck(() => true);
+  expect(of.of('a').current).toBeUndefined();
+  expect(() => resource(async () => 1)).toThrow('while a component was rendering');
+  const broken = keyed((): Resource<number> => {
+    throw new Error('mine');
+  });
+  expect(() => broken.of(1)).toThrow('mine');
+  expect(() => resource(async () => 1)).toThrow('while a component was rendering');
+});
+
+test('making a member follows nothing', () => {
+  const name = signal('a');
+  const things = keyed((id: string) => resource(() => id + name.get(), async (key) => key));
+  let runs = 0;
+  const stop = effect(() => {
+    runs++;
+    things.of('x');
+  });
+  name.set('b');
+  expect(runs).toBe(1);
+  stop();
+});
+
+test('K5: loads at the same time each give their own answer, also more than `max`', async () => {
+  const { of } = family(2);
+  const names = ['first', 'second', 'third', 'fourth', 'fifth'];
+  expect(await Promise.all(names.map((name) => of.of(name).load()))).toEqual(names.map((name) => name.toUpperCase()));
+});
+
+describe('K6: `max`', () => {
+  test('the least recently asked for goes, once a second has passed', () => {
+    const { of, made } = family(2);
+    of.of('a');
+    of.of('b');
+    // A component that rendered with it may not have committed.
+    of.of('c');
+    expect(of.values()).toHaveLength(3);
+    later();
+    of.of('a');
+    later();
+    of.of('d');
+    // `d` was asked for just now, so it is not one of the two.
+    expect([of.get('a'), of.get('b'), of.get('c'), of.get('d')].map(Boolean)).toEqual([true, false, true, true]);
+    expect(made).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  test('counts only those that nothing uses: what is on the screen pushes out nothing', async () => {
+    const { of } = family(2);
+    of.of('left1');
+    of.of('left2');
+    later();
+    const stops = ['r1', 'r2', 'r3'].map((name) => {
+      const member = of.of(name);
+      return effect(() => void member.current);
+    });
+    await settle();
+    later();
+    of.of('new');
+    expect(['left1', 'left2'].map((name) => of.get(name) !== undefined)).toEqual([true, true]);
+    later();
+    of.of('newer');
+    // `new` is not used either now, so there are three, and the first goes.
+    expect(['left1', 'left2', 'new'].map((name) => of.get(name) !== undefined)).toEqual([false, true, true]);
+    for (const stop of stops) stop();
+  });
+
+  test('one that is read, or that has a request, stays', async () => {
+    const { of } = family(1);
+    const read = of.of('read');
+    const stop = effect(() => void read.current);
+    await settle();
+    let answer!: (value: string) => void;
+    const slow = keyed((id: string) => resource(() => id, () => new Promise<string>((resolve) => (answer = resolve))), { max: 1 });
+    const loading = slow.of('slow').load();
+    for (let i = 0; i < 3; i++) {
+      later();
+      of.of(`x${i}`);
+      slow.of(`x${i}`);
+    }
+    expect(of.get('read')).toBe(read);
+    expect(slow.get('slow')).toBeDefined();
+    answer('there');
+    expect(await loading).toBe('there');
+    stop();
+    await settle();
+    later();
+    of.of('y');
+    slow.of('y');
+    expect(of.get('read')).toBeUndefined();
+    expect(slow.get('slow')).toBeUndefined();
+  });
+
+  test('one that is dropped is collected, also with a group', async () => {
+    const all = resourceGroup('all');
+    const things = keyed((id: string) => resource(() => id, async (name) => name, { groups: [all] }), { max: 1 });
+    const collected: string[] = [];
+    const registry = new FinalizationRegistry<string>((name) => collected.push(name));
+    (() => registry.register(things.of('a'), 'a'))();
+    await things.get('a')!.load();
+    things.of('b');
+    later();
+    things.of('c');
+    await vi.waitFor(() => {
+      globalThis.gc!();
+      expect(collected).toEqual(['a']);
+    });
+  });
+});
+
+test('a group reaches every member', async () => {
+  const all = resourceGroup('all');
+  const things = keyed((id: string) => resource(() => id, async (name) => name, { groups: [all], staleTime: Infinity }));
+  await Promise.all(['a', 'b'].map((id) => things.of(id).load()));
+  expect(things.values().map(({ current }) => current)).toEqual(['a', 'b']);
+  all.clear();
+  expect(things.values().map(({ current }) => current)).toEqual([undefined, undefined]);
+});
+
+describe('K10: the key', () => {
+  test('is the same whatever the order of its properties, and state may be given', () => {
+    const things = keyed((key: { a: number; b: number }) => resource(() => key, async ({ a, b }) => a + b));
+    const one = things.of({ a: 1, b: 2 });
+    expect(things.of({ b: 2, a: 1 })).toBe(one);
+    expect(things.of(proxy({ a: 1, b: 2 }))).toBe(one);
+    expect(things.of({ a: 2, b: 2 })).not.toBe(one);
+  });
+
+  test('is copied: a change of the object that was given changes no member', async () => {
+    const things = keyed((key: { id: number }) => resource(() => key, async ({ id }) => id));
+    const key = { id: 1 };
+    const one = things.of(key);
+    key.id = 2;
+    expect(await one.load()).toBe(1);
+  });
+
+  test('throws when it has no JSON form', () => {
+    const things = keyed((key: unknown) => resource(() => String(key), async () => 1));
+    expect(() => things.of(new Map())).toThrow('keyed() was asked for a key that cannot be turned into JSON');
+    expect(() => things.get(() => {})).toThrow('cannot be turned into JSON');
+  });
+});
+
+describe('K8: on a server', () => {
+  beforeEach(() => vi.stubGlobal('document', undefined));
+
+  test('nothing is kept: each call gives a member of its own', async () => {
+    const { of } = family();
+    const one = of.of('a');
+    await one.load();
+    expect(one.current).toBe('A');
+    const other = of.of('a');
+    expect(other).not.toBe(one);
+    expect(other.current).toBeUndefined();
+    expect(of.get('a')).toBeUndefined();
+    expect(of.values()).toEqual([]);
+  });
+
+  test('a member that a request makes is its own, so it may load', async () => {
+    const { of } = family();
+    setServerRenderCheck(() => true);
+    const one = inComponent(() => of.of('a'));
+    expect(await one.load()).toBe('A');
+    expect(one.current).toBe('A');
+  });
+});

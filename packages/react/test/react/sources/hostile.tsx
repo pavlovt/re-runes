@@ -3,7 +3,7 @@
 import { use } from 'react';
 import { $derived, $effect, useFactory } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { Held, held, shared, theme, view } from './hostile-store.rune';
+import { Held, held, members, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
@@ -71,6 +71,14 @@ export function HeldListReader({ id, slow }: Props) {
       ))}
     </p>
   );
+}
+
+/** A member of a family, asked for by a prop. */
+export function MemberReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const member = members.of(of);
+  useMaybeSlow(id, member.current, slow);
+  return <p data-reader="member">{member.current}</p>;
 }
 
 /** Reads state, then suspends if given a promise. */

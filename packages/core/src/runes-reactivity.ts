@@ -4,9 +4,14 @@ import type * as real from './reactivity';
 import { refused } from './refused';
 
 export type {
+  BoundPages,
   BoundResource,
   FetchCall,
   FetchClientOptions,
+  Keyed,
+  KeyedOptions,
+  PageContext,
+  PagesOptions,
   PersistedOptions,
   ResourceClient,
   ResourceContext,
@@ -35,6 +40,7 @@ export type MediaQuery = real.MediaQuery;
 export type ReactiveValue<T> = real.ReactiveValue<T>;
 export type Persisted<T> = real.Persisted<T>;
 export type Resource<T, Current extends T | undefined = T | undefined, Source = unknown> = real.Resource<T, Current, Source>;
+export type Pages<P, Current extends P[] | undefined = P[] | undefined, Source = unknown> = real.Pages<P, Current, Source>;
 export type ResourceGroup = real.ResourceGroup;
 export type SearchParam<T> = real.SearchParam<T>;
 
@@ -48,6 +54,9 @@ export const ReactiveValue = /* @__PURE__ */ refused<typeof real.ReactiveValue>(
 export const persisted = /* @__PURE__ */ refused<typeof real.persisted>('persisted');
 export const resource = /* @__PURE__ */ refused<typeof real.resource>('resource');
 export const bindResource = /* @__PURE__ */ refused<typeof real.bindResource>('bindResource');
+export const pages = /* @__PURE__ */ refused<typeof real.pages>('pages');
+export const bindPages = /* @__PURE__ */ refused<typeof real.bindPages>('bindPages');
+export const keyed = /* @__PURE__ */ refused<typeof real.keyed>('keyed');
 export const fetchClient = /* @__PURE__ */ refused<typeof real.fetchClient>('fetchClient');
 export const HttpError = /* @__PURE__ */ refused<typeof real.HttpError>('HttpError');
 export type HttpError = real.HttpError;

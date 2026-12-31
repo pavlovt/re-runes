@@ -20,7 +20,7 @@ export interface ResourceClient<Call = any> {
 }
 
 /** The type that a call carries in `~data`, as a typed client marks it. `never` when it carries none. */
-type Carried<S> = S extends { '~data'?: infer T } ? (unknown extends T ? never : T) : never;
+export type Carried<S> = S extends { '~data'?: infer T } ? (unknown extends T ? never : T) : never;
 
 /** What a bound resource holds: the type that its call carries, or else the type of `initial`. */
 type Answer<S, I> = [Carried<S>] extends [never] ? (None<I> extends true ? unknown : I) : Carried<S>;
@@ -55,6 +55,51 @@ export interface BoundResource<Call> {
 
 const isIdle = (value: unknown): value is ResourceIdle => value === undefined || value === null || value === false;
 
+/** The source and the options of a bound resource, or of a bound list of pages: it hears what `client` calls old. */
+export function boundTo<Call>(
+  client: ResourceClient<Call>,
+  source: () => unknown,
+  options: ResourceOptions<any> | undefined,
+): [source: () => unknown, options: ResourceOptions<any>] {
+  /** What the source gave last: the call that the resource shows. */
+  let shown: unknown;
+  const follow = options?.follow;
+  return [
+    () => {
+      shown = undefined;
+      return (shown = source());
+    },
+    {
+      ...options,
+      name: options?.name ?? (source.name || undefined),
+      follow:
+        follow || client.follow
+          ? (made: Resource<unknown>) => {
+              const own = follow?.(made);
+              let its: Cleanup | void;
+              try {
+                its = client.follow?.(
+                  () => void made.invalidate(),
+                  () => (isIdle(shown) ? undefined : (shown as Call)),
+                );
+              } catch (error) {
+                // The one of the options has started: it is not left behind.
+                own?.();
+                throw error;
+              }
+              return () => {
+                try {
+                  own?.();
+                } finally {
+                  its?.();
+                }
+              };
+            }
+          : undefined,
+    },
+  ];
+}
+
 /**
  * Makes `bindResource` of the `resource` of a package. Not for apps: Vue and Angular have a
  * `resource` of their own, and each `reactivity` entry binds its own.
@@ -62,44 +107,8 @@ const isIdle = (value: unknown): value is ResourceIdle => value === undefined ||
 export function bindWith(resource: (...args: any[]) => Resource<any, any, any>) {
   return <Call = any>(client: ResourceClient<Call>): BoundResource<Call> =>
     ((source: () => unknown, options?: ResourceOptions<unknown>) => {
-      /** What the source gave last: the call that the resource shows. */
-      let shown: unknown;
-      const follow = options?.follow;
-      return resource(
-        () => {
-          shown = undefined;
-          return (shown = source());
-        },
-        (call: Call, context: ResourceContext) => client.send(call, context),
-        {
-          ...options,
-          name: options?.name ?? (source.name || undefined),
-          follow:
-            follow || client.follow
-              ? (made: Resource<unknown>) => {
-                  const own = follow?.(made);
-                  let its: Cleanup | void;
-                  try {
-                    its = client.follow?.(
-                      () => void made.invalidate(),
-                      () => (isIdle(shown) ? undefined : (shown as Call)),
-                    );
-                  } catch (error) {
-                    // The one of the options has started: it is not left behind.
-                    own?.();
-                    throw error;
-                  }
-                  return () => {
-                    try {
-                      own?.();
-                    } finally {
-                      its?.();
-                    }
-                  };
-                }
-              : undefined,
-        },
-      );
+      const [followed, given] = boundTo(client, source, options);
+      return resource(followed, (call: Call, context: ResourceContext) => client.send(call, context), given);
     }) as BoundResource<Call>;
 }
 
