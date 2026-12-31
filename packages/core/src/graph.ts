@@ -582,6 +582,18 @@ export function enqueue(job: Job): void {
   if (batchDepth === 0) flush();
 }
 
+let renderWaiting = (): void => {};
+
+/** Lets a framework say how the readers that it renders in a later task are rendered in this one. */
+export function setRenderWaiting(render: () => void): void {
+  renderWaiting = render;
+}
+
+/** For what looks, in a microtask, whether a reader is still there. */
+export function renderWaitingReaders(): void {
+  renderWaiting();
+}
+
 /** Holds back effects until `fn` returns. */
 export function batch<T>(fn: () => T): T {
   batchDepth++;

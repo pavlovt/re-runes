@@ -43,6 +43,7 @@ import {
   raw,
   readName,
   setReadHook,
+  setRenderWaiting,
   snapshotMode,
   state,
   stateOf,
@@ -62,6 +63,7 @@ import {
 import {
   isRendering,
   isServerRenderDispatcher,
+  maySetState,
   observeIdleDispatcher,
   outsideRender,
   withFallbackRender,
@@ -206,6 +208,18 @@ interface Shown {
   made: unknown[];
 }
 
+/** Stores whose components were told of a write through `setState`, until they have rendered. */
+const behind = new Set<ScopeStore>();
+
+/**
+ * A commit may show state that a component in `behind` does not show yet. Its update then comes at
+ * once, before the browser paints.
+ */
+function catchUp(): void {
+  for (const store of behind) store.catchUp();
+}
+setRenderWaiting(catchUp);
+
 /** One per component (and per custom hook): what useSyncExternalStore reads. */
 class ScopeStore implements Subscriber {
   queued = false;
@@ -223,6 +237,8 @@ class ScopeStore implements Subscriber {
   private checked = new Map<Source<unknown>, number>();
   private listener: (() => void) | null = null;
   private version = 0;
+  /** Renders the component again, at the priority that React gives to any `setState`. */
+  rerender!: (next: { store: ScopeStore }) => void;
 
   // React hears about a write once the whole batch is done.
   notify(): void {
@@ -231,7 +247,19 @@ class ScopeStore implements Subscriber {
 
   flush(): void {
     this.queued = false;
-    this.listener?.();
+    if (!this.listener) return;
+    // React updates a store at once, and throws away a transition that it is still rendering. If
+    // that transition caused the write, it would do so again each time it starts over.
+    if (!maySetState()) this.listener();
+    else if (hasOutdated(this.committed)) {
+      behind.add(this);
+      this.rerender({ store: this });
+    }
+  }
+
+  catchUp(): void {
+    behind.delete(this);
+    if (hasOutdated(this.committed)) this.listener?.();
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -247,6 +275,7 @@ class ScopeStore implements Subscriber {
     return () => {
       for (const source of this.committed.keys()) source.unsubscribe(this);
       this.listener = null;
+      behind.delete(this);
     };
   };
 
@@ -321,7 +350,8 @@ export function useRuneScope(): RuneScope {
     });
   }
   const own = activeSession ? session : null;
-  const [store] = useState(() => new ScopeStore());
+  const [{ store }, rerender] = useState(() => ({ store: new ScopeStore() }));
+  store.rerender = rerender;
   const seen = new Map<Source<unknown>, number>();
   const render: RenderState = {
     seen,
@@ -343,11 +373,13 @@ export function useRuneScope(): RuneScope {
   useInsertionEffect(() => {
     observeIdleDispatcher();
     setHydrating(false);
+    behind.delete(store);
     if (activeRender.get(store) === render) activeRender.delete(store);
     if (own && session === own) session = null;
   });
   useLayoutEffect(() => {
     store.commit(render);
+    catchUp();
     if (own && !own.checked) {
       own.checked = true;
       warnUnfollowed(own);

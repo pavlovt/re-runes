@@ -36,6 +36,9 @@ In development, re-runes warns once for each state and key when a component read
 - A change anywhere inside a key of a shared object re-renders every component that reads that key; one that passes the object on, spreads it or reads a getter of it re-renders for any change. `memo` children skip unchanged parts.
 - A `$derived` in a component that uses a value declared below it is computed again on every render, unless it is assigned somewhere (then that is a compile error).
 
+- A write outside a DOM event and `flushSync` (in a timer, after an `await`, in a `useEffect`, or in a callback of a `WebSocket` or an observer) is rendered in a task of its own, as `setState` is there, and not before the next microtask. If React is rendering a transition (a route change, in most routers), the components on the screen show the write when that transition has rendered. A test without `act` has to wait for the change. `flushSync(() => { ... })` renders it at once.
+- Do not start something in a render that writes state later, for example a timer, or a callback of an editor that is created in `useState(() => ...)`. The screen that it belongs to may never be shown, and React may render it twice. If the write is inside `startTransition` or a DOM event, and a component on the screen reads that state, the write also starts an unfinished transition over; if each start causes such a write, React ends the loop only after about 5 seconds, with the processor busy. Make the write in an `$effect`, which runs only for a screen that is shown. The same holds for content that suspended outside a transition (a lazy route in `<Suspense>`, or a hidden `<Activity>`), with any write, also one in a timer: React then has no time limit, and the fallback can stay for ever.
+
 ## Effects
 
 - `$effect.pre` runs after React has changed the DOM.

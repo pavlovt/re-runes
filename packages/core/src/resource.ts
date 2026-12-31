@@ -3,7 +3,7 @@
 // runs while something reads it and aborts the request that is running when the
 // source changes or the last reader goes.
 
-import { type Cleanup, batch, effect, probe, untrack } from './graph';
+import { type Cleanup, batch, effect, probe, renderWaitingReaders, untrack } from './graph';
 import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
 import { COUNT, ResourceGroup, type ResourceWrite, lastWrite, nextWrite } from './resource-group';
@@ -929,6 +929,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    */
   #later(launch: (signal: AbortSignal) => Promise<T>): (signal: AbortSignal) => Promise<T> {
     return async (signal) => {
+      renderWaitingReaders();
       await undefined;
       if (this.#stopping && !signal.aborted) {
         // A reader that still comes fetches.

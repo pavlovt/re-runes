@@ -3,7 +3,7 @@
 // renders after unmount, and state can be changed again afterwards. A new kind of reader
 // or a new situation goes in the tables below; DESIGN.md ("Invariants") says why.
 import { act, render, screen } from '@testing-library/react';
-import { StrictMode, Suspense, startTransition, useLayoutEffect, type ReactElement } from 'react';
+import { StrictMode, Suspense, startTransition, useLayoutEffect, useState, type ReactElement } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -209,6 +209,43 @@ describe.each(Object.keys(KINDS) as Kind[])('%s reader', (kind) => {
       await vi.waitFor(() => expect(shared.n).toBe(2));
       for (const commit of seen) expect(new Set(commit).size).toBe(1);
       await vi.waitFor(() => expectAgree(container, kind, 2));
+    } finally {
+      root.unmount();
+      globals.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+  });
+
+  // `transition-writes.test.tsx` has the other cases of such a write.
+  test('a transition whose own render causes a write is not started over for each', async () => {
+    const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = globals.IS_REACT_ACT_ENVIRONMENT;
+    globals.IS_REACT_ACT_ENVIRONMENT = false;
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    let makes = 0;
+    function Maker() {
+      useState(() => {
+        if (++makes <= 20) setTimeout(() => void shared.n++);
+      });
+      return null;
+    }
+    function Busy() {
+      const until = performance.now() + 4;
+      while (performance.now() < until);
+      return null;
+    }
+    const stays = <R id="a" />;
+    const busy = Array.from({ length: 10 }, (_, i) => <Busy key={i} />);
+    try {
+      root.render(<>{stays}</>);
+      await vi.waitFor(() => expectAgree(container, kind, 0));
+      // The subscriptions come after the paint.
+      await new Promise((done) => setTimeout(done, 20));
+      startTransition(() => root.render(<>{stays}<Maker />{busy}<R id="b" /></>));
+      await vi.waitFor(() => expect(shown(container, kind)).toHaveLength(2), { timeout: 10_000 });
+      expect(makes).toBeLessThanOrEqual(2);
+      await vi.waitFor(() => expect(shared.n).toBe(makes));
+      await vi.waitFor(() => expectAgree(container, kind));
     } finally {
       root.unmount();
       globals.IS_REACT_ACT_ENVIRONMENT = previous;

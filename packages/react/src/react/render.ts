@@ -23,6 +23,8 @@ interface DispatcherShape {
 
 interface ReactInternalsShape {
   H?: DispatcherShape | null;
+  /** The transition whose `startTransition` is running. */
+  T?: object | null;
 }
 
 const INTERNALS_KEY = '__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE';
@@ -81,6 +83,14 @@ export function isRendering(): boolean {
   // The body of a module that makes state is not part of a render, whenever it first runs.
   if (outsideDepth > 0 || inModule()) return false;
   return hasDispatcherSlot ? activeRenderDispatcher() : renderDepth > 0;
+}
+
+/**
+ * Whether an update may have the priority that React gives to `setState` here. Not where that
+ * would show state late: in `startTransition`, and in our own `$effect`, which no unfinished render sees.
+ */
+export function maySetState(): boolean {
+  return outsideDepth === 0 && !!internals && internals.T === null && !isRendering();
 }
 
 /** Runs `fn` as ordinary code although a component is rendering. */
