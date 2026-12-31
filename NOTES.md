@@ -53,6 +53,9 @@ test. Left for the report: a `load()` still takes the newest answer after a chan
 D-38 two `load()` calls at once run the fetcher twice; D-37 (torioki) a write made offline rejects instead of waiting,
 and writes are not ordered, so Docmost's title and content saves stay on TanStack Query.
 
+**Seen twice (U-21, Docmost D-41):** a `keyed` family held in an object, or returned by a function, is not followed by
+the component: it never fetches and shows no error. A silent failure; the first candidate to fix after the report.
+
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
 qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does
