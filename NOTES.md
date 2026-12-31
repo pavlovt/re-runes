@@ -25,10 +25,8 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 **Done:** the forks, the clones, the survey, the plan, the start of the three sessions, the `getby.js@0.0.1`
 placeholder on npm with its trusted publisher.
 
-**Paused again by the owner (2026-12-31)**, shortly after a resume. Nothing resumes until the owner says so. The
-sessions were told to commit and write their status at the top of their `MIGRATION.md`; that is newer than the commits
-below. The `getby` install was stopped before it finished (about 810 packages in), so it still has to be run and
-nothing is checked. The state at the first pause:
+**Resumed 2026-12-31** after two pauses. Each fork's `MIGRATION.md` has its current status. The state at the first
+pause:
 
 - **The three sessions** were told to stop their agents and containers, commit work in progress locally (no push),
   and write what is half-done and the next step at the top of their fork's `MIGRATION.md`. All three confirmed it:
