@@ -33,6 +33,10 @@ told to move to their `C:\work` folders. The state at the first pause, for refer
 (`25b8e07`, not pushed, **not released**; its peer range is now `>=0.20.0`). For the report: a plain `resource` keeps an
 answer as fresh when `invalidate()` with no reader comes during `load()` (found in review, not fixed).
 
+**For the report, from the ports (torioki, not fixed):** `refetch()` sends nothing while `staleTime` holds (Umami U-12,
+Docmost D-29, seen twice); what `update()` wrote comes undone once `keyed` evicts the key (D-30); `keepPrevious` does
+not reach across `keyed` keys (D-32). Tests: `migration-probes` in the Docmost fork.
+
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
 qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does
