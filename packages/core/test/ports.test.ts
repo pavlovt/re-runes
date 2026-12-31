@@ -114,3 +114,30 @@ describe('C-11: a change of the object that was given to state is not in the sta
     expect(nameAfterChange(false)).toBe('given');
   });
 });
+
+// C-24: `load()` fetches for the current source value, but where it is also the one that moves the source to an
+// answer that is kept and fresh, it sends nothing.
+describe('C-24: load() that moves the source to a kept answer fetches', () => {
+  async function requests(order: string[]) {
+    const source = proxy({ id: order[0]! });
+    const asked: string[] = [];
+    const thing = resource(
+      () => source.id,
+      async (id) => (asked.push(id), id),
+      { staleTime: Infinity },
+    );
+    for (const id of order) {
+      source.id = id;
+      await thing.load();
+    }
+    return asked;
+  }
+
+  test('with a source that did not move', async () => {
+    expect(await requests(['a', 'a'])).toEqual(['a', 'a']);
+  });
+
+  test.fails('with a source that moved back', async () => {
+    expect(await requests(['a', 'b', 'a'])).toEqual(['a', 'b', 'a']);
+  });
+});
