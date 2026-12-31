@@ -37,6 +37,11 @@ answer as fresh when `invalidate()` with no reader comes during `load()` (found 
 Docmost D-29, seen twice); what `update()` wrote comes undone once `keyed` evicts the key (D-30); `keepPrevious` does
 not reach across `keyed` keys (D-32). Tests: `migration-probes` in the Docmost fork.
 
+**From Umami on 0.20.0's build (not verified here, not fixed):** U-21 a `keyed` family inside an exported object, or
+returned by a function, stays loading for ever with no request and no error (Vitest only); U-22 an answer dropped while
+unread shows in the first render with `loading: false`; U-23 `shared`/`keyed` ignores `vary`, so one share token's answer
+shows under another. Smallest inputs: `MIGRATION-FINDINGS.md` in the Umami fork.
+
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
 qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does
