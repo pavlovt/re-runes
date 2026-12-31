@@ -38,7 +38,8 @@ re-runes 0.20.0 on npm, so publish re-runes first, then raise torioki's dev depe
 
 **Owner, 2026-12-31, for after the three projects:** first move `D:\work\qa-gard` from torioki to getby (it needs a
 real `getby.js` on npm; only the 0.0.1 placeholder is there now), then recommend one of the three apps to test with
-qa-gard.
+qa-gard. In that test, look hardest at how qa-gard **gathers information from the project** and whether it does
+it properly; it tests qa-gard and getby at once.
 
 **Moved to C: (2026-12-31, owner):** testing happens in `C:\work\{umami,chartbrew,docmost,docmost-baseline,getby}`,
 copied without `node_modules` and `.next`, so install again. The `D:\work\ai` folders of the three apps are stale: a
