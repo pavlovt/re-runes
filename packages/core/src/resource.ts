@@ -252,7 +252,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #keepPrevious: boolean;
   readonly #refetchOnFocus: boolean;
   readonly #refetchOnReconnect: boolean;
-  readonly #follow: ((resource: Resource<T>) => Cleanup | void) | undefined;
+  // Without the `T` of the class: a private callback that takes the resource would make `Resource<User>`
+  // something else than `Resource<unknown>`.
+  readonly #follow: ((resource: Resource<any, any, any>) => Cleanup | void) | undefined;
   /** Set once the resource is made: what is given to it is no older than that. */
   readonly #isOld: ((from: any, at: number) => boolean) | undefined;
   /** With `#isOld`: a render read `loading` as `false` while nothing followed the resource. */
@@ -713,7 +715,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * @internal
    */
   _grow(
-    plan: (kept: T, from: unknown, old: boolean) => ((signal: AbortSignal) => Promise<(kept: T) => T>) | undefined,
+    // `any` and not `T`, as for `#follow`: the parameters of a function that takes a function are not compared
+    // loosely, so `T` here would fix it.
+    plan: (kept: any, from: unknown, old: boolean) => ((signal: AbortSignal) => Promise<(kept: any) => any>) | undefined,
   ): Promise<void> {
     if (onServer()) return Promise.resolve();
     return untrack(() => {
@@ -808,7 +812,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #hear(): void {
     if (this.#following || !this.#follow) return;
     const following: { end?: Cleanup | void } = (this.#following = {});
-    following.end = this.#followed(() => this.#follow!(this as unknown as Resource<T>));
+    following.end = this.#followed(() => this.#follow!(this));
     // It called `clear()`, before there was anything to end.
     if (this.#following !== following && following.end) this.#followed(following.end);
   }
@@ -1051,7 +1055,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * a whole answer, for which `launch` asks for more than what is kept.
    */
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded: boolean, more: false, grows: boolean): void;
-  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<(kept: T) => T>, seeded: boolean, more: true): void;
+  #fetch(key: Key, launch: (signal: AbortSignal) => Promise<(kept: any) => any>, seeded: boolean, more: true): void;
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<any>, seeded = false, more = false, grows = more): void {
     const kept = more && !this.#request && typeof key === 'string' ? this.#entries.get(key) : undefined;
     // A list with one page more is as old as the rest of it, unless all of it is asked for (see `_grow`).

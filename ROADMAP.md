@@ -770,7 +770,6 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 12 | U-8 (part) | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
 | 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
-| 15 | R-4 | medium, breaks type checks on upgrade; do it early | A `Resource<User>` does not fit a `Resource<unknown>` | no | Sonnet, high | Opus, medium |
 
 ### The bugs
 
@@ -843,11 +842,6 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
   - *Reproduce.* As "a list in a template" in `ssr-guarded.test.ts`, but with the parent compiled beforehand and under `node_modules`.
   - *Where.* `packages/vue/src/vite.ts:83` skips `node_modules`; `guarded.ts` is what the others go through.
   - *Direction.* Handle files of `node_modules` that import `ssrRenderList` too, or alias `vue/server-renderer`. *Risks:* a package that is external on the server never reaches the plugin, and Vue's `isReactive` must not be answered differently (`DESIGN.md`).
-
-- **R-4: since 0.20 a `Resource<User>` is not assignable to `Resource<unknown>`.** A component or a function with a prop that takes any resource no longer type checks after the upgrade. Found by Hino's store examples, which now name only the members they read.
-  - *Reproduce.* `declare const a: Resource<{ name: string }>; const b: Resource<unknown> = a;` with `tsc --strict`: "Types of property '#follow' are incompatible".
-  - *Where.* `packages/core/src/resource.ts`: the private field `#follow` is a function that takes the resource, which makes the class invariant in `T`. The Vue and Angular classes extend it.
-  - *Direction.* Type the stored callback without the `T` of the class, and cast where it is called. Check the other private members with a parameter of `T` the same way. The test is a type test in each package that fails today. *Risks:* none at run time; `set` and `update` are methods, which TypeScript compares loosely, so they do not stand in the way.
 
 ### Intended, or a limit: nothing to fix
 

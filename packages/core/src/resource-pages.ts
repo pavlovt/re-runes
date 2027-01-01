@@ -44,7 +44,8 @@ function isSame(a: unknown, b: unknown): boolean {
  */
 export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source = unknown> extends Resource<P[], Current, Source> {
   readonly #ask: (source: any, context: PageContext<any>) => Promise<P>;
-  readonly #next: (last: P, source: any, pages: readonly P[]) => unknown;
+  // `any` and not `P`, as for `#follow` of `Resource`.
+  readonly #next: (last: any, source: any, pages: readonly any[]) => unknown;
   readonly #all: boolean;
   readonly #called: string;
 
@@ -86,7 +87,7 @@ export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source 
    */
   more(): Promise<void> {
     if (this.#all) return Promise.resolve();
-    return this._grow((list, source, old) => {
+    return this._grow((list: P[], source, old) => {
       const cursor = this.#after(list, source);
       if (cursor === undefined) return undefined;
       return async (signal) => {
@@ -96,7 +97,7 @@ export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source 
         }
         const page = await this.#ask(source, { cursor, signal });
         // To the list as it is now: a write may have come meanwhile.
-        return (now) => [...now, page];
+        return (now: P[]) => [...now, page];
       };
     });
   }
