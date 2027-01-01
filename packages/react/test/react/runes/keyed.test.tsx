@@ -6,7 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { renders } from '../helpers';
 import { Suspend } from '../sources/hostile';
-import { Called, Hooked, List, Maybe, Thing } from '../sources/keyed';
+import { Called, Hooked, List, Maybe, Stepped, Taken, Thing } from '../sources/keyed';
 import { asked, askedFor, shown, things } from '../sources/keyed.rune';
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -83,6 +83,44 @@ test('K3: a hook reads the member of the argument of this render', async () => {
   expect(log.slice(lastOfB + 1).every((line) => line === `${a}:A false`)).toBe(true);
 });
 
+// What one render of a component kept with React Compiler is there for the next one that React does at once, which then
+// does not call `of`.
+test.each([
+  ['a component', Thing],
+  ['a hook', ({ id }: { id: string }) => <Hooked id={id} log={[]} />],
+  ['a method taken out of the family', Taken],
+])('StrictMode: another key is asked for and shown, in %s (D-63)', async (_, Reader) => {
+  const [a, b] = [fresh('a'), fresh('b')];
+  const tree = (id: string) => (
+    <StrictMode>
+      <Reader id={id} />
+    </StrictMode>
+  );
+  const { rerender } = render(tree(a));
+  await answer(0, 'A');
+  expect(texts()[0]).toContain('A');
+  rerender(tree(b));
+  expect(askedFor()).toEqual([a, b]);
+  await answer(1, 'B');
+  expect(texts()[0]).toContain('B');
+  act(() => things.get(b)!.set('new'));
+  expect(texts()[0]).toContain('new');
+  // The key before is let go of.
+  const before = renders[`thing ${b}`];
+  act(() => things.get(a)!.set('unseen'));
+  expect(renders[`thing ${b}`]).toBe(before);
+});
+
+test('another key in a component that sets state while it renders (D-63)', async () => {
+  const [a, b] = [fresh('a'), fresh('b')];
+  const { rerender } = render(<Stepped id={a} />);
+  await answer(0, 'A');
+  rerender(<Stepped id={b} />);
+  expect(askedFor()).toEqual([a, b]);
+  await answer(1, 'B');
+  expect(texts()).toEqual(['B']);
+});
+
 test('the key may be an object that each render makes, read in a $derived', async () => {
   const { rerender } = render(<Called page={1} />);
   await answer(0, 'page one');
@@ -132,6 +170,23 @@ test('more keys on the screen than `max`, with the same key far apart, are one r
   rerender(<>{all.map((id, i) => <Thing key={i} id={id} />)}</>);
   expect(texts()).toEqual(all.map((id) => `of ${id}`));
   expect(asked).toHaveLength(80);
+});
+
+test('more keys than `max` in a first render that takes long are one request each (D-62)', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const ids = Array.from({ length: 80 }, () => fresh('slow'));
+    const Busy = () => (vi.setSystemTime(Date.now() + 100), null);
+    render(ids.map((id) => [<Busy key={`busy ${id}`} />, <Thing key={id} id={id} />]));
+    expect(askedFor()).toEqual(ids);
+    await act(async () => asked.forEach(({ id, answer }) => answer(`of ${id}`)));
+    expect(askedFor()).toEqual(ids);
+    expect(texts()).toEqual(ids.map((id) => `of ${id}`));
+    act(() => things.get(ids[0]!)!.set('written'));
+    expect(texts()[0]).toBe('written');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('K7: a render that is thrown away leaves a member that asked for nothing', async () => {

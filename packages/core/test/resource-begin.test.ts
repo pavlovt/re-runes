@@ -80,6 +80,23 @@ describe('begin() of a resource', () => {
     expect(cart.current).toBe('two');
   });
 
+  // docs/resource.md, "Writing data": what puts back the old answer, and what takes back one change.
+  test('putting back what was there undoes an update() made meanwhile, and taking it back with update() does not', () => {
+    const list = resource(async () => ['a'], { initial: ['a'], staleTime: Infinity });
+    const write = list.begin();
+    const before = list.current;
+    write.set(['a, saving']);
+    list.update((now) => [...now, 'pushed']);
+    list.update((now) => now.map((item) => (item === 'a, saving' ? 'a' : item)));
+    expect(list.current).toEqual(['a', 'pushed']);
+    expect(write.set(before)).toBe(true);
+    expect(list.current).toEqual(['a']);
+    // A write that shows its own change with update() is not refused for it.
+    const next = list.begin();
+    list.update((now) => [...now, 'b, saving']);
+    expect(next.set(['a', 'b'])).toBe(true);
+  });
+
   test('is refused after clear(), also when nothing was written, and one that begins then is not', async () => {
     const { cart } = shop();
     const old = cart.begin();

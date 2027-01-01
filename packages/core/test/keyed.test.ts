@@ -150,6 +150,35 @@ describe('K6: `max`', () => {
     expect(slow.get('slow')).toBeUndefined();
   });
 
+  // A component reads its member at commit, and the render before that may take longer than the second.
+  test('one that is read only after it was dropped is the one of its key again', async () => {
+    const { of, log } = family(2);
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const members = names.map((name) => (later(), of.of(name)));
+    expect(of.get('a')).toBeUndefined();
+    const stops = members.map((member) => effect(() => void member.current));
+    await settle();
+    expect(names.map((name) => of.of(name))).toEqual(members);
+    for (const [i, name] of names.entries()) expect(of.of(name)).toBe(members[i]);
+    expect(of.values()).toHaveLength(5);
+    expect(log).toEqual(names);
+    stops.forEach((stop) => stop());
+  });
+
+  test('one that is read after another was made for its key does not take its place', async () => {
+    const { of } = family(1);
+    const first = of.of('a');
+    later();
+    of.of('b');
+    later();
+    of.of('c');
+    const second = of.of('a');
+    expect(second).not.toBe(first);
+    const stop = effect(() => void first.current);
+    expect(of.get('a')).toBe(second);
+    stop();
+  });
+
   test('one that is dropped is collected, also with a group', async () => {
     const all = resourceGroup('all');
     const things = keyed((id: string) => resource(() => id, async (name) => name, { groups: [all] }), { max: 1 });

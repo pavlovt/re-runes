@@ -89,3 +89,8 @@ export const session = $state({ token: 'x' });
 const known = (_url: string) => session.token;
 export const callable = Object.assign((url: string) => url, { known });
 export const plainClient = { known };
+/** The same with state of its own for each address. */
+export const tokens: Record<string, string> = $state({ a: 'of a', b: 'of b', c: 'of c' });
+const tokenOf = (url: string) => tokens[url]!;
+export const callableTokens = Object.assign((url: string) => url, { known: tokenOf });
+export const plainTokens = { known: tokenOf };

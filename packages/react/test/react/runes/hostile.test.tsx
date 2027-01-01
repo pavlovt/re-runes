@@ -9,6 +9,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ErrorBoundary, renders } from '../helpers';
 import {
+  CallReader,
   DerivedReader,
   EffectReader,
   HeldFactoryReader,
@@ -29,7 +30,7 @@ import { reset, shared, shows } from '../sources/hostile-store.rune';
 import { Theme } from '../sources/persisted';
 
 type Kind = keyof typeof shows;
-type Reader = (props: { id: string; slow?: Slow }) => ReactElement;
+type Reader = (props: { id: string; slow?: Slow; of?: string }) => ReactElement;
 
 const KINDS: Record<Kind, Reader> = {
   module: ModuleReader,
@@ -42,6 +43,7 @@ const KINDS: Record<Kind, Reader> = {
   member: MemberReader,
   memberInObject: MemberInObjectReader,
   memberFromCall: MemberFromCallReader,
+  call: CallReader,
 };
 
 beforeEach(() => {
@@ -95,6 +97,29 @@ describe.each(Object.keys(KINDS) as Kind[])('%s reader', (kind) => {
     unmount();
     const before = { ...renders };
     write(4);
+    expect(renders).toEqual(before);
+  });
+
+  // React Compiler gives the second render of StrictMode what the first one has kept, and skips the call there. The
+  // readers that take no argument (`of`) go through it as one more render.
+  test('StrictMode: an argument that changes is followed', () => {
+    const tree = (of: string) => (
+      <StrictMode>
+        <R id="a" of={of} />
+      </StrictMode>
+    );
+    const { container, rerender, unmount } = render(tree('first'));
+    expectAgree(container, kind, 0);
+    rerender(tree('n'));
+    write(3);
+    expectAgree(container, kind, 3);
+    rerender(tree('n'));
+    write(4);
+    expectAgree(container, kind, 4);
+
+    unmount();
+    const before = { ...renders };
+    write(5);
     expect(renders).toEqual(before);
   });
 

@@ -1,5 +1,5 @@
 import { useRenderLog } from '../helpers';
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useFactory } from '@re-runes/react';
 import {
   configOf,
@@ -7,6 +7,7 @@ import {
   allFamilies,
   beside,
   callable,
+  callableTokens,
   countOf,
   createFamilies,
   families,
@@ -18,13 +19,14 @@ import {
   places,
   plainClient,
   plainFamily,
+  plainTokens,
   selectQueries,
   selectRows,
   thing,
   toldThing,
 } from './ports.rune';
 import { mocked, styles, stub } from './ports-styles';
-import { useClientOf, type Client } from './ports-client';
+import { useAskedOnce, useClientOf, useMadeFor, useThrown, type Client, type Kept } from './ports-client';
 
 export function PlainFamily({ id }: { id: string }) {
   return <p>{plainFamily.of(id).current ?? 'loading'}</p>;
@@ -147,4 +149,27 @@ export function Shown({ log }: { log: string[] }) {
 export function CallsClient({ kind, url, times, made }: { kind: 'callable' | 'plain'; url: string; times: number; made: Client[] }) {
   const client = kind === 'callable' ? callable : plainClient;
   return <p>{useClientOf(client, url, times, made)}</p>;
+}
+
+type TokenProps = { kind: 'callable' | 'plain'; url: string; made: string[] };
+
+/** A hook that throws a promise that it keeps for its client. */
+export function Throws({ kind, url, kept, made }: TokenProps & { kept: Kept }) {
+  const client = kind === 'callable' ? callableTokens : plainTokens;
+  return <p>{useThrown(client, url, kept, made)}</p>;
+}
+
+/** Hooks that make something for their client, in a component that may set state while it renders. */
+export function Makes({ kind, url, made, sets }: TokenProps & { sets: boolean }) {
+  const client = kind === 'callable' ? callableTokens : plainTokens;
+  const [last, setLast] = useState(url);
+  if (sets && last !== url) setLast(url);
+  return <p>{useMadeFor(client, url, made)}</p>;
+}
+
+export function AsksOnce({ kind, url, made, sets }: TokenProps & { sets: boolean }) {
+  const client = kind === 'callable' ? callableTokens : plainTokens;
+  const [last, setLast] = useState(url);
+  if (sets && last !== url) setLast(url);
+  return <p>{useAskedOnce(client, url, made)}</p>;
 }

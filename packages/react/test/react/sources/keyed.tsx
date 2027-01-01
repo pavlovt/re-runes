@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { $derived } from '@re-runes/react';
 import { useRenderCount, useRenderLog } from '../helpers';
 import { calls, lists, shown, things } from './keyed.rune';
@@ -44,4 +45,19 @@ export function List({ id }: { id: string }) {
       </button>
     </>
   );
+}
+
+/** Sets state while it renders, as is done for a prop that changed: React renders it again at once. */
+export function Stepped({ id }: { id: string }) {
+  const [last, setLast] = useState(id);
+  if (last !== id) setLast(id);
+  const thing = things.of(id);
+  return <p>{thing.current ?? 'loading'}</p>;
+}
+
+/** The method on its own. */
+export function Taken({ id }: { id: string }) {
+  const { of } = things;
+  const thing = of(id);
+  return <p>{thing.current ?? 'loading'}</p>;
 }

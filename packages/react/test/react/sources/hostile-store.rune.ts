@@ -37,13 +37,17 @@ export class Held {
 
 export const held = new Held();
 
+/** A function that reads other state for another argument: what stays 0, or `shared.n`. */
+const still = $state({ n: 0 });
+export const numberOf = (key: string) => (key === 'n' ? shared.n : still.n);
+
 /** Members of a family that hold `shared.n`: what is written to one reaches those that asked for it by its key. */
-export const members = keyed((_: string) =>
-  resource(async () => shared.n, {
-    initial: shared.n,
+export const members = keyed((key: string) =>
+  resource(async () => numberOf(key), {
+    initial: numberOf(key),
     staleTime: Infinity,
     follow: (member) => $effect.root(() => {
-        $effect(() => member.set(shared.n));
+        $effect(() => member.set(numberOf(key)));
       }),
   }),
 );
@@ -64,6 +68,7 @@ export const shows = {
   member: (n: number) => n,
   memberInObject: (n: number) => n,
   memberFromCall: (n: number) => n,
+  call: (n: number) => n,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');

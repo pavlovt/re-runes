@@ -134,6 +134,8 @@ interface TrackedEntry {
   /** What the calls of this render read, and how many there were. */
   called?: Map<Source<unknown>, number>;
   times: number;
+  /** The same of the run that this one repeats. See `carry`. */
+  repeats?: TrackedEntry;
 }
 
 interface HandleEntry {
@@ -154,6 +156,8 @@ interface RenderState {
   readonly shown: Map<object, Shown>;
   readonly handles: Map<object, HandleEntry>;
   readonly keyedHandles: Map<object, Map<string, KeyedHandleEntry>>;
+  /** The calls of the run that this one repeats. */
+  readonly repeats?: Map<object, TrackedEntry>;
 }
 
 // Active render-time staging state per store, cleared when that render commits.
@@ -229,6 +233,24 @@ function keepRead(calls: Calls, called: Map<Source<unknown>, number>, times: num
   calls.read = read;
 }
 
+/**
+ * Adds what the run before read to an entry whose run repeats it. React runs a component again on the memo cache of
+ * the run before, under StrictMode and after a state update while it renders, so React Compiler or a `useMemo` may skip a
+ * call there whose result the component shows. What was followed already is added only with fewer calls than in that
+ * run. What is followed for nothing, of a call that the repeat made with another argument, costs one render at most:
+ * a change of it has all calls made again.
+ */
+function carry(entry: TrackedEntry): void {
+  const before = entry.repeats;
+  entry.repeats = undefined;
+  if (!before?.called) return;
+  const called = (entry.called ??= new Map());
+  for (const [source, version] of before.called) {
+    if (!called.has(source) && (entry.times < before.times || !entry.calls.read.has(source))) called.set(source, version);
+  }
+  entry.times = Math.max(entry.times, before.times);
+}
+
 /** What a component got for an object with methods. */
 interface Shown {
   handle: Handle<unknown>;
@@ -265,6 +287,8 @@ class ScopeStore implements Subscriber {
   private checked = new Map<Source<unknown>, number>();
   private listener: (() => void) | null = null;
   private version = 0;
+  /** Grows with each commit, for `useRepeated`. */
+  commits = 0;
   /** Renders the component again, at the priority that React gives to any `setState`. */
   rerender!: (next: { store: ScopeStore }) => void;
 
@@ -333,6 +357,7 @@ class ScopeStore implements Subscriber {
     this.wrappers = new WeakMap();
     this.calls.clear();
     for (const [fn, entry] of render.tracked) {
+      carry(entry);
       if (entry.called !== undefined) keepRead(entry.calls, entry.called, entry.times);
       this.calls.set(fn, entry.calls);
     }
@@ -369,6 +394,18 @@ class ScopeStore implements Subscriber {
   }
 }
 
+/**
+ * The calls of the run that this one repeats, or undefined in the first run of a render; it notes those of this one for
+ * the next. A repeat has the hooks of the run before it. A render that starts from what is committed has not, also after
+ * one that was thrown away: `commits` has grown since those hooks were made, so each such render makes its own `runs`.
+ */
+function useRepeated(store: ScopeStore, tracked: RenderState['tracked']): RenderState['tracked'] | undefined {
+  const runs = useMemo<{ last?: RenderState['tracked'] }>(() => ({}), [store.commits]);
+  const before = runs.last;
+  runs.last = tracked;
+  return before;
+}
+
 export function useRuneScope(): RuneScope {
   const activeSession = DEV && !SERVER && !isServerRenderDispatcher();
   if (activeSession && !session) {
@@ -381,10 +418,12 @@ export function useRuneScope(): RuneScope {
   const [{ store }, rerender] = useState(() => ({ store: new ScopeStore() }));
   store.rerender = rerender;
   const seen = new Map<Source<unknown>, number>();
+  const calls: RenderState['tracked'] = new Map();
   const render: RenderState = {
     seen,
     direct: new Map(),
-    tracked: new Map(),
+    tracked: calls,
+    repeats: useRepeated(store, calls),
     shown: new Map(),
     handles: new Map(),
     keyedHandles: new Map(),
@@ -403,6 +442,7 @@ export function useRuneScope(): RuneScope {
     setHydrating(false);
     behind.delete(store);
     if (activeRender.get(store) === render) activeRender.delete(store);
+    store.commits++;
     if (own && session === own) session = null;
   });
   useLayoutEffect(() => {
@@ -981,7 +1021,14 @@ function tracked(scope: RuneScope, fn: object): { calls: Calls; wrapped: object 
       for (const [source, version] of committed.read) render.seen.set(source, version);
     }
   }
-  if (render) render.tracked.set(fn, { calls, times: 0 });
+  if (render) {
+    const repeats = render.repeats?.get(fn);
+    if (repeats) {
+      carry(repeats);
+      for (const [source, version] of repeats.called ?? []) if (!render.seen.has(source)) render.seen.set(source, version);
+    }
+    render.tracked.set(fn, { calls, times: 0, repeats });
+  }
   else store.calls.set(fn, calls);
   return { calls, wrapped: calls.wrapped! };
 }

@@ -28,7 +28,8 @@ export interface KeyedOptions {
 
 /**
  * For how long, in milliseconds, a member stays after it was asked for, whatever `max` is: a component
- * reads it when React has committed the render, and one list may ask for more than `max`.
+ * reads it when React has committed the render, and one list may ask for more than `max`. One that is read later
+ * than that comes back (`_taken`).
  */
 const GRACE = 1000;
 
@@ -69,6 +70,13 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         const known = members.get(name);
         const now = Date.now();
         const member = known ? known.member : asModule(() => made(key));
+        // Dropped before the component that asked for it had committed: it is the one of its key again, or the next
+        // render would make another, which asks a second time. Not if another was made meanwhile.
+        if (!known) {
+          member._taken = () => {
+            if (!members.has(name)) members.set(name, { member, asked: Date.now() });
+          };
+        }
         members.delete(name);
         members.set(name, { member, asked: now });
         if (!known) drop(now);

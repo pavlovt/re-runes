@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 
 export interface Client {
   known(url: string): string;
@@ -11,4 +11,42 @@ export function useClientOf(client: Client, url: string, times: number, made: Cl
   for (let i = 0; i < times; i++) known = client.known(url);
   useLayoutEffect(() => void made.push(client), [client, made]);
   return known;
+}
+
+/** What a library keeps for each client and address: a promise that it throws until the answer is there, but for `a`. */
+export type Kept = Map<Client, Map<string, { done: boolean; promise: Promise<void> }>>;
+
+export function useThrown(client: Client, url: string, kept: Kept, made: string[]) {
+  'use no memo';
+  const known = client.known(url);
+  // A component that suspends as it mounts has lost its state, and so its client, when React renders it again.
+  if (url === 'a') return known;
+  let urls = kept.get(client);
+  if (!urls) kept.set(client, (urls = new Map()));
+  let entry = urls.get(url);
+  if (!entry) {
+    made.push(url);
+    const own = { done: false, promise: Promise.resolve().then(() => void (own.done = true)) };
+    urls.set(url, (entry = own));
+  }
+  if (!entry.done) throw entry.promise;
+  return known;
+}
+
+/** What a library makes once for each client and address. */
+export function useMadeFor(client: Client, url: string, made: string[]) {
+  'use no memo';
+  return useMemo(() => {
+    made.push(url);
+    return { url, known: () => client.known(url) };
+  }, [client, url, made]).known();
+}
+
+/** The same where the client is asked only when it is made. */
+export function useAskedOnce(client: Client, url: string, made: string[]) {
+  'use no memo';
+  return useMemo(() => {
+    made.push(url);
+    return client.known(url);
+  }, [client, url, made]);
 }

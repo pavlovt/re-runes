@@ -2,9 +2,10 @@
 // is open, and says what should happen: when it is fixed its test turns red, and the `.fails` goes. The tests beside
 // it that pass show that the rest of the case works, so that a `test.fails` fails for its reason only.
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { Profiler, StrictMode, Suspense, startTransition } from 'react';
 import { afterEach, beforeEach, describe, expect, inject, test, vi, type MockInstance } from 'vitest';
 import {
+  AsksOnce,
   CallsClient,
   ConfigUser,
   FamilyBesideMethod,
@@ -19,6 +20,7 @@ import {
   FamilyInResult,
   KeptCount,
   LateFamily,
+  Makes,
   MemberOfPicked,
   Mocked,
   PlainFamily,
@@ -27,13 +29,14 @@ import {
   Shown,
   Stubbed,
   Styled,
+  Throws,
   ToldShown,
   TwoCounts,
   TwoMembers,
   Unstyled,
 } from '../sources/ports';
-import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, session, setRows, teller, thing, toldThing } from '../sources/ports.rune';
-import type { Client } from '../sources/ports-client';
+import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, session, setRows, teller, thing, toldThing, tokens } from '../sources/ports.rune';
+import type { Client, Kept } from '../sources/ports-client';
 
 let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
@@ -177,6 +180,74 @@ describe.each(['callable', 'plain'] as const)('U-35: a client that is asked less
     expect(made).toHaveLength(2);
     act(() => void (session.token = 'x'));
     expect(text()).toBe('x');
+  });
+});
+
+// A client whose methods read state of their own for each address. React renders a component again at once when it sets
+// state while rendering, and from the start when it suspended: the client has to stay the same in both, or what a
+// library keeps for it is lost (found in the first fix of D-63).
+describe.each(['callable', 'plain'] as const)('D-63: another address for a client (%s)', (kind) => {
+  beforeEach(() => void Object.assign(tokens, { a: 'of a', b: 'of b', c: 'of c' }));
+
+  test('a hook that keeps the promise that it throws comes back', async () => {
+    const made: string[] = [];
+    const kept: Kept = new Map();
+    const show = (url: string) => (
+      <Suspense fallback={<i>waiting</i>}>
+        <Throws kind={kind} url={url} kept={kept} made={made} />
+      </Suspense>
+    );
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(show('a'))));
+    for (const url of ['b', 'c']) {
+      await act(async () => view.rerender(show(url)));
+      await act(async () => {});
+      expect(view.container.querySelector('i')).toBeNull();
+      expect(text()).toBe(`of ${url}`);
+    }
+    expect(made).toEqual(['b', 'c']);
+  });
+
+  test('a transition to it that is thrown away leaves the client as it was, and nothing followed', async () => {
+    const made: string[] = [];
+    const kept: Kept = new Map();
+    let renders = 0;
+    const show = (url: string) => (
+      <Suspense fallback={<i>waiting</i>}>
+        <Profiler id="p" onRender={() => void renders++}>
+          <Throws kind={kind} url={url} kept={kept} made={made} />
+        </Profiler>
+      </Suspense>
+    );
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(show('a'))));
+    act(() => {
+      startTransition(() => view.rerender(show('b')));
+    });
+    act(() => view.rerender(show('a')));
+    await act(async () => {});
+    expect(text()).toBe('of a');
+    expect(made).toEqual(['b']);
+    renders = 0;
+    act(() => void (tokens.b = 'unseen'));
+    expect(renders).toBe(0);
+  });
+
+  test.each([true, false])('a hook makes its own once for each, and follows it (sets state while rendering: %s)', (sets) => {
+    for (const Component of [Makes, AsksOnce]) {
+      tokens.c = 'of c';
+      const made: string[] = [];
+      const show = (url: string) => <Component kind={kind} url={url} made={made} sets={sets} />;
+      const { rerender } = render(show('a'));
+      rerender(show('b'));
+      rerender(show('b'));
+      rerender(show('c'));
+      rerender(show('c'));
+      expect(made).toEqual(['a', 'b', 'c']);
+      act(() => void (tokens.c = 'new'));
+      expect(text()).toBe('new');
+      cleanup();
+    }
   });
 });
 

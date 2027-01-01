@@ -286,6 +286,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #following: { end?: Cleanup | void } | undefined;
   /** Ends the effect that follows the source, while something reads the resource. */
   #stopEffect: Cleanup | undefined;
+  /**
+   * For `keyed`: called when a first reader comes, which may be after the family let go of this member.
+   * @internal
+   */
+  _taken: (() => void) | undefined;
   /** The last reader went: the effect stops after the current task, unless one comes. */
   #stopping = false;
   /** `clear` or `invalidate` came while the last reader was going: a reader that comes fetches. */
@@ -764,6 +769,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
 
   /** Follows the source: starts with the first reader. */
   #begin(): void {
+    this._taken?.();
     // The client may have dropped the answer since a render showed it as settled: the start then tells it.
     this.#loading = !this.#settled && this.#projected();
     this.#settled = false;
