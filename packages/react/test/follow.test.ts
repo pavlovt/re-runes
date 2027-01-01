@@ -207,13 +207,13 @@ describe('a file that binds a resource', () => {
   });
 
   test("a plain file that uses another package's entry for re-runes is taken for shared state", async () => {
-    const api = "import { createClient } from 'torioki';\nimport { bind } from 'torioki/re-runes/react';\nexport const { query, resource } = bind(createClient());";
+    const api = "import { createClient } from 'getby.js';\nimport { bind } from 'getby.js/re-runes/react';\nexport const { query, resource } = bind(createClient());";
     expect(await shared({ '/app/http.ts': api }, "import { query } from './http';")).toEqual(['./http']);
     const scoped = "import { bind } from '@acme/http/re-runes/react';\nexport const bound = bind();";
     expect(await shared({ '/app/http.ts': scoped }, "import { bound } from './http';")).toEqual(['./http']);
     // A file that imports the entry itself is not marked by that: it is compiled for what it does with it.
-    expect(await shared({}, "import { query } from 'torioki/re-runes/react';")).toEqual([]);
-    const vue = "import { bind } from 'torioki/re-runes/vue';\nexport const bound = bind();";
+    expect(await shared({}, "import { query } from 'getby.js/re-runes/react';")).toEqual([]);
+    const vue = "import { bind } from 'getby.js/re-runes/vue';\nexport const bound = bind();";
     expect(await shared({ '/app/http.ts': vue }, "import { bound } from './http';")).toEqual([]);
   });
 

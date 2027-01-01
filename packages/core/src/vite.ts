@@ -86,7 +86,7 @@ export function terminalWarnings(): TerminalWarningsPlugin {
 
 const RUNES = '@re-runes/core/runes';
 
-// The entry that another package has for re-runes, as `torioki/re-runes`: a scope or none, a name, and
+// The entry that another package has for re-runes, as `getby.js/re-runes`: a scope or none, a name, and
 // nothing after it. A name starts with a letter, a digit, `_` or `-`, so a relative path is none.
 const ENTRY = String.raw`(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*\/re-runes`;
 const IS_ENTRY = new RegExp(`^${ENTRY}$`);

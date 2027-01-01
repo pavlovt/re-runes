@@ -35,7 +35,7 @@ const WINDOW = ['@re-runes/react/reactivity/window', '@re-runes/core/runes/react
 /** Where `bindResource` and `bindPages` are from, and a call of one. */
 const REACTIVITY = ['@re-runes/react/reactivity', '@re-runes/core/runes/reactivity'];
 const BINDS = /\bbind(?:Resource|Pages)\s*(<[^()]*>)?\s*\(/;
-/** The entry that another package has for this one, as `torioki/re-runes/react`: what it gives makes shared state. */
+/** The entry that another package has for this one, as `getby.js/re-runes/react`: what it gives makes shared state. */
 const FOR_RUNES = /^(@[\w.-]+\/)?[\w.-]+\/re-runes\/react$/;
 
 /** Only plain files in the app are looked into. */
@@ -82,7 +82,7 @@ export function withoutComments(code: string): string {
 }
 
 /**
- * The specifiers of `code`. One like `torioki/re-runes` gets its framework here
+ * The specifiers of `code`. One like `getby.js/re-runes` gets its framework here
  * too: the code may be as the disk has it, and the transform looks for the name
  * that it gets. What was scanned is kept by its content, so that a barrel that
  * many files import is scanned once, and one that changed is not taken for what

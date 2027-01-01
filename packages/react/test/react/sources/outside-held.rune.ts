@@ -2,7 +2,7 @@
 import { $derived, $effect, $state } from '@re-runes/react';
 import { createSubscriber } from '@re-runes/react/reactivity';
 
-/** A value from outside, read through a getter, as `query` and `action` of torioki give theirs. */
+/** A value from outside, read through a getter, as `query` and `action` of getby give theirs. */
 export function own(name = 'own') {
   let n = 0;
   const updates = new Set<() => void>();

@@ -153,15 +153,15 @@ declare module 'axios' {
   };
   export default axios;
 }
-declare module 'torioki' {
+declare module 'getby.js' {
   export interface Client {
     post(url: string, body?: unknown): Promise<unknown>;
   }
   export function createClient(options?: { baseURL?: string }): Client;
 }
-declare module 'torioki/re-runes/react' {
+declare module 'getby.js/re-runes/react' {
   type Call = string | { url: string; query?: { [name: string]: string | number | boolean | null | undefined } };
-  export function bind(api: import('torioki').Client): {
+  export function bind(api: import('getby.js').Client): {
     resource: import('@re-runes/react/reactivity').BoundResource<Call>;
     action<Input = void, Out = unknown>(
       write: (input: Input) => Out | PromiseLike<Out>,
@@ -169,8 +169,8 @@ declare module 'torioki/re-runes/react' {
   };
 }
 // The entry for every framework: the compiler reads it as the one above.
-declare module 'torioki/re-runes' {
-  export * from 'torioki/re-runes/react';
+declare module 'getby.js/re-runes' {
+  export * from 'getby.js/re-runes/react';
 }
 declare module 'mobx' {
   export function makeAutoObservable<T extends object>(target: T): T;

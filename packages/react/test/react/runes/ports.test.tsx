@@ -157,7 +157,7 @@ describe('two calls of one function, when the argument of one changes', () => {
   });
 });
 
-// U-35: `useQuery(api, url)` of torioki asks `api` more often in the render that brings another address. The render after
+// U-35: `useQuery(api, url)` of getby asks `api` more often in the render that brings another address. The render after
 // that got another `api`, so the query was made again and its request was sent twice.
 describe.each(['callable', 'plain'] as const)('U-35: a client that is asked less often than in the render before (%s)', (kind) => {
   test('is the same one while nothing that it read has changed', () => {

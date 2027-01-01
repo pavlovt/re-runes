@@ -76,7 +76,7 @@ async function parsed(response: Response): Promise<unknown> {
  * A call is a URL, or an object with `url`, `query`, `method`, `headers` and `body`. The answer is
  * parsed by its `content-type`, and one that is not ok throws an `HttpError` with its `status`
  * and `body`. It keeps nothing and tries once: for a cache that hears its writes, for retries and
- * for time limits there is torioki.
+ * for time limits there is getby.
  */
 export function fetchClient(options: FetchClientOptions = {}): ResourceClient<string | FetchCall> {
   return {
