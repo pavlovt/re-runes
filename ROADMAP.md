@@ -770,6 +770,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 12 | U-8 (part) | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
 | 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
+| 15 | R-4 | medium, breaks type checks on upgrade; do it early | A `Resource<User>` does not fit a `Resource<unknown>` | no | Sonnet, high | Opus, medium |
 
 ### The bugs
 
@@ -843,6 +844,11 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
   - *Where.* `packages/vue/src/vite.ts:83` skips `node_modules`; `guarded.ts` is what the others go through.
   - *Direction.* Handle files of `node_modules` that import `ssrRenderList` too, or alias `vue/server-renderer`. *Risks:* a package that is external on the server never reaches the plugin, and Vue's `isReactive` must not be answered differently (`DESIGN.md`).
 
+- **R-4: since 0.20 a `Resource<User>` is not assignable to `Resource<unknown>`.** A component or a function with a prop that takes any resource no longer type checks after the upgrade. Found by Hino's store examples, which now name only the members they read.
+  - *Reproduce.* `declare const a: Resource<{ name: string }>; const b: Resource<unknown> = a;` with `tsc --strict`: "Types of property '#follow' are incompatible".
+  - *Where.* `packages/core/src/resource.ts`: the private field `#follow` is a function that takes the resource, which makes the class invariant in `T`. The Vue and Angular classes extend it.
+  - *Direction.* Type the stored callback without the `T` of the class, and cast where it is called. Check the other private members with a parameter of `T` the same way. The test is a type test in each package that fails today. *Risks:* none at run time; `set` and `update` are methods, which TypeScript compares loosely, so they do not stand in the way.
+
 ### Intended, or a limit: nothing to fix
 
 - **D-44 (rest).** A write that the render of content causes, where that content suspended outside a transition, makes React render it again and again. Nothing in React ends that loop (`DESIGN.md`, "the priority of an update"), and `docs/limits.md`, "Rendering", says to write in an `$effect`. To be looked at again if React changes it. `runes/transition-writes.test.tsx` has the cases.
@@ -850,7 +856,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 - **C-10.** `set()` while a resource loads drops the load: it says "this is the answer" (the JSDoc of `set`, `resource.ts:567`). `update()` leaves the load running, and does nothing where no answer is kept. The missing middle is a feature, in Phase 13.
 - **D-61, D-55, D-56, C-11.** Settled, with the reason in `DESIGN.md` or `docs/limits.md`.
 
-Criterion 2 of "Before 1.0" is open until the fourteen are fixed or written down as known.
+Criterion 2 of "Before 1.0" is open until the fifteen are fixed or written down as known.
 
 ## Phase 13 — features that the ports asked for (2027-01-01, not started)
 
