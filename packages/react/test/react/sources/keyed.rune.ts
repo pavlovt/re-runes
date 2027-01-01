@@ -29,4 +29,15 @@ export const lists = keyed((id: string) =>
   }),
 );
 
+/** A family of lists that keeps none that is closed: each opening starts at the first page. */
+export const openings = keyed(
+  (id: string) =>
+    pages((context: { cursor: number | undefined; signal: AbortSignal }) => ask(`${id}${context.cursor ?? 1}`, context), {
+      next: (last: string) => Number(last.at(-1)) + 1,
+      staleTime: Infinity,
+      refetchOnReconnect: true,
+    }),
+  { max: 0 },
+);
+
 export const shown = $state({ on: true });

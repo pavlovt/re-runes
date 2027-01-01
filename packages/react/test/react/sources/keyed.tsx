@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { $derived } from '@re-runes/react';
 import { useRenderCount, useRenderLog } from '../helpers';
-import { calls, lists, shown, things } from './keyed.rune';
+import { calls, lists, openings, shown, things } from './keyed.rune';
 
 /** Reads the member of the id that it is given. */
 export function Thing({ id }: { id: string }) {
@@ -44,6 +44,16 @@ export function List({ id }: { id: string }) {
         {list.loadingMore ? 'loading more' : 'more'}
       </button>
     </>
+  );
+}
+
+/** A list of the family that keeps none that is closed. */
+export function Opened({ id }: { id: string }) {
+  const list = openings.of(id);
+  return (
+    <p data-id={id} onClick={() => void list.more()}>
+      {list.current?.join(' ') ?? 'loading'}
+    </p>
   );
 }
 

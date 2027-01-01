@@ -126,7 +126,6 @@ All under "Unreleased" in torioki's `CHANGELOG.md`. Commits 9e619b1 (most), ffef
 | D-20 (rest), D-21 | re-runes | No option to leave a folder out of the compiler. The compiler looks at every file: one test went from 3.0 to 10.9 s, the suite from about 110 to about 300 s. | Open. |
 | C-22 | re-runes | An edit of a rune file in the Vite dev server empties its state, and the page stays. | Open. |
 | D-38 | re-runes | `load()` aborts the request that runs and asks again: two `load()` at once are two requests. | Open. |
-| D-36 | re-runes | `keyed(make, { max: 0 })` is taken as 1 and says nothing. | Open. |
 | C-3 | re-runes | `loading` stays `true` after `load()` of a resource that nothing follows (`staleTime` 0). Maybe intended. | Open. |
 | U-5 | re-runes | A read by a computed key, and `ReactiveMap.get`, follow the whole object: every reader renders for any key. | Open, a `test.fails` in Umami. |
 | U-8 (part) | re-runes | `persisted` writes after the turn, and not at all for an equal value. | Open. |
@@ -169,7 +168,6 @@ D-35, D-45, D-50, D-51, D-66, D-67, D-69 to D-73) are fixed in the forks and are
 | U-20, D-6 | Umami, Docmost | A bound resource is one call. A read made of several calls needs a fetcher of its own, which does not hear a write. | Umami: one resource for each call. Docmost: `followKeys`, its own code that listens to the client. | A fetcher that names the tags it depends on. |
 | D-25, D-54 | Docmost | Nothing writes "every answer below this key": a family gives its members without their keys, and one key cannot be removed. | One family for each type with `values()`; some lists keep a fetcher of their own. | `keys()` or entries, `delete(key)`, "mark old without asking". |
 | D-32 | Docmost | `keepPrevious` does not reach from one key of a family to another (three searches). | `useKeptList`, 10 lines. | `keepPrevious` across `of(a)` to `of(b)`, or `usePages(api, source, options)`. |
-| D-36 | Docmost | A family has no `gcTime: 0`: four lists should start at their first page at each opening. | `max: 1` and a `staleTime` of 0. | `max: 0`, or a time to keep. |
 | D-26 | Docmost | A retry after a check of the answer that throws, and "any failure but a 404". | One read left on TanStack Query. | `retry` as a function of the error or the answer. |
 | D-53, U-5 | Docmost, Umami | No selector: a hook that needs a part of a shared record renders for every change of it. | Left. | A derived part with a selector; families of plain state. |
 | D-65 | Docmost | Every read of this API is a `POST`, and a `POST` is kept only where SHA-256 exists. | The app supplies `crypto.subtle.digest`. | A hash of torioki's own, or `cache.key` asked first. |

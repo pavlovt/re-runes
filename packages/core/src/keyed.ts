@@ -22,7 +22,10 @@ export interface Keyed<K, R> {
 }
 
 export interface KeyedOptions {
-  /** How many resources that nothing uses are kept; the least recently asked for go first. Default `50`. */
+  /**
+   * How many resources that nothing uses are kept; the least recently asked for go first. Default `50`.
+   * With `0` one goes as soon as its last reader has gone, so that the next one starts anew.
+   */
   max?: number;
 }
 
@@ -41,7 +44,8 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
   return <K, R extends Resource<any, any, any>>(make: (key: K) => R, options?: KeyedOptions): Keyed<K, R> => {
     /** The least recently asked for first. */
     const members = new Map<string, { member: R; asked: number }>();
-    const max = Math.max(1, options?.max ?? 50) || 50;
+    const given = options?.max ?? 50;
+    const max = Number.isNaN(given) ? 50 : Math.max(0, given);
     let warned = false;
     const nameOf = (key: K) => untrack(() => keyOf(key, 'keyed() was asked for a key'));
     // A copy of the key: what the caller does with its own later changes no member.
@@ -51,7 +55,7 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
       if (members.size <= max) return;
       // What is used, or was asked for just now to be used, counts for nothing.
       const unused = [...members].filter(([, { member, asked }]) => now - asked >= GRACE && !member._held());
-      for (const [name] of unused.slice(0, -max)) members.delete(name);
+      for (const [name] of unused.slice(0, Math.max(0, unused.length - max))) members.delete(name);
       if (DEV && !released && !warned && [...members.values()].filter(({ member }) => member._held(true)).length > max) {
         warned = true;
         console.warn(
@@ -73,9 +77,21 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         // Dropped before the component that asked for it had committed: it is the one of its key again, or the next
         // render would make another, which asks a second time. Not if another was made meanwhile.
         if (!known) {
+          let read = false;
           member._taken = () => {
+            read = true;
             if (!members.has(name)) members.set(name, { member, asked: Date.now() });
           };
+          // Nothing is kept for later: it goes with its last reader, and a render that has it still takes it back.
+          if (max === 0) {
+            member._left = () => {
+              const kept = members.get(name);
+              if (kept?.member !== member) return;
+              if (read) members.delete(name);
+              // Loaded ahead: the component that it is for renders now.
+              else kept.asked = Date.now();
+            };
+          }
         }
         members.delete(name);
         members.set(name, { member, asked: now });

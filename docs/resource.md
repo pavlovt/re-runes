@@ -152,6 +152,7 @@ The three reads are state like any other: a component, a `$derived` and an `$eff
 | `when` | | A function: ask only while it gives `true`. See [Only on its page](#only-on-its-page-when). |
 | `max` | `50` | How many source values are kept. The least recently used go first. |
 | `refetchOnFocus` | `false` | Fetch again, if stale, when the tab is shown again or the network returns. |
+| `refetchOnReconnect` | as `refetchOnFocus` | Fetch again, if stale, when the network returns. |
 | `hydrate` | | What `dehydrate()` gave on the server. |
 | `name` | the name of the source function | Names the resource in a message. |
 | `groups` | `[]` | What it is invalidated and cleared with: see [Several resources at once](#several-resources-at-once). |
@@ -167,6 +168,7 @@ The answers are kept in a `Map`, by the source value as JSON with the keys in or
 - **`max`** limits the kept values. The least recently used go first. The default `50` is enough for a filter or a page number; lower it for large answers.
 - **`invalidate()`** marks all of the kept answers stale. Use it after a write. The current one is fetched again if something reads the resource, and the others when their value is read. `loading` is `true` at once, and the request is sent in a microtask, just after the code that called it: several calls make one request, a `set()` that follows makes none, and nothing is sent if the last reader has gone by then, as with [`clear()`](#data-that-belongs-to-a-user).
 - **`refetchOnFocus`** fetches again, if the answer is stale, when the tab becomes visible and when the browser comes back online. It listens only while something reads the resource.
+- **`refetchOnReconnect`** does the second of these alone: `{ refetchOnReconnect: true }` fetches when the browser comes back online and not when the tab is shown. `refetchOnFocus: true` turns it on too, unless you give `refetchOnReconnect: false`.
 - **One request per value.** A start that finds a request running for the same value joins it, instead of making another.
 - **StrictMode and swaps.** When the last reader goes, the request is aborted only after a microtask. A reader that comes in the same commit keeps it, so StrictMode mounting twice, or one component replacing another that shows the same resource, makes one request.
 
@@ -707,10 +709,11 @@ export function useUserName(id: string | undefined) {
 - **The key is plain data**, as a source value is: `of({ space, page })` needs no joined string, and the order of the properties does not matter.
 - **What the function makes is any resource**: `resource`, `pages`, or one of an [HTTP client](#with-an-http-client). The options are the same for every key. What differs between two reads belongs in the key.
 - **`max`** (the second argument, `keyed(make, { max: 200 })`, default `50`) is how many resources that nothing uses are kept. The least recently asked for goes first. One that is read, that has a request running, or that was asked for within the last second is in use: it is never dropped and does not count, so a page can show more than `max` and pushes out nothing by that. One that was dropped in a render that took longer is back once the component reads it.
+- **`max: 0`** keeps none that nothing reads. One goes as soon as its last reader has gone, so a list of [`pages`](#a-list-that-grows-pages) starts at its first page, and as `loading`, each time it is opened. A component that takes the place of another in the same render keeps the resource. One that was never read, such as one that you loaded ahead with `load()`, waits for its reader until a new key is asked for more than a second later.
 - **To ask for several at once** use `load()`: `await Promise.all(ids.map((id) => userOf.of(id).load()))` gives each its own answer. One shared resource whose source you move from id to id gives the last answer to every caller.
 - **At sign-out**, give each resource a [group](#data-that-belongs-to-a-user) in the function. `group.clear()` then reaches all of them.
 - **On a server nothing is kept.** `of(key)` makes a new resource at each call there, so that no visitor sees the data of another, and a component shows its fallback until the browser asks.
-- **In Vue and Angular** the resources belong to no component, and nothing says when the last reader of one has gone. So one that was read is never dropped, and development warns when there are more than `max` of them. There, a component often needs no family: make the resource in the component, with the prop in its source.
+- **In Vue and Angular** the resources belong to no component, and nothing says when the last reader of one has gone. So one that was read is never dropped, also with `max: 0`, and development warns when there are more than `max` of them. There, a component often needs no family: make the resource in the component, with the prop in its source.
 
 ## Errors and retries
 

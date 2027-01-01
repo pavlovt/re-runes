@@ -132,3 +132,40 @@ it('more members that were read than `max` are kept, and named once', async () =
   expect(warn).toHaveBeenCalledTimes(1);
   expect(String(warn.mock.calls[0]![0])).toContain('more than 2 resources that were read');
 });
+
+it('`max: 0` drops what was never read, and what was read stays and is named (D-36)', async () => {
+  const things = keyed((id: number) => resource(() => id, async (n) => n), { max: 0 });
+  const w = mount(defineComponent(() => () => h('p', things.of(1).current ?? '-')));
+  await settle();
+  expect(w.text()).toBe('1');
+  w.unmount();
+  things.of(2);
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+  things.of(3);
+  expect([1, 2, 3].map((id) => things.get(id) !== undefined)).toEqual([true, false, true]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls[0]![0])).toContain('more than 0 resources that were read');
+});
+
+it('`refetchOnReconnect` asks again when the network returns, also for a list and a member of a family (D-46)', async () => {
+  const asked: string[] = [];
+  const ask = async (name: string) => (asked.push(name), name);
+  const options = { refetchOnReconnect: true };
+  const members = keyed((id: string) => resource(() => id, ask, options));
+  const Page = defineComponent(() => {
+    const one = resource(() => 'one', ask, options);
+    const list = pages(() => 'list', ask, { ...options, next: () => undefined });
+    return () => h('p', [one.current, list.current?.join(), members.of('member').current].join(' '));
+  });
+  const w = mount(Page);
+  await settle();
+  expect(w.text()).toBe('one list member');
+  asked.length = 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settle();
+  expect(asked).toEqual([]);
+  window.dispatchEvent(new Event('online'));
+  await settle();
+  expect(asked.sort()).toEqual(['list', 'member', 'one']);
+  w.unmount();
+});

@@ -1098,6 +1098,42 @@ describe('resource', () => {
         expect(size()).toBe(0);
         other.stop();
       });
+
+      // D-46: two ported apps had the focus off and the return of the network on.
+      test('refetchOnReconnect alone fetches when the network returns, and not for the focus', async () => {
+        const api = backend<string>();
+        const data = resource(() => 'a', api.fetcher, { refetchOnReconnect: true, staleTime: 1000 });
+        expect(size()).toBe(0);
+        const { stop } = watching(() => data.current);
+        expect([...handlers].filter(([, set]) => set.size).map(([type]) => type)).toEqual(['online']);
+        api.last().resolve('A');
+        await flush();
+        fire('online');
+        expect(api.requests).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(1001);
+        fire('visibilitychange');
+        expect(api.requests).toHaveLength(1);
+        fire('online');
+        expect(api.requests).toHaveLength(2);
+        stop();
+        await flush();
+        expect(size()).toBe(0);
+      });
+
+      test('refetchOnFocus implies refetchOnReconnect, unless that is given as false', () => {
+        const listens = (options: { refetchOnFocus?: boolean; refetchOnReconnect?: boolean }) => {
+          handlers.clear();
+          const data = resource(() => 'a', backend<string>().fetcher, options);
+          watching(() => data.current);
+          return [...handlers.keys()].sort();
+        };
+        expect(listens({ refetchOnFocus: true })).toEqual(['online', 'visibilitychange']);
+        expect(listens({ refetchOnFocus: true, refetchOnReconnect: undefined })).toEqual(['online', 'visibilitychange']);
+        expect(listens({ refetchOnFocus: true, refetchOnReconnect: false })).toEqual(['visibilitychange']);
+        expect(listens({ refetchOnFocus: false, refetchOnReconnect: true })).toEqual(['online']);
+        expect(listens({ refetchOnReconnect: false })).toEqual([]);
+      });
     });
   });
 

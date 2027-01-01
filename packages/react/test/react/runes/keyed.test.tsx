@@ -6,8 +6,8 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { renders } from '../helpers';
 import { Suspend } from '../sources/hostile';
-import { Called, Hooked, List, Maybe, Stepped, Taken, Thing } from '../sources/keyed';
-import { asked, askedFor, shown, things } from '../sources/keyed.rune';
+import { Called, Hooked, List, Maybe, Opened, Stepped, Taken, Thing } from '../sources/keyed';
+import { asked, askedFor, openings, shown, things } from '../sources/keyed.rune';
 
 let warn: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
@@ -184,6 +184,60 @@ test('more keys than `max` in a first render that takes long are one request eac
     expect(texts()).toEqual(ids.map((id) => `of ${id}`));
     act(() => things.get(ids[0]!)!.set('written'));
     expect(texts()[0]).toBe('written');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([false, true])('`max: 0`: each opening starts at the first page (D-36, StrictMode %s)', async (strict) => {
+  const id = fresh('opened');
+  const page = (shows: boolean) => {
+    const list = shows ? [<Opened key="1" id={id} />, <Opened key="2" id={id} />] : null;
+    return strict ? <StrictMode>{list}</StrictMode> : <>{list}</>;
+  };
+  const { rerender } = render(page(true));
+  expect(askedFor()).toEqual([`${id}1`]);
+  await answer(0, 'p1');
+  fireEvent.click(screen.getAllByText('p1')[0]!);
+  await answer(1, 'p2');
+  expect(texts()).toEqual(['p1 p2', 'p1 p2']);
+  await act(async () => rerender(page(false)));
+  expect(openings.values()).toEqual([]);
+
+  rerender(page(true));
+  expect(texts()).toEqual(['loading', 'loading']);
+  expect(askedFor()).toEqual([`${id}1`, `${id}2`, `${id}1`]);
+  await answer(2, 'new1');
+  expect(texts()).toEqual(['new1', 'new1']);
+});
+
+test('`max: 0`: a component that takes the place of another in one commit keeps the resource', async () => {
+  const id = fresh('moved');
+  const { rerender } = render(<Opened key="1" id={id} />);
+  await answer(0, 'p1');
+  await act(async () => rerender(<Opened key="2" id={id} />));
+  expect(texts()).toEqual(['p1']);
+  expect(askedFor()).toEqual([`${id}1`]);
+  // The network returns: what is fresh is not asked for again.
+  await act(async () => void window.dispatchEvent(new Event('online')));
+  expect(askedFor()).toEqual([`${id}1`]);
+  await act(async () => void openings.get(id)!.invalidate());
+  await answer(1, 'p1');
+  expect(openings.values()).toHaveLength(1);
+});
+
+test('`max: 0`: a first render that takes longer than a second is one request each', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const ids = Array.from({ length: 30 }, () => fresh('slow'));
+    const Busy = () => (vi.setSystemTime(Date.now() + 100), null);
+    const { unmount } = render(ids.map((id) => [<Busy key={`busy ${id}`} />, <Opened key={id} id={id} />]));
+    expect(askedFor()).toEqual(ids.map((id) => `${id}1`));
+    await act(async () => asked.forEach(({ id, answer }) => answer(`of ${id}`)));
+    expect(askedFor()).toHaveLength(ids.length);
+    expect(texts()).toEqual(ids.map((id) => `of ${id}1`));
+    await act(async () => unmount());
+    expect(openings.values()).toEqual([]);
   } finally {
     vi.useRealTimers();
   }

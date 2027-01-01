@@ -107,3 +107,42 @@ it('K9: a member that a component asked for first still updates after it is gone
   second.destroy();
   warn.mockRestore();
 });
+
+const reconnected: string[] = [];
+const ask = async (name: string) => (reconnected.push(name), name);
+const members = keyed((id: string) => resource(() => id, ask, { refetchOnReconnect: true }), { max: 0 });
+
+@Component({
+  selector: 'app-reconnect',
+  template: `{{ one.current }} {{ list.current ? list.current.join() : '' }} {{ member.current }}`,
+})
+class Reconnect {
+  one = resource(() => 'one', ask, { refetchOnReconnect: true });
+  list = pages(() => 'list', ask, { refetchOnReconnect: true, next: () => undefined });
+  member = members.of('member');
+}
+
+it('`refetchOnReconnect` asks again when the network returns, also for a list and a member of a family (D-46)', async () => {
+  const fixture = TestBed.createComponent(Reconnect);
+  fixture.autoDetectChanges();
+  await shows(fixture, 'one list member');
+  reconnected.length = 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(reconnected).toEqual([]);
+  window.dispatchEvent(new Event('online'));
+  await vi.waitFor(() => expect(reconnected.sort()).toEqual(['list', 'member', 'one']));
+  fixture.destroy();
+});
+
+it('`max: 0` drops what was never read, and what was read stays and is named (D-36)', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  members.of('unread');
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+  members.of('other');
+  expect(['member', 'unread', 'other'].map((id) => members.get(id) !== undefined)).toEqual([true, false, true]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls[0]![0])).toContain('more than 0 resources that were read');
+  now.mockRestore();
+  warn.mockRestore();
+});

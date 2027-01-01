@@ -196,6 +196,136 @@ describe('K6: `max`', () => {
   });
 });
 
+describe('`max: 0` keeps none that nothing reads (D-36)', () => {
+  test('one goes with its last reader, and the next one starts anew', async () => {
+    const { of, log, signals } = family(0);
+    const first = of.of('a');
+    const stops = [1, 2].map(() => effect(() => void of.of('a').current));
+    await settle();
+    expect(first.current).toBe('A');
+    stops[0]!();
+    await settle();
+    expect(of.get('a')).toBe(first);
+    stops[1]!();
+    await settle();
+    expect(of.values()).toEqual([]);
+    const second = of.of('a');
+    expect(second).not.toBe(first);
+    expect([second.current, second.loading]).toEqual([undefined, true]);
+    const stop = effect(() => void second.current);
+    stop();
+    await settle();
+    expect(of.values()).toEqual([]);
+    expect(log).toEqual(['a', 'a']);
+    expect(signals[1]!.aborted).toBe(true);
+  });
+
+  test('a reader that takes the place of the last one keeps it', async () => {
+    const { of, log } = family(0);
+    const one = of.of('a');
+    const stop = effect(() => void one.current);
+    await settle();
+    stop();
+    const next = effect(() => void one.current);
+    await settle();
+    expect(of.get('a')).toBe(one);
+    expect(log).toEqual(['a']);
+    next();
+  });
+
+  // A component reads its member at commit, and the render before that may take longer than a second.
+  test('one that is read only after it was dropped is the one of its key again, until that reader goes', async () => {
+    const { of, log } = family(0);
+    const names = ['a', 'b', 'c'];
+    const members = names.map((name) => (later(), of.of(name)));
+    expect(names.map((name) => of.get(name))).toEqual([undefined, undefined, members[2]]);
+    const stops = members.map((member) => effect(() => void member.current));
+    await settle();
+    expect(names.map((name) => of.of(name))).toEqual(members);
+    expect(log).toEqual(names);
+    for (const stop of stops) stop();
+    await settle();
+    expect(of.values()).toEqual([]);
+  });
+
+  test('one that another reader comes to after it went is the one of its key again', async () => {
+    const { of } = family(0);
+    const one = of.of('a');
+    effect(() => void one.current)();
+    await settle();
+    expect(of.get('a')).toBeUndefined();
+    const stop = effect(() => void one.current);
+    expect(of.get('a')).toBe(one);
+    stop();
+  });
+
+  test('the reader of one that was replaced takes only its own away', async () => {
+    const { of } = family(0);
+    const first = of.of('a');
+    later();
+    of.of('b');
+    const second = of.of('a');
+    expect(second).not.toBe(first);
+    effect(() => void first.current)();
+    await settle();
+    expect(of.get('a')).toBe(second);
+  });
+
+  test('one that is loaded ahead is there for its first reader, however long that took', async () => {
+    const { of, log } = family(0);
+    const one = of.of('a');
+    const loading = one.load();
+    later();
+    expect(await loading).toBe('A');
+    of.of('b');
+    expect(of.of('a')).toBe(one);
+    const stop = effect(() => void one.current);
+    expect(one.current).toBe('A');
+    stop();
+    await settle();
+    expect(of.get('a')).toBeUndefined();
+    expect(log[0]).toBe('a');
+  });
+
+  test('one whose reader goes while a `load` runs goes when that has ended', async () => {
+    const { of } = family(0);
+    const one = of.of('a');
+    let answer!: (value: string) => void;
+    const slow = keyed((id: string) => resource(() => id, () => new Promise<string>((resolve) => (answer = resolve))), { max: 0 });
+    const member = slow.of('a');
+    const loading = member.load();
+    effect(() => void member.current)();
+    await settle();
+    expect(slow.get('a')).toBe(member);
+    answer('there');
+    expect(await loading).toBe('there');
+    expect(slow.get('a')).toBeUndefined();
+    expect(of.get('a')).toBe(one);
+  });
+
+  test('one that nothing reads goes when another is made, once a second has passed', () => {
+    const { of } = family(0);
+    of.of('a');
+    of.of('b');
+    expect(of.values()).toHaveLength(2);
+    later();
+    const last = of.of('c');
+    expect(of.values()).toEqual([last]);
+  });
+
+  test('a `max` above 0 keeps one whose last reader has gone, and NaN is the default', async () => {
+    for (const max of [1, NaN, undefined]) {
+      const { of } = family(max);
+      const one = of.of('a');
+      effect(() => void one.current)();
+      await settle();
+      later();
+      of.of('b');
+      expect(of.get('a')).toBe(one);
+    }
+  });
+});
+
 test('a group reaches every member', async () => {
   const all = resourceGroup('all');
   const things = keyed((id: string) => resource(() => id, async (name) => name, { groups: [all], staleTime: Infinity }));

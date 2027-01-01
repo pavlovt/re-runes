@@ -3,7 +3,7 @@
 import { use } from 'react';
 import { $derived, $effect, useFactory } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
+import { brief, Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
@@ -95,6 +95,14 @@ export function MemberFromCallReader({ id, slow, of = 'n' }: Props & { of?: stri
   const member = membersOf().of(of);
   useMaybeSlow(id, member.current, slow);
   return <p data-reader="memberFromCall">{member.current}</p>;
+}
+
+/** The same, of a family that keeps none that nothing reads. */
+export function MemberBriefReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const member = brief.of(of);
+  useMaybeSlow(id, member.current, slow);
+  return <p data-reader="memberBrief">{member.current}</p>;
 }
 
 /** A function of the module, called with a prop. */

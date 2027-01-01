@@ -49,6 +49,11 @@ export interface ResourceOptions<T> {
    */
   refetchOnFocus?: boolean;
   /**
+   * Fetch again, if the answer is stale, when the network returns, and not when the tab is shown
+   * again. Listened to only while something reads the resource. Default: what `refetchOnFocus` is.
+   */
+  refetchOnReconnect?: boolean;
+  /**
    * Asks only while this gives `true`, such as while the page that shows the data is open. It is
    * followed like the source. While it gives `false` no request is made, by `refetch` and `load`
    * neither, the one that runs is aborted and `loading` is `false`; the answer that is kept
@@ -246,6 +251,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #max: number;
   readonly #keepPrevious: boolean;
   readonly #refetchOnFocus: boolean;
+  readonly #refetchOnReconnect: boolean;
   readonly #follow: ((resource: Resource<T>) => Cleanup | void) | undefined;
   /** Set once the resource is made: what is given to it is no older than that. */
   readonly #isOld: ((from: any, at: number) => boolean) | undefined;
@@ -291,6 +297,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * @internal
    */
   _taken: (() => void) | undefined;
+  /**
+   * For `keyed`: called when the last reader has gone and no `load()` runs, or the last `load()` has ended with no reader.
+   * @internal
+   */
+  _left: (() => void) | undefined;
   /** The last reader went: the effect stops after the current task, unless one comes. */
   #stopping = false;
   /** `clear` or `invalidate` came while the last reader was going: a reader that comes fetches. */
@@ -322,6 +333,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#max = Math.max(1, options?.max ?? 50) || 50;
     this.#keepPrevious = options?.keepPrevious ?? false;
     this.#refetchOnFocus = options?.refetchOnFocus ?? false;
+    this.#refetchOnReconnect = options?.refetchOnReconnect ?? this.#refetchOnFocus;
     this.#follow = options?.follow;
     this.#initial = this.#current = options?.initial;
     // Known now, so that the first start changes nothing while it is being read.
@@ -806,6 +818,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     if (this.#stopEffect || this.#loads) return;
     const end = this.#following?.end;
     this.#following = undefined;
+    this._left?.();
     if (end) this.#followed(end);
   }
 
@@ -849,13 +862,15 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   #listen(): Cleanup | undefined {
-    if (!this.#refetchOnFocus || typeof window === 'undefined') return;
+    const focus = this.#refetchOnFocus;
+    const reconnect = this.#refetchOnReconnect;
+    if (!(focus || reconnect) || typeof window === 'undefined') return;
     const back = () => void untrack(() => this.#sync('focus'));
     const shown = () => {
       if (document.visibilityState !== 'hidden') back();
     };
-    document.addEventListener('visibilitychange', shown);
-    window.addEventListener('online', back);
+    if (focus) document.addEventListener('visibilitychange', shown);
+    if (reconnect) window.addEventListener('online', back);
     return () => {
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('online', back);

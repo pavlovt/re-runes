@@ -42,15 +42,18 @@ const still = $state({ n: 0 });
 export const numberOf = (key: string) => (key === 'n' ? shared.n : still.n);
 
 /** Members of a family that hold `shared.n`: what is written to one reaches those that asked for it by its key. */
-export const members = keyed((key: string) =>
+const memberOf = (key: string) =>
   resource(async () => numberOf(key), {
     initial: numberOf(key),
     staleTime: Infinity,
     follow: (member) => $effect.root(() => {
         $effect(() => member.set(numberOf(key)));
       }),
-  }),
-);
+  });
+export const members = keyed(memberOf);
+
+/** A family that keeps none that nothing reads: each goes with its last reader. */
+export const brief = keyed(memberOf, { max: 0 });
 
 /** The same family where it is no export of its own: in an object, and given by a function. */
 export const holders = { page: { user: members } };
@@ -68,6 +71,7 @@ export const shows = {
   member: (n: number) => n,
   memberInObject: (n: number) => n,
   memberFromCall: (n: number) => n,
+  memberBrief: (n: number) => n,
   call: (n: number) => n,
 } as const;
 
@@ -75,5 +79,5 @@ export const theme = persisted('hostile-theme', 'light');
 
 export function reset() {
   shared.n = 0;
-  for (const member of members.values()) member.set(0);
+  for (const member of [...members.values(), ...brief.values()]) member.set(0);
 }

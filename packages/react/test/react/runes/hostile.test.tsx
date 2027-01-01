@@ -16,6 +16,7 @@ import {
   HeldFieldReader,
   HeldListReader,
   LocalDerivedReader,
+  MemberBriefReader,
   MemberFromCallReader,
   MemberInObjectReader,
   MemberReader,
@@ -43,6 +44,7 @@ const KINDS: Record<Kind, Reader> = {
   member: MemberReader,
   memberInObject: MemberInObjectReader,
   memberFromCall: MemberFromCallReader,
+  memberBrief: MemberBriefReader,
   call: CallReader,
 };
 
