@@ -261,6 +261,10 @@ before the last fixes.
 
 ### Not verified
 
+- **D-63 in Docmost:** its probe imitates React Compiler with a `useMemo` that leaves the family out of the
+  dependencies, and it still fails, as `docs/limits.md` says it will. The fix is tested in re-runes with the compiler
+  itself; Docmost did not retry with it.
+
 - **For this report** the re-runes fixes were checked against the commits and by running the port tests of
   `packages/core` and `packages/react` (196 pass, 1 skipped). The torioki fixes were checked against its commits,
   changelog and source, and **its tests were not run** by the report; they passed when D-68 was committed (2,024, 3 skipped).
