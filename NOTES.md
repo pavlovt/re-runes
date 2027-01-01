@@ -79,7 +79,10 @@ app folders.
   copied over at R3a.
 - Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
 
-**Next step after resuming:** finish getby, wait for the sessions' reports, fix blockers (L), then R2 to R4.
+**Paused 2027-01-01 on the owner's word.** The re-runes bugs from the ports are fixed and committed (U-22 open, needs an
+API choice), 6 commits unpushed, not released (0.21.0 waits for the owner). Umami and Chartbrew are done; Docmost was told to pause its `ee/` move.
+**Next step after resuming:** tell Docmost "go"; after it, the report (R2, R3: `notes/MIGRATION-REPORT.md`) with fixed
+bugs grouped by severity and app, then R3a getby, R4, qa-gard.
 
 **What did not work:** `D:` is a hard disk and installs and tests are very slow with several running at once; the
 owner keeps the work there. The computer crashed once (bugcheck `0x1A`, memory management, 2026-12-30 22:46).
