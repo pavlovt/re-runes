@@ -2,7 +2,7 @@
 import { ownRunes, terminalWarnings, type Scripts } from '@re-runes/core/vite';
 import { langOf, parseScript } from '@re-runes/transform';
 import { babelParse, parse } from 'vue/compiler-sfc';
-import { PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
+import { GUARDED, PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
@@ -64,7 +64,38 @@ const scripts: Scripts = (code, file) => {
 
 /** Goes into Vite's `plugins`. How many plugins these are, and what each does, may change. */
 export default function reRunes(): { name: string }[] {
-  return [ownRunes(PACKAGE, 'vue', scripts), compiler(), terminalWarnings()];
+  return [ownRunes(PACKAGE, 'vue', scripts), compiler(), lists(), terminalWarnings()];
+}
+
+// The import of a compiled template, on one line.
+const RENDERER = /import\s*\{([^}]*)\}\s*from\s*(["'])(?:vue\/server-renderer|@vue\/server-renderer)\2;?/;
+const LIST = /^ssrRenderList(\s+as\s+[\w$]+)?$/;
+
+/**
+ * In a server build, the `v-for` of every template that is compiled here goes through the guard
+ * (`listSource` of `guarded.ts`). It runs after the Vue plugin. The lines stay where they are.
+ */
+function lists() {
+  return {
+    name: 're-runes:vue-lists',
+    enforce: 'post' as const,
+    transform(code: string, id: string, options?: { ssr?: boolean }) {
+      if (!options?.ssr || id.includes('/node_modules/') || id.includes('\\node_modules\\') || !code.includes('ssrRenderList')) return null;
+      const found = RENDERER.exec(code);
+      if (!found) return null;
+      const names = found[1]!.split(',').map((name) => name.trim()).filter(Boolean);
+      const list = names.find((name) => LIST.test(name));
+      if (!list) return null;
+      const local = /([\w$]+)$/.exec(list)![1]!;
+      const others = names.filter((name) => name !== list);
+      const lines = found[0].split('\n').length - 1;
+      const text =
+        `import { ${[...others, 'ssrRenderList as _rr_list'].join(', ')} } from "vue/server-renderer";` +
+        `import { listSource as _rr_source } from "${GUARDED}";` +
+        `const ${local} = (source, item) => _rr_list(_rr_source(source), item);${'\n'.repeat(lines)}`;
+      return { code: code.slice(0, found.index) + text + code.slice(found.index + found[0].length), map: null };
+    },
+  };
 }
 
 function compiler(): ReRunesPlugin {

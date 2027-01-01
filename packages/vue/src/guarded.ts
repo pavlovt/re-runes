@@ -9,7 +9,7 @@
 import { checkWrite, created, SERVER, setServerRenderCheck } from '@re-runes/core';
 import { customRef, getCurrentInstance, isRef, reactive as vueReactive, type Ref, type ShallowRef, type UnwrapNestedRefs } from 'vue';
 import { setFollows } from './follows';
-import { guard } from './guard-object';
+import { guard, isGuard } from './guard-object';
 
 export { computed, markRaw } from 'vue';
 // The server build marks the body of each module (`moduleMarkers` of the compiler), see core's `guard.ts`.
@@ -19,6 +19,13 @@ if (SERVER) {
   setServerRenderCheck(() => getCurrentInstance() !== null);
   setFollows((state) => guard(vueReactive(state) as typeof state));
 }
+
+/**
+ * What the `v-for` of a compiled template goes through (`vite.ts`). From Vue 3.5.49 the server renderer
+ * reads a reactive array without its proxy, and so without the guard: it is given a copy that holds the
+ * guarded items.
+ */
+export const listSource = <T>(source: T): T => (Array.isArray(source) && isGuard(source) ? (source.slice() as T) : source);
 
 export function reactive<T extends object>(initial: T): UnwrapNestedRefs<T> {
   const state = vueReactive(initial);

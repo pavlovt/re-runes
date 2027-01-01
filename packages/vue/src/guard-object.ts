@@ -5,6 +5,9 @@ import { checkWrite, created, inherit } from '@re-runes/core';
 import { isReactive } from 'vue';
 
 const views = new WeakMap<object, object>();
+
+/** Whether a value is a guard made here. */
+export const isGuard = (value: unknown): boolean => views.get(value as object) === value;
 const COLLECTION_WRITES = new Set<PropertyKey>(['set', 'add', 'delete', 'clear']);
 // Methods whose first argument is a callback that is given items.
 const CALLBACKS = new Set<PropertyKey>(['forEach', 'map', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some', 'every', 'flatMap', 'reduce', 'reduceRight', 'sort', 'toSorted']);

@@ -11,11 +11,11 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 writeFileSync(join(root, 'index.html'), '<!doctype html><script type="module" src="/main.ts"></script>');
 writeFileSync(join(root, 'main.ts'), "console.log('app');\n");
 
-test('the plugin is the compiler, what reads @re-runes/core/runes before it, and, for the dev server only, the warnings in the terminal', () => {
+test('the plugin is the compiler, what reads @re-runes/core/runes before it, the rewrite of a server template, and, for the dev server only, the warnings in the terminal', () => {
   const plugins = forVite();
-  expect(plugins).toHaveLength(3);
+  expect(plugins).toHaveLength(4);
   expect(plugins[0]).toMatchObject({ name: 're-runes:runes', enforce: 'pre' });
-  expect(plugins[2]).toMatchObject({ name: 're-runes:terminal', apply: 'serve' });
+  expect(plugins[3]).toMatchObject({ name: 're-runes:terminal', apply: 'serve' });
 });
 
 // Checked by the type check, against the types of the Vite that is installed.

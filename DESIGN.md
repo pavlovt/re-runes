@@ -79,7 +79,14 @@ Runes are imported from `@re-runes/react`, not globals as in Svelte, which gives
 
 The docs should repeat Svelte's warning: use `$derived` for values computed from state, not an `$effect` that writes to state.
 
-### Known limits (same as Svelte)
+#### A `v-for` of a server template (Vue 3.5.49)
+
+From 3.5.49 `ssrRenderList` reads `toRaw(array)` and makes each item reactive again, so the guard's `get` never
+runs. The Vite plugin points the `ssrRenderList` of a compiled template at `guarded.ts`, which gives Vue a copy
+with guarded items. Making the guard answer `isReactive` or `isReadonly` differently was rejected: `watch` and the
+array methods of Vue read both. Test: `ssr-guarded.test.ts`, "a list in a template".
+
+## Known limits (same as Svelte)
 
 - State that is assigned to can't be exported (`export let count = $state(0)` followed by `count++` is a compile error): importers would get a copy. Export a `$state` object, or an object with getters.
 - A `$derived` can't be exported either: an importer could not tell that it has to read it. Use a getter, as under "Sharing derived values".
