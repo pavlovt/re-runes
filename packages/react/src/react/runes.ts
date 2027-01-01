@@ -212,13 +212,19 @@ interface Calls {
 /**
  * Notes what a render read in the calls of one function. With fewer calls than before, React Compiler may have
  * skipped one and taken its result from the cache, so what only an earlier render read is still followed. It may also
- * be a call that is no longer made, which looks the same here, so the next render makes all of them again.
+ * be a call that is no longer made, which looks the same here, so the next render makes all of them again. Not when
+ * the calls that are left read all of it: there is nothing to forget, and a new `wrapped` is a change to who compares
+ * it, such as a hook that keeps what it made for a client.
  */
 function keepRead(calls: Calls, called: Map<Source<unknown>, number>, times: number): void {
   const read = new Map(called);
-  calls.loose = times < calls.times;
-  if (calls.loose) {
-    for (const [source, version] of calls.read) if (!read.has(source)) read.set(source, version);
+  calls.loose = false;
+  if (times < calls.times) {
+    for (const [source, version] of calls.read) {
+      if (read.has(source)) continue;
+      read.set(source, version);
+      calls.loose = true;
+    }
   } else calls.times = times;
   calls.read = read;
 }

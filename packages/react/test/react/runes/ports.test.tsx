@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, inject, test, vi, type MockInstance } from 'vitest';
 import {
+  CallsClient,
   ConfigUser,
   FamilyBesideMethod,
   FamilyByKey,
@@ -31,7 +32,8 @@ import {
   TwoMembers,
   Unstyled,
 } from '../sources/ports';
-import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, setRows, teller, thing, toldThing } from '../sources/ports.rune';
+import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, session, setRows, teller, thing, toldThing } from '../sources/ports.rune';
+import type { Client } from '../sources/ports-client';
 
 let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
@@ -149,6 +151,32 @@ describe('two calls of one function, when the argument of one changes', () => {
     await answered();
     expect(text()).toBe('data of 5');
     act(() => void (picked.n = 0));
+  });
+});
+
+// U-35: `useQuery(api, url)` of torioki asks `api` more often in the render that brings another address. The render after
+// that got another `api`, so the query was made again and its request was sent twice.
+describe.each(['callable', 'plain'] as const)('U-35: a client that is asked less often than in the render before (%s)', (kind) => {
+  test('is the same one while nothing that it read has changed', () => {
+    const made: Client[] = [];
+    const show = (times: number, url = '/a') => <CallsClient kind={kind} url={url} times={times} made={made} />;
+    const { rerender } = render(show(1));
+    rerender(show(3));
+    for (let i = 0; i < 3; i++) rerender(show(1));
+    expect(made).toHaveLength(1);
+  });
+
+  test('is replaced when that has changed, also after such a render', () => {
+    const made: Client[] = [];
+    const show = (times: number) => <CallsClient kind={kind} url="/a" times={times} made={made} />;
+    const { rerender } = render(show(3));
+    rerender(show(1));
+    rerender(show(1));
+    act(() => void (session.token = 'y'));
+    expect(text()).toBe('y');
+    expect(made).toHaveLength(2);
+    act(() => void (session.token = 'x'));
+    expect(text()).toBe('x');
   });
 });
 

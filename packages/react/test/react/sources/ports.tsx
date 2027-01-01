@@ -6,6 +6,7 @@ import {
   selectKept,
   allFamilies,
   beside,
+  callable,
   countOf,
   createFamilies,
   families,
@@ -15,6 +16,7 @@ import {
   holder,
   lateFamilies,
   places,
+  plainClient,
   plainFamily,
   selectQueries,
   selectRows,
@@ -22,6 +24,7 @@ import {
   toldThing,
 } from './ports.rune';
 import { mocked, styles, stub } from './ports-styles';
+import { useClientOf, type Client } from './ports-client';
 
 export function PlainFamily({ id }: { id: string }) {
   return <p>{plainFamily.of(id).current ?? 'loading'}</p>;
@@ -139,4 +142,9 @@ export function Shown({ log }: { log: string[] }) {
   const text = `${thing.current}${thing.loading ? ' loading' : ''}`;
   useRenderLog('thing', text, log);
   return <p>{text}</p>;
+}
+
+export function CallsClient({ kind, url, times, made }: { kind: 'callable' | 'plain'; url: string; times: number; made: Client[] }) {
+  const client = kind === 'callable' ? callable : plainClient;
+  return <p>{useClientOf(client, url, times, made)}</p>;
 }

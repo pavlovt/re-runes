@@ -83,3 +83,9 @@ const told = bindResource({
   isOld: (_call, at) => teller.droppedAt > at,
 });
 export const toldThing = told<number>(() => '/thing', { staleTime: 60_000 });
+
+/** A client as an HTTP library makes it, a function with methods, and one that is an object. Both read state. */
+export const session = $state({ token: 'x' });
+const known = (_url: string) => session.token;
+export const callable = Object.assign((url: string) => url, { known });
+export const plainClient = { known };
