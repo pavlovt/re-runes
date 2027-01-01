@@ -20,6 +20,10 @@ with `upstream` set. Work goes on a branch `re-runes`; `main` stays equal to ups
 - A new feature that `POST` invalidation or infinite lists need is built first, without stopping (releases still wait).
 - Three sessions, one per app; this repository's session (Sonnet) coordinates and does the library fixes.
 
+**R3a, owner 2027-01-01: carry every later torioki change into getby.** getby holds torioki 0.31.1 as copied at
+`35a6786`; torioki has since added `029327e`, the docs and `re-runes` pages commits up to `4547a01`, and the fixes for the
+bugs of the ports. Compare the two trees after the rename, do not rely on this list.
+
 **Rename:** torioki becomes `getby`, npm package `getby.js` (npm refused `getby`) in step R3a, after the ports and fixes, before publishing.
 
 **Done:** the forks, the clones, the survey, the plan, the start of the three sessions, the `getby.js@0.0.1`
