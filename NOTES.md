@@ -83,7 +83,7 @@ app folders.
   copied over at R3a.
 - Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
 
-**2027-01-01:** the ports and their report (`notes/MIGRATION-REPORT.md`) are done. `getby.js` 0.32.0 is released; torioki is deprecated and archived, so library fixes are made in getby only. re-runes: nothing since 0.20.1 is released (waits for the owner).
+**2027-01-01:** the ports and their report (`notes/MIGRATION-REPORT.md`) are done. `getby.js` 0.32.0 is released; torioki is deprecated and archived, so library fixes are made in getby only. re-runes 0.21.0 is released.
 **Next:** qa-gard is on getby (`2e5e369`). R4, then the Fable review of qa-gard and getby. The three forks still use torioki builds.
 
 **What did not work:** `D:` is a hard disk and installs and tests are very slow with several running at once; the

@@ -850,7 +850,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 - **C-10.** `set()` while a resource loads drops the load: it says "this is the answer" (the JSDoc of `set`, `resource.ts:567`). `update()` leaves the load running, and does nothing where no answer is kept. The missing middle is a feature, in Phase 13.
 - **D-61, D-55, D-56, C-11.** Settled, with the reason in `DESIGN.md` or `docs/limits.md`.
 
-Criterion 2 of "Before 1.0" is open until the fifteen are fixed or written down as known.
+Criterion 2 of "Before 1.0" is open until the fourteen are fixed or written down as known.
 
 ## Phase 13 — features that the ports asked for (2027-01-01, not started)
 
