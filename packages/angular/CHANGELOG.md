@@ -1,5 +1,27 @@
 # @re-runes/angular
 
+## 0.21.0
+
+### Minor Changes
+
+- 81dff2b: A client of `bindResource` or `bindPages` may have `isOld(call, at)`: whether the answer of a call, asked for at `at`, is old. With it an answer that the client dropped while nothing read the resource is shown with `loading: true` from the first render, where it was `false` and then `true`. It is optional: a client without it works as before.
+- b180e1e: Two options for server data:
+  
+  - `refetchOnReconnect` of `resource` and `pages`: a stale answer is fetched again when the network returns, and not when the tab is shown. `refetchOnFocus` still does both, unless `refetchOnReconnect` is `false`.
+  - `max: 0` of `keyed` keeps no resource that nothing reads: one goes with its last reader, so a list starts at its first page each time it is opened. `0` was taken as `1`. In Vue and Angular, where nothing says that a reader has gone, it drops only what was never read.
+
+### Patch Changes
+
+- Updated dependencies [3371b8c]
+- Updated dependencies [0c8eaa3]
+- Updated dependencies [1e6eb83]
+- Updated dependencies [81dff2b]
+- Updated dependencies [b180e1e]
+- Updated dependencies [57959f5]
+- Updated dependencies [766bc0d]
+  - @re-runes/core@0.21.0
+  - @re-runes/transform@0.21.0
+
 ## 0.20.1
 
 ### Patch Changes

@@ -1,5 +1,46 @@
 # @re-runes/react
 
+## 0.21.0
+
+### Minor Changes
+
+- 81dff2b: A client of `bindResource` or `bindPages` may have `isOld(call, at)`: whether the answer of a call, asked for at `at`, is old. With it an answer that the client dropped while nothing read the resource is shown with `loading: true` from the first render, where it was `false` and then `true`. It is optional: a client without it works as before.
+- b180e1e: Two options for server data:
+  
+  - `refetchOnReconnect` of `resource` and `pages`: a stale answer is fetched again when the network returns, and not when the tab is shown. `refetchOnFocus` still does both, unless `refetchOnReconnect` is `false`.
+  - `max: 0` of `keyed` keeps no resource that nothing reads: one goes with its last reader, so a list starts at its first page each time it is opened. `0` was taken as `1`. In Vue and Angular, where nothing says that a reader has gone, it drops only what was never read.
+- 766bc0d: React: a write to state in a timer or after an `await` no longer starts an unfinished transition over. If the render of a route change caused such a write, the transition started over again and again until React forced it after about 5 seconds. React now gives a write the priority of a `setState` in the same place: at once in an event or `flushSync`, and in a task of its own anywhere else (a timer, a promise, a `useEffect`, a `WebSocket` or an observer). What an app or its tests can see of it: after such a write the page changes in the next task, together with any `setState` beside it, and not in the next microtask; two such writes with only an `await` between them can come in one render; and a later `flushSync(() => {})` no longer brings it forward (a write inside `flushSync` is rendered at once, as before). A test without `act` that looks at the page before that has to wait: use `act`, `findBy` or `waitFor`.
+
+### Patch Changes
+
+- 3371b8c: Fixes found in ports of three apps:
+  
+  - `resource`: `load()` gives its answer also when the last reader leaves while it runs, and `invalidate()` during a `load()` that nothing reads marks its answer stale.
+  - `resource`: `load()` and `refetch()` send a request also when they move the source to an answer that is kept and fresh.
+  - `resource`: no false "does not follow that state" warning for state that only the source reads.
+  - `persisted`: a value is written again after `localStorage.clear()`.
+  - React: a parameter with a default after an optional one no longer compiles to invalid TypeScript.
+- 0c8eaa3: Two fixes found by attacking a ported app:
+  
+  - React: with React Compiler, or a `useMemo` around the call, a component that calls `family.of(id)` or a function of a rune file with another argument follows what the new call read, also under StrictMode and when the component sets state while it renders. It went on following the old one, so a new member of a family stayed loading.
+  - `keyed`: more keys than `max` in a first render that takes longer than a second are one request each. Some were asked for twice.
+- 1e6eb83: More fixes found in ports of three apps:
+  
+  - React: a component follows a family of `keyed` that is held in an object or a list, given by a function, or made by `useFactory`. It stayed at `loading` for ever.
+  - React: with React Compiler, a component that calls one function twice still follows both calls when the argument of one changes. What it calls stays the same function or client while nothing that it read has changed.
+  - React: an imported constant is left as it is written, so React Compiler accepts it in a `case`, as a computed key, as a default in a destructuring and in a `useMemo`.
+  - An imported object that refuses a symbol as a key, such as Vitest's stand-in for a CSS module or a mocked module, no longer breaks the render.
+  - A reader that comes while a `load()` runs joins its request, also when the client had dropped the kept answer before. It made two requests. For this, `follow` runs during a `load()` in the browser too.
+  - React: a render no longer goes through a large `$state.raw` list behind a function when it did not change.
+- Updated dependencies [3371b8c]
+- Updated dependencies [0c8eaa3]
+- Updated dependencies [1e6eb83]
+- Updated dependencies [81dff2b]
+- Updated dependencies [b180e1e]
+- Updated dependencies [57959f5]
+- Updated dependencies [766bc0d]
+  - @re-runes/core@0.21.0
+
 ## 0.20.1
 
 ### Patch Changes
