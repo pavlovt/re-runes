@@ -52,15 +52,15 @@ Commits in this repository. Pending changesets: `bugs-from-the-ports`, `families
 | C-12 | Chartbrew | A `load()` that `clear()` cut off resolved with `undefined`, also with `{ throw: true }`, and could take an answer asked for after the `clear()`. | 2ec19a4 (released, 0.20.1) |
 | C-13 | Chartbrew | A `load()` whose last reader left resolved with `undefined` or `initial`, which looks like an empty list from the server. | 3371b8c |
 | D-39 | Docmost | `invalidate()` did nothing to a request that ran for no reader: the answer from before the write was kept as fresh. | 3371b8c |
-| D-57, U-35 | Docmost, Umami | Brought by 1e6eb83 and never released: an imported object with methods was replaced after a render that called it fewer times, so `useQuery` of torioki started anew (a blank frame, a second request). | bb80872 |
+| D-57, U-35 | Docmost, Umami | Brought by 1e6eb83 and never released: an imported object with methods was replaced after a render that called it fewer times, so `useQuery` of torioki started anew (a blank frame, a second request). | 1a2ee79 |
 
 **Medium**
 
 | Ids | App | What was wrong | Commit |
 | :--- | :--- | :--- | :--- |
 | U-7, D-15 | Umami, Docmost | Every imported object was asked for a symbol key. Vitest's stand-in for a CSS module or a mocked module refuses one, so the render threw in tests. | 1e6eb83 |
-| U-22 | Umami | An answer dropped while nothing read it was `loading: false` in the first render, then `true`. A client may now give `isOld(call, at)`. Needs torioki's half. | 8f863e4 |
-| D-63 | Docmost | With React Compiler under StrictMode, a component whose key changed stayed loading (development only). | d4c4b96 |
+| U-22 | Umami | An answer dropped while nothing read it was `loading: false` in the first render, then `true`. A client may now give `isOld(call, at)`. Needs torioki's half. | 81dff2b |
+| D-63 | Docmost | With React Compiler under StrictMode, a component whose key changed stayed loading (development only). | 0c8eaa3 |
 | C-24 | Chartbrew | `load()` sent nothing when it moved the source back to an answer that was kept and fresh. | 3371b8c |
 | D-16 | Docmost | `persisted` lost a value that was set again after `localStorage.clear()` in the same page. | 3371b8c |
 | C-15 (part) | Chartbrew | A render went through all of a large `$state.raw` list behind a function, each time: 28 ms for 10,000 rows. Fixed for a list that did not change. | 1e6eb83 |
@@ -70,13 +70,13 @@ Commits in this repository. Pending changesets: `bugs-from-the-ports`, `families
 | Ids | App | What was wrong | Commit |
 | :--- | :--- | :--- | :--- |
 | D-52 | Docmost | A reader that came during a `load()` after a drop sent a second request. | 1e6eb83 |
-| D-62 | Docmost | More keys than `max` in a first render slower than a second: some were asked for twice. | d4c4b96 |
+| D-62 | Docmost | More keys than `max` in a first render slower than a second: some were asked for twice. | 0c8eaa3 |
 | C-8 | Chartbrew | A false development warning, "does not follow that state", for state that only a resource's source reads. | 3371b8c |
 | D-20 (part) | Docmost | A compiled component read every name it imports on each render, which throws for a module that a test mocks in part. About 100 tests failed; 4 still do. | 1e6eb83 |
 | D-19 (part) | Docmost | An imported object of plain values was passed on as a copy. Left alone now; one with a method is not. | 1e6eb83 |
 
 **Settled without a change of behaviour:** D-61 (a rollback of `begin()` does not count `update()` as a newer
-write: kept, with the reason in `DESIGN.md`, d4c4b96), D-55 and D-56 (now in `docs/limits.md`, 697e587), C-11
+write: kept, with the reason in `DESIGN.md`, 0c8eaa3), D-55 and D-56 (now in `docs/limits.md`, 697e587), C-11
 (a nested object is copied at its first read: kept, documented, with a test).
 
 ### torioki

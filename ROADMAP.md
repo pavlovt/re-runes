@@ -748,6 +748,137 @@ The owner asked what `resource` lacks beside TanStack Query. The large items are
 
 Both milestones add public API of `resource`, so criterion 1 of "Before 1.0" is open until they are shipped or dropped.
 
+## Phase 12 — open bugs after the ports (2027-01-01, not started)
+
+To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Chartbrew (`C-n`) and Docmost (`D-n`), which [notes/MIGRATION-REPORT.md](notes/MIGRATION-REPORT.md) sums up, and by the work after it (`R-n`, named here). Each was checked against the code of a22ffd2; what is fixed since the report is left out (D-36, D-46). The bugs of getby, the new name of torioki, are in its own `PLAN.md`.
+
+**How to work on them.** In this order. Each fix starts with a test that fails for the reason given, with and without React Compiler where a component is involved, and a new situation goes into the hostile matrix. High is a wrong or missing result with no error; medium is wrong for a moment, a wasted request or a large cost in time; low is a message or a rare case. "Review" is an independent read by the model named, against the invariants of `DESIGN.md`.
+
+| # | id | severity | what | owner first | work | review |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| 1 | R-1 | **high** | A hook that throws a promise it keeps per client never leaves the Suspense fallback | no; the design is written down first | Fable, xhigh | Opus, high |
+| 2 | C-15 (rest) | medium | An object that a function gives to a render is walked on each render | no | Opus, high | Fable, medium |
+| 3 | U-5 | medium | A computed key and `ReactiveMap.get` follow the whole object | no | Opus, xhigh | Fable, high |
+| 4 | C-22 | medium | An edit of a rune file in Vite empties its state and the page stays | yes: reload or keep | Opus, medium | none |
+| 5 | D-20 (rest) | medium | No file or folder can be left out of the compiler | yes: the option's name | Sonnet, medium | Opus, medium |
+| 6 | D-21 | medium | The scan of imports makes tests that load an app slow | no | Opus, high | Opus, medium |
+| 7 | D-38 | medium | Two `load()` at once are two requests | yes: see `ensure()` in Phase 13 | Sonnet, high | Opus, medium |
+| 8 | D-19 (rest) | low | An imported constant with a method is a copy in a component | no | Opus, high | Fable, medium |
+| 9 | D-31 | low | A failed `more()` and a failed refetch look the same | yes: a new member | Sonnet, medium | Opus, low |
+| 10 | B5-F1 | low | Turbopack with React Compiler: a production stack points at wrong lines | no | Sonnet, medium | none |
+| 11 | C-2 | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
+| 12 | U-8 (part) | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
+| 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
+| 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
+
+### The bugs
+
+- **R-1 — a hook that throws a promise it keeps per client stays on the fallback.** A library hook does `kept.get(client)`, with a `Map` or `WeakMap` from the client to its promise, and throws the promise until it is done. The client is an imported object or function with methods, so a compiled component gets a stand-in for it. Each retry after the promise gets *another* stand-in, so the hook finds nothing, makes a new promise and throws again, without end. Two ways in: the component suspends on its first mount, or it is mounted and state that the client reads changes, such as a token.
+  - *Reproduce.* In `packages/react/test/react/runes/ports.test.tsx`, beside "D-63: another address for a client", with the fixture `Throws` and its `tokens`: (1) render it in `<Suspense>` with the url `b` at once, not `a` first; (2) render `a`, go over to `b`, wait for the answer, then `tokens.b = 'new'`. Expected: the text, with one more promise at most for each step. Today `made` grows until the test times out, so let `push` throw after 12. Both ways fail for both kinds (`callable`, `plain`), with and without React Compiler. The fixture knows of it: `useThrown` in `sources/ports-client.ts` returns early for `a`, with a comment that says why.
+  - *Where.* `packages/react/src/react/runes.ts`. `useRuneScope` keeps the `ScopeStore` in a `useState` (line 418), which React throws away with a mount that suspended, so `tracked` (998) and `shownFor` (1213) begin anew. After a change of state the store is kept and `store.wrappers` gives the same wrapped methods again, but `shownFor` looks only in the running render and in what was committed, so it makes a new `Handle` and stand-in on each retry. `useStandIn` (1297) and `useFunctionHolder` (1329) both go through it.
+  - *Direction.* The change of state is the smaller half: keep what `shownFor` made for an uncommitted render, as `wrappers` does, and drop it at the commit. The first mount needs an identity that lives outside the component: a stand-in by client and by the versions it was made from, shared by stores that have not committed, whose methods record into the render that calls them. Another way is a documented export that gives the object behind a stand-in, for libraries to use as the key; then each library has to know it.
+  - *Risks.* Two components that mount together must not record into each other; a render that is thrown away must leave nothing followed (invariant 2); React Compiler and `memo` still have to see a new identity after a change; nothing may hold a client or a component for good; U-35 and D-63 must stay fixed (their tests are in the same file).
+
+- **C-15 (rest) — an object that a function gives to a render is walked on each render.** A list without state is remembered as looked through, an object is not, because `config.user = user` can put state into it with nothing to see it by. An app whose selectors give objects with large data inside had to freeze the data.
+  - *Reproduce.* A rune file with `let data = $state.raw({ rows: [] })` and `export const select = () => data`, 10,000 rows that count how often they are looked into (as the test of C-15 in `ports.test.tsx` does for a list), and a component that reads `select().rows.length`. Render it twice with nothing changed: the second render counts every row again.
+  - *Where.* `Recorder.view` in `packages/react/src/react/runes.ts:852` returns `frozenView(value)` at once for what is no plain array; `frozenView` is in core.
+  - *Direction.* Remember a walk of an object by its identity where it came straight from a `$state.raw` variable, or for its lists inside alone, by their length, as for a list today. *Risks:* state put into a plain object later is then missed in silence (the test `ConfigUser` in `ports.test.tsx` must stay green), and `docs/limits.md` has to say what is missed.
+
+- **U-5 — a read by a computed key, and `ReactiveMap.get`, follow the whole object.** Every reader of `record[key]` renders for a change of any key, and every reader of `map.get('a')` for `map.set('b', 2)`. The values are right.
+  - *Reproduce.* `export const record = $state<Record<string, number>>({ a: 1, b: 1 })`, a hook `useKey(key: string)` that returns `record[key]`, and a component that counts its renders with `useKey('a')`. `record.b = 2` renders it once more; with `record.a` written out it does not. The same with `new ReactiveMap([['a', 1]])` and `get('a')`.
+  - *Where.* The transform gives `useModuleRune` a list of keys only for names that are written out (`packages/react/src/transform/index.ts:806`); without one `useModuleValue` registers the whole version (`runes.ts:781` to 792). `ReactiveMap` has one version for all its keys (`packages/core/src/reactivity.ts:68`).
+  - *Direction.* Pass the value of a key that is a plain variable of the render beside the names (`useModuleRune(scope, record, [key])`), and refuse it for a key that is computed after an early return or in a loop. For the `Map`, a signal for each key that was asked for. *Risks:* "Decisions from M12" says why reads are not tracked at run time: React Compiler skips them. A key that changes between renders, one that is not there yet, and memory for each key of a large `Map`. `docs/limits.md` does not name this; a line there is the least to do.
+
+- **C-22 — an edit of a rune file in the Vite dev server empties its state, and the page stays.** The module runs again with its initial values. Data that the app loads once is gone until the page is reloaded, with no message. Production is not concerned.
+  - *Reproduce.* A Vite dev server with the plugin, a rune file with `export const ui = $state({ rows: [] })` that an app fills once in an effect, and a component that shows the rows. Change any line of the rune file: no rows and no reload. Without a browser: the plugin's output for a rune file has no `import.meta.hot`.
+  - *Where.* `packages/react/src/unplugin.ts:70` to 84: `hotUpdate` and `handleHotUpdate` only invalidate importers.
+  - *Direction.* A full reload for a rune file that holds state is the simple one. To keep the state over the update is nicer, and has to match variables whose shape the edit has just changed. *Risks:* a reload loses the state of every component; a rune file that only exports functions should not cause one. Look at the Vue plugin for the same. Say in `docs/faq.md` what happens.
+
+- **D-20 (rest) — no file or folder can be left out of the compiler.** The plugin takes no options. A folder with no runes of its own is compiled as soon as one import of it leads to a rune file, and a compiled component reads each imported name while it renders, also one that only a handler uses. That throws for a module which a test mocks in part. One app wrapped the plugin to skip a folder.
+  - *Reproduce.* `reRunes({ exclude: /legacy/ })` is a type error and is ignored: a file under `legacy/` that imports a rune file is rewritten. For the read: `vi.mock('./actions', () => ({ a() {} }))`, a component with runes that uses `b` of it in an `onClick` alone. It throws in the render.
+  - *Where.* `createUnplugin(() => …)` and the `exclude` that is written in, `packages/react/src/unplugin.ts:13` and 50; the webpack and Turbopack rule in `next.ts:79`.
+  - *Direction.* `include` and `exclude`, as other plugins have them, in all entries. Then read an import where it is used, if it is used in handlers alone. *Risks:* an excluded component that reads state does not update, in silence, so development should still warn. Turbopack's rules take globs and no functions.
+
+- **D-21 — the scan of imports makes loading an app slow in tests.** In one port a test went from 3.0 to 10.9 s, and the suite from about 110 to about 300 s. Nearly all files were looked at, and few were changed.
+  - *Reproduce.* Generate 600 `.ts` files that import each other through barrels, one of them a rune file. Count the calls of `resolve` and `read` while each file goes through `scanImports` once: many for each file, not about one. Assert on the counts, not on time.
+  - *Where.* `packages/react/src/follow.ts:127` to 150. `scanned` and `parsed` are kept by content, but `resolved` and `contents` are made anew for each file that is transformed.
+  - *Direction.* Share what was resolved and read between the calls of one build, and drop a file's entry in `watchChange` and `hotUpdate`. *Risks:* a stale entry leaves a component that no longer follows its state (see the comment at `follow.ts:249`); Vitest's workers each have their own memory, so measure first how much is repeated inside one.
+
+- **D-38 — `load()` aborts the request that runs, and asks again.**
+  - *Reproduce.* In core: `await Promise.all([thing.load(), thing.load()])` with a fetcher that counts: 2, and the first signal is aborted.
+  - *Where.* `#move` in `packages/core/src/resource.ts:1000`: for `load`, `need` is always true. It is as written in the JSDoc of `load` ("Fetches for the source as it is now"), so a changed default breaks who uses it to ask anew.
+  - *Direction.* Leave `load()` and add `ensure()` (Phase 13). *Risks:* a request that `invalidate()` marked as old must not be joined.
+
+- **D-19 (rest) — an imported constant with a method is a copy with bound methods.** `===` with the constant is false in a compiled component, and a test that compares an argument fails.
+  - *Reproduce.* `export const NODES = { a: 'x', make() { return 1; } }` in a plain file, and a component with runes that gives `NODES` to a spy: the spy did not get `NODES` itself.
+  - *Where.* `hasMethods(value)` in `useModuleValue`, `packages/react/src/react/runes.ts:775`, and `useStandIn` (1297).
+  - *Direction.* Begin with the object itself, and change to a stand-in once a method has read state. *Risks:* a method that reads state for the first time in a later render, which React Compiler may have cached by then: that is a component that no longer updates, far worse than this bug. Drop it if no safe rule is found. Do it after R-1, which changes the same code.
+
+- **D-31 — a failed `more()` and a failed refetch look the same.** After both, `error` is set, the pages stay and `loadingMore` is `false`, so a list cannot put "try again" under its last row only for the first.
+  - *Reproduce.* `pages` with two pages. Let the third request fail after `more()`, and in another run let a `refetch()` fail: nothing that can be read differs.
+  - *Where.* `more()` in `packages/core/src/resource-pages.ts:87`; the failure is stored by `#fetch` in `resource.ts:1055`, which knows `more`.
+  - *Direction.* A read-only `moreError`, or a flag. *Risks:* a new public member (criterion 1 of "Before 1.0"), and it has to be compared in `#write` or a component misses the change.
+
+- **B5-F1 — with React Compiler on Turbopack a production stack points at wrong lines.** `docs/limits.md` says that the lines are right. That holds for our output, which keeps them (`packages/react/src/next-loader.ts:48`), but React Compiler runs after it and does not keep them, and Turbopack drops the maps of loaders.
+  - *Reproduce.* A Next.js app with `withReRunes`, `reactCompiler: true` and `productionBrowserSourceMaps: true`, and a `throw` on line 10 of a component with runes. The stack names another line.
+  - *Direction.* Correct the sentence in `docs/limits.md`, "Build tools", and check whether the current Next.js still drops the maps. Nothing else here can be fixed in this repository.
+
+- **C-2 — a Node test cannot say that it is a browser.** Without `document` a `resource` takes the code for a server's, and `load()` leaves `current` at `initial`. `docs/limits.md`, "Server", documents it and says to define `document` first. getby looks for `window` too (C-6 in its plan).
+  - *Reproduce.* In a Node environment: `await todos.load(); todos.current` gives `initial`.
+  - *Where.* `SERVER` in `packages/core/src/guard.ts:7`, read once, and `onServer` in `resource.ts:110`, `persisted.ts:28`, `subscriber.ts:21` and `hydration.ts:6`, read each time.
+  - *Direction.* One documented switch that both libraries read, in an entry for tests. *Risks:* turned on by mistake on a server, one visitor's state is shown to the next. So it must refuse to work in production.
+
+- **U-8 (part) — `persisted` writes after the turn, and not at all for an equal value.** The first is documented (`docs/reactivity.md`, "Each change is written once, after the code that made it has finished"); the second is not.
+  - *Reproduce.* `const p = persisted('k', 'a'); p.current = 'b'; localStorage.getItem('k')` is `null` until a microtask later. `p.current = 'a'` on a fresh key stores nothing.
+  - *Where.* `#schedule`, `#replace` and `#write` in `packages/core/src/persisted.ts:222`, 148 and 233.
+  - *Direction.* Document the equal value, and add a way to write now (Phase 13). *Risks:* writing `initial` would pin a default that the app may change later, which `#unread` avoids on purpose.
+
+- **R-2 — one key of `keyed` can be two resources, so two requests. Known and documented** (`DESIGN.md`, "`max` counts only what nobody uses" and "`max: 0` of `keyed`"; `docs/limits.md`). The data is right.
+  - *Reproduce.* In core's `keyed.test.ts`, with fake timers and `max: 0`: `const a = family.of('a')`, more than a second later `family.of('b')`, which drops `a`, then `const other = family.of('a')`. Read both: two requests for `a`.
+  - *Where.* `drop` and `_taken` in `packages/core/src/keyed.ts`: a dropped member comes back at its first reader unless another was made for the key.
+  - *Direction.* Hold dropped members weakly by key, so that `of` gives the same one while somebody has it. *Risks:* `max: 0` promises a list that starts anew, so one whose last reader has left must not come back this way.
+
+- **R-3 — Vue: a component that a package ships compiled is not guarded in a `v-for`, with Vue 3.5.49 and later. Known and documented** (`docs/vue-server-rendering.md`). On a server, a child that gets an item of module state as a prop and writes it is not refused.
+  - *Reproduce.* As "a list in a template" in `ssr-guarded.test.ts`, but with the parent compiled beforehand and under `node_modules`.
+  - *Where.* `packages/vue/src/vite.ts:83` skips `node_modules`; `guarded.ts` is what the others go through.
+  - *Direction.* Handle files of `node_modules` that import `ssrRenderList` too, or alias `vue/server-renderer`. *Risks:* a package that is external on the server never reaches the plugin, and Vue's `isReactive` must not be answered differently (`DESIGN.md`).
+
+### Intended, or a limit: nothing to fix
+
+- **D-44 (rest).** A write that the render of content causes, where that content suspended outside a transition, makes React render it again and again. Nothing in React ends that loop (`DESIGN.md`, "the priority of an update"), and `docs/limits.md`, "Rendering", says to write in an `$effect`. To be looked at again if React changes it. `runes/transition-writes.test.tsx` has the cases.
+- **C-3.** `loading` is `true` after `load()` of a resource that nothing reads, with `staleTime: 0`: it says what the first reader's start will do (the JSDoc of `loading`, `resource.ts:409`). A line in `docs/resource.md` would help; Sonnet, low.
+- **C-10.** `set()` while a resource loads drops the load: it says "this is the answer" (the JSDoc of `set`, `resource.ts:567`). `update()` leaves the load running, and does nothing where no answer is kept. The missing middle is a feature, in Phase 13.
+- **D-61, D-55, D-56, C-11.** Settled, with the reason in `DESIGN.md` or `docs/limits.md`.
+
+Criterion 2 of "Before 1.0" is open until the fourteen are fixed or written down as known.
+
+## Phase 13 — features that the ports asked for (2027-01-01, not started)
+
+From section 4 of the same report, with what is built left out: `keyed`, `pages`, `isOld`, `refetchOnReconnect` and `max: 0`. What belongs to getby is in its plan: requests offline and in order, a request that outlives its reader, writes that patch, and the small ones of its client. In order of worth. Each is new public API, so criterion 1 of "Before 1.0" is open until it is shipped or dropped.
+
+| # | ids | feature | owner first | work | review |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| 1 | U-11, D-4, D-32 | A read that follows the values of a render | yes | design Fable, high; build Opus, high | Fable, high |
+| 2 | D-38, C-4, C-10, U-12 | Small ones of `resource` | yes: the names | Sonnet, high | Opus, high |
+| 3 | U-8, D-13, D-17 | `persisted`: no other tabs, a storage of the app's, write now | yes | Sonnet, high | Opus, medium |
+| 4 | C-1 | Rune files under plain Node | yes | Opus, medium | Opus, medium |
+| 5 | D-25, D-53, U-5 | More on a `keyed` family | yes | Opus, high | Fable, medium |
+| 6 | U-24, D-10, D-12, D-14, C-14 | Four gaps in the docs | no | Sonnet, medium | none |
+
+1. **A read that follows the values of a render.** `useFactory` runs once (`packages/react/src/react/runes.ts:1367`), so a resource in it keeps the first value of a prop, and a hook cannot give its caller a `key`. *Without it:* one app put a query helper under all its data hooks, another read everything by key with `keyed` and wrote a hook of 10 lines that keeps the list of the key before. *Proposed:* `useFactory(create, [deps])`, which makes a new instance when a dep changes, and `keepPrevious` from one key of a family to another. *Risks:* an instance made in a render that is thrown away, effects of the old instance, the frame between the two, and deps that are new objects on each render. Vue and Angular have no such gap: a source there follows a prop.
+2. **Small ones of `resource`.**
+   - `ensure()`: what is fresh, else the request that runs, else a new one (D-38). *Without it:* an app looked at `loading` and kept the promise itself. *Risk:* as under D-38 above.
+   - `refetch()` that gives the answer, as `load()` does (C-4); today it is a `Promise<void>` (`resource.ts:438`). *Risk:* what it gives when it was replaced or failed. Saying it in the docs is the least.
+   - A write that changes what is kept, or makes it, and leaves the load running (C-10). *Without it:* an app asked `loading` in a helper to choose `set()` or `update()`. *Risk:* the load then replaces the write with an answer from before it, which has to be chosen on purpose.
+   - `refetchInterval` (U-12), for bound resources too. *Without it:* a timer that an app had to correct twice, for a slow answer and for ten readers. *Risk:* hidden tabs, one timer for each resource and not for each reader, a request slower than the interval.
+   - A flag for a failed `more()` is D-31 above, and a field that says "this is the answer of the source before" (U-18) is M72.
+3. **`persisted`.** `{ tabs: false }`, so that a tab keeps its own value until it is loaded again; `storage` as an object with `getItem`, `setItem` and `removeItem`, such as a cookie; and a method that writes now. *Without it:* one app gave `persisted` up for its main store, another wrote a class for a cookie. Today the options are `storage`, `serialize`, `deserialize`, `version` and `migrate` (`persisted.ts:14`). *Risks:* a storage object is a key of `live` and must be the same one each time; two instances in one page should still hear each other with `tabs: false`; a cookie is there on a server, where `persisted` shows its fallback.
+4. **Rune files under plain Node.** A loader `@re-runes/react/node`, or a public synchronous `transform(code, filename)`. The transform is synchronous already (`packages/react/src/transform/index.ts:130`) and is not exported; the scan of imports is not. *Without it:* a loader of 80 lines on `vm`, without source maps. *Risks:* a public `transform` freezes its options and its result; a loader has to do without the scan, or do it in step. The test switch of C-2 belongs to the same piece of work.
+5. **More on a `keyed` family.** `keys()` or entries, `delete(key)`, and a family of plain state or a selector, so that a reader of one part does not render for the others. Today there are `of`, `get` and `values` (`keyed.ts:15`). *Without it:* one family for each type of thing, and hooks that render for every change of a shared record. *Risks:* `delete` of a member that is read leaves two for one key (R-2); a family of state has no reader that leaves, so nothing says when it may go. Fix U-5 first, which may make the second half needless.
+6. **Docs.** How to publish a library that was built with the plugin, with the peer range that compiled output needs (`@re-runes/react/internal`, U-24); which rules of `eslint-plugin-react-hooks` the runes trip (D-10); the cost of deep `$state` beside `$state.raw`, with numbers (5,000 nodes: a first render of 91 against 7 ms; D-12, C-14); `===` with a value that was put into deep state (D-14), for who comes from another library.
+
+**Not to add:** the bridge to TanStack Query and the helper that hears drops by key which a port wrote for itself (`followKeys`): both are code of a migration, and go with it.
+
 ## Before 1.0 (2026-12-18)
 
 The packages stay on 0.x until all of these hold. `1.0` is a promise that the public API does not break without a major version; the number of features is not the test. Until then a minor version may break, which is what 0.x tells users.
