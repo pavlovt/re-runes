@@ -74,3 +74,12 @@ const bound = bindResource({
   },
 });
 export const thing = bound<number>(() => '/thing', { staleTime: 60_000 });
+
+/** One that says also when it is asked. */
+export const teller = { answer: 1, sent: 0, droppedAt: 0 };
+const told = bindResource({
+  send: async (_call: string) => (teller.sent++, teller.answer),
+  follow: () => () => {},
+  isOld: (_call, at) => teller.droppedAt > at,
+});
+export const toldThing = told<number>(() => '/thing', { staleTime: 60_000 });

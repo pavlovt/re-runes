@@ -2,6 +2,7 @@
 // is open, and says what should happen: when it is fixed its test turns red, and the `.fails` goes. The tests beside
 // it that pass show that the rest of the case works, so that a `test.fails` fails for its reason only.
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, inject, test, vi, type MockInstance } from 'vitest';
 import {
   ConfigUser,
@@ -25,11 +26,12 @@ import {
   Shown,
   Stubbed,
   Styled,
+  ToldShown,
   TwoCounts,
   TwoMembers,
   Unstyled,
 } from '../sources/ports';
-import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, setRows, thing } from '../sources/ports.rune';
+import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, setRows, teller, thing, toldThing } from '../sources/ports.rune';
 
 let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
@@ -250,10 +252,10 @@ describe('U-7, D-15: a component that reads state', () => {
   });
 });
 
-// U-22: a client with a cache hears that an answer is old while nothing shows the resource, and can say so only
-// in its `follow`, which starts after the first render. So that render has the old answer as a settled one.
+// U-22: a client with a cache hears that an answer is old while nothing shows the resource, and could say so only
+// in its `follow`, which starts after the first render. So that render had the old answer as a settled one.
 describe('U-22: an answer that its client dropped while nothing read the resource', () => {
-  async function shownAgain() {
+  test('is asked for again, of a client that has only `follow`', async () => {
     thing.clear();
     client.answer = 1;
     client.dropped = false;
@@ -266,14 +268,57 @@ describe('U-22: an answer that its client dropped while nothing read the resourc
     const log: string[] = [];
     render(<Shown log={log} />);
     await answered();
-    return log;
-  }
-
-  test('is asked for again', async () => {
-    expect((await shownAgain()).at(-1)).toBe('thing:2');
+    expect(log.at(-1)).toBe('thing:2');
   });
 
-  test.fails('is shown as loading from the first render', async () => {
-    expect((await shownAgain())[0]).toMatch(/ loading$/);
+  /** An answer that came a second ago, and no reader. */
+  async function left() {
+    toldThing.clear();
+    Object.assign(teller, { answer: 1, sent: 0, droppedAt: 0 });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    render(<ToldShown log={[]} />);
+    await answered();
+    cleanup();
+    await answered();
+    vi.setSystemTime(Date.now() + 1000);
+    teller.answer = 2;
+  }
+  const drop = () => void (teller.droppedAt = Date.now() - 1);
+  afterEach(() => void vi.useRealTimers());
+
+  test.each([
+    ['', false],
+    [' in StrictMode', true],
+  ])('is shown as loading from the first render%s, and asked for once', async (_, strict) => {
+    await left();
+    drop();
+    const log: string[] = [];
+    const shown = <ToldShown log={log} />;
+    render(strict ? <StrictMode>{shown}</StrictMode> : shown);
+    await answered();
+    expect(log[0]).toBe('thing:1 loading');
+    expect(log).not.toContain('thing:1');
+    expect(log.at(-1)).toBe('thing:2');
+    expect(teller.sent).toBe(2);
+  });
+
+  test('is settled when it was not dropped', async () => {
+    await left();
+    const log: string[] = [];
+    render(<ToldShown log={log} />);
+    await answered();
+    expect(new Set(log)).toEqual(new Set(['thing:1']));
+    expect(teller.sent).toBe(1);
+  });
+
+  test('a render that was before the drop is told of it at the commit', async () => {
+    await left();
+    const log: string[] = [];
+    render(<ToldShown log={log} onLayout={drop} />);
+    expect(log[0]).toBe('thing:1');
+    expect(text()).toBe('1 loading');
+    await answered();
+    expect(text()).toBe('2');
+    expect(teller.sent).toBe(2);
   });
 });

@@ -1,7 +1,8 @@
 // `bindResource(client)`: a resource whose source gives the call, with no fetcher.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect, signal } from '../src/graph';
-import { bindResource, type Resource, type ResourceClient } from '../src/reactivity';
+import { setHydrating } from '../src/hydration';
+import { bindPages, bindResource, type Resource, type ResourceClient } from '../src/reactivity';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -224,5 +225,166 @@ describe('bindResource', () => {
     expectTypeOf(typed(() => describe()).current).toEqualTypeOf<Todo[] | undefined>();
     expectTypeOf(typed(() => describe(), { staleTime: 5 }).current).toEqualTypeOf<Todo[] | undefined>();
     expectTypeOf(typed(() => (Math.random() ? null : describe()), { initial: [] }).current).toEqualTypeOf<Todo[]>();
+  });
+});
+
+// U-22: what a client dropped while nobody read was settled for the first reader, until `follow` ran.
+describe('isOld', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  /** A client that drops by call, and says so only when it is asked. */
+  function dropping() {
+    const { made, sent } = client();
+    const drops = new Map<Call, number>();
+    const isOld = vi.fn((call: Call, at: number) => (drops.get(call) ?? 0) >= at);
+    const drop = (call: Call) => {
+      vi.setSystemTime(Date.now() + 10);
+      drops.set(call, Date.now());
+      vi.setSystemTime(Date.now() + 10);
+    };
+    return { resource: bindResource({ send: made.send, isOld }), sent, drop, isOld };
+  }
+
+  test('is asked of each call that is kept: with no reader, by a first reader, and when the source comes back', async () => {
+    const { resource, sent, drop } = dropping();
+    const path = signal('/a');
+    const shown = resource<{ n: number }>(() => path.get(), { staleTime: Infinity });
+    let stop = effect(() => void shown.current);
+    await settle();
+    path.set('/b');
+    await settle();
+    stop();
+    await settle();
+    expect(shown.loading).toBe(false);
+
+    drop('/a');
+    expect(shown.loading).toBe(false);
+    path.set('/a');
+    expect([shown.loading, shown.current!.n]).toEqual([true, 1]);
+    // Looking asks for nothing.
+    expect(sent).toHaveLength(2);
+    path.set('/b');
+    stop = effect(() => void shown.current);
+    await settle();
+    expect(sent).toHaveLength(2);
+    path.set('/a');
+    expect(shown.loading).toBe(true);
+    await settle();
+    expect([shown.loading, shown.current!.n]).toEqual([false, 3]);
+    stop();
+  });
+
+  test('`at` is when the answer was asked for: a drop while the request ran makes it old', async () => {
+    let answer!: (value: string) => void;
+    let dropped = 0;
+    const shown = bindResource({
+      send: () => new Promise((resolve) => (answer = resolve)),
+      isOld: (_, at) => dropped >= at,
+    })<string>(() => '/a', { staleTime: Infinity });
+    const loaded = shown.load();
+    vi.setSystemTime(Date.now() + 10);
+    dropped = Date.now();
+    vi.setSystemTime(Date.now() + 10);
+    answer('before');
+    await loaded;
+    expect(shown.loading).toBe(true);
+    shown.set('written');
+    expect(shown.loading).toBe(false);
+  });
+
+  test('an old answer stays old when the request for a new one is given up', async () => {
+    let old = false;
+    let pending = false;
+    const shown = bindResource({
+      send: () => (pending ? new Promise(() => {}) : Promise.resolve('one')),
+      isOld: () => old,
+    })<string>(() => '/a', { staleTime: Infinity });
+    await shown.load();
+    pending = old = true;
+    effect(() => void shown.current)();
+    await settle();
+    old = false;
+    expect(shown.loading).toBe(true);
+  });
+
+  test('a list of pages is as old as its first page, also after `more()`, and new when that asked for all of it', async () => {
+    let dropped = 0;
+    const list = bindPages({ send: async (call: string) => call, isOld: (_, at) => dropped >= at })<string>(() => '/1', {
+      next: (last) => (last === '/1' ? '/2' : undefined),
+      staleTime: Infinity,
+    });
+    const stop = effect(() => void list.current);
+    await settle();
+    const between = Date.now() + 10;
+    vi.setSystemTime(between + 10);
+    await list.more();
+    stop();
+    await settle();
+    expect([list.current, list.loading]).toEqual([['/1', '/2'], false]);
+    dropped = between;
+    expect(list.loading).toBe(true);
+
+    list.set(['/1']);
+    const again = effect(() => void list.current);
+    dropped = Date.now() + 10;
+    vi.setSystemTime(dropped + 10);
+    await list.more();
+    again();
+    await settle();
+    expect([list.current, list.loading]).toEqual([['/1', '/2'], false]);
+  });
+
+  test('it is not asked on a server, and not for what is not kept', async () => {
+    const { resource, isOld } = dropping();
+    const shown = resource<unknown>(() => '/a', { staleTime: Infinity, initial: 'none' });
+    expect(isOld).not.toHaveBeenCalled();
+    expect(resource(() => '/b').loading).toBe(true);
+    expect(isOld).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    await shown.load();
+    expect(shown.loading).toBe(false);
+    expect(isOld).not.toHaveBeenCalled();
+  });
+
+  test('while hydrating what the server gave is settled, and after it the drop is seen', async () => {
+    const { resource, sent, drop } = dropping();
+    const shown = resource<string>(() => '/a', { hydrate: { key: '"/a"', data: 'of the server' } });
+    drop('/a');
+    setHydrating(true);
+    try {
+      expect([shown.current, shown.loading]).toEqual(['of the server', false]);
+    } finally {
+      setHydrating(false);
+    }
+    expect(shown.loading).toBe(true);
+    const stop = effect(() => void shown.current);
+    await settle();
+    expect(sent).toHaveLength(1);
+    stop();
+  });
+
+  test('state that it reads is not followed, and what it throws is reported', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const state = signal(0);
+    let fails = false;
+    const shown = bindResource({
+      send: async () => 'one',
+      isOld() {
+        if (fails) throw new Error('no');
+        return state.get() > 5;
+      },
+    })<string>(() => '/a', { staleTime: Infinity });
+    await shown.load();
+    const seen: boolean[] = [];
+    const stop = effect(() => void seen.push(shown.loading));
+    state.set(1);
+    expect(seen).toEqual([false]);
+    stop();
+    await settle();
+    fails = true;
+    expect(shown.loading).toBe(false);
+    expect(error.mock.calls[0]![0]).toContain('isOld');
+    error.mockRestore();
   });
 });

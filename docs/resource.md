@@ -982,6 +982,23 @@ export const prices = resource(({ signal }) => fetch('/api/prices', { signal }).
 - **It never runs on a server.**
 - **What it throws is written to the console**, and the resource goes on with what it has.
 - A client of `bindResource` or `bindPages` may have a `follow(old, shown)` of its own: `old()` marks the answers of a resource old, and `shown()` gives the call that it shows now (for a list of pages, the call of the first). That is all a client with a cache needs to implement.
+- **An answer that was dropped while nothing read it** is known to such a client, and `follow` only runs once the first component shows it. So that component's first render has the old answer with `loading: false`, and `true` right after. With `isOld(call, at)` beside `follow` the client says it in time: whether the answer of `call`, which was asked for (or written) at `at`, is old. `at` is a time as `Date.now()` gives it.
+
+```ts file=client.ts
+import type { ResourceClient } from '@re-runes/react/reactivity';
+
+const dropped = new Map<string, number>();
+
+/** Call it after a write to `url`. */
+export const drop = (url: string) => void dropped.set(url, Date.now());
+
+export const client: ResourceClient<string> = {
+  send: (url, { signal }) => fetch(url, { signal }).then((response) => response.json()),
+  isOld: (url, at) => (dropped.get(url) ?? 0) >= at,
+};
+```
+
+`isOld` is asked while a component renders, so it only answers: it changes nothing and opens nothing. It is asked again when the source comes back to a call whose answer is kept, and never on a server or while hydrating. It does not replace `follow`: nobody is told of a drop by it, so an answer that is on the screen is asked for again only when `old()` is called. For a list of pages `call` is that of the first page.
 
 ## Lifetime and the frameworks
 

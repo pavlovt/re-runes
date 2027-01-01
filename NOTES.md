@@ -83,8 +83,8 @@ app folders.
   copied over at R3a.
 - Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
 
-**Paused 2027-01-01 on the owner's word.** The re-runes bugs from the ports are fixed and committed (U-22 open, needs an
-API choice), 6 commits unpushed, not released (0.21.0 waits for the owner). Umami and Chartbrew are done; Docmost was told to pause its `ee/` move.
+**Paused 2027-01-01 on the owner's word.** The re-runes bugs from the ports are fixed and committed (U-22 is fixed since with `isOld`
+of `ResourceClient`), 6 commits unpushed, not released (0.21.0 waits for the owner). Umami and Chartbrew are done; Docmost was told to pause its `ee/` move.
 **Next step after resuming:** tell Docmost "go"; after it, the report (R2, R3: `notes/MIGRATION-REPORT.md`) with fixed
 bugs grouped by severity and app, then R3a getby, R4, qa-gard.
 

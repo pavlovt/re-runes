@@ -212,6 +212,38 @@ describe('an update that has to be at once still is', () => {
   });
 });
 
+// What an app, or a test without `act`, sees of the priority: neither sooner nor later than React's own state.
+test.each([
+  ['in a timer', () => new Promise<void>((done) => setTimeout(done))],
+  ['after an `await`', () => Promise.resolve()],
+])('a write %s is shown together with a `setState` beside it', async (_, wait) => {
+  let setOwn!: (n: number) => void;
+  const commits: string[] = [];
+  function Own() {
+    const [own, set] = useState(0);
+    setOwn = set;
+    return <i>{own}</i>;
+  }
+  root.render(<><Reader id="a" /><Own /></>);
+  await vi.waitFor(() => expect(readers()).toEqual(['0', '0']));
+  await new Promise((done) => setTimeout(done, 20));
+  const observer = new MutationObserver(() => void commits.push(readers().join()));
+  observer.observe(container, { subtree: true, childList: true, characterData: true });
+  for (const n of [1, 2]) {
+    await wait();
+    shared.n = n;
+    setOwn(n);
+  }
+  // A `flushSync` that has no write in it does only what was at once already.
+  const before = readers();
+  flushSync(() => {});
+  expect(readers()).toEqual(before);
+  await vi.waitFor(() => expect(readers()).toEqual(['2', '2']));
+  await Promise.resolve();
+  observer.disconnect();
+  for (const commit of commits) expect(['1,1', '2,2']).toContain(commit);
+});
+
 test('a write in a timer renders each reader once, and none after unmount', async () => {
   const onRender = vi.fn();
   root.render(<Input onRender={onRender} />);

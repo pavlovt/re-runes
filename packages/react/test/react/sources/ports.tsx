@@ -1,4 +1,5 @@
 import { useRenderLog } from '../helpers';
+import { useLayoutEffect } from 'react';
 import { useFactory } from '@re-runes/react';
 import {
   configOf,
@@ -18,6 +19,7 @@ import {
   selectQueries,
   selectRows,
   thing,
+  toldThing,
 } from './ports.rune';
 import { mocked, styles, stub } from './ports-styles';
 
@@ -124,6 +126,13 @@ export function Mocked() {
 
 export function Unstyled() {
   return <p>{holder.count}</p>;
+}
+
+export function ToldShown({ log, onLayout }: { log: string[]; onLayout?: () => void }) {
+  const text = `${toldThing.current}${toldThing.loading ? ' loading' : ''}`;
+  useRenderLog('thing', text, log);
+  useLayoutEffect(() => onLayout?.(), [onLayout]);
+  return <p>{text}</p>;
 }
 
 export function Shown({ log }: { log: string[] }) {

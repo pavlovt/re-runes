@@ -1,6 +1,6 @@
 // A resource bound to an HTTP client: the source gives the call, and the client sends it.
 import type { Cleanup } from './graph';
-import { resource, type Resource, type ResourceContext, type ResourceIdle, type ResourceOptions } from './resource';
+import { resource, type Resource, type ClientResourceOptions, type ResourceContext, type ResourceIdle, type ResourceOptions } from './resource';
 
 /**
  * What `bindResource` takes: an HTTP client, or three lines around one. `Call` is what a source
@@ -17,6 +17,14 @@ export interface ResourceClient<Call = any> {
    * that drops by path or by tag compares with it.
    */
   follow?(old: () => void, shown: () => Call | undefined): Cleanup | void;
+  /**
+   * For a client that keeps answers and can drop one while nothing reads the resource: whether the
+   * answer of `call`, which was asked for (or written) at `at` (`Date.now()`), is old. It is asked where
+   * the resource decides whether to fetch, so that the first render already shows `loading`, before
+   * `follow` runs. A render may ask, and may be thrown away: only answer, and change nothing. For a
+   * list of pages `call` is that of the first page. It is never asked on a server.
+   */
+  isOld?(call: Call, at: number): boolean;
 }
 
 /** The type that a call carries in `~data`, as a typed client marks it. `never` when it carries none. */
@@ -60,7 +68,7 @@ export function boundTo<Call>(
   client: ResourceClient<Call>,
   source: () => unknown,
   options: ResourceOptions<any> | undefined,
-): [source: () => unknown, options: ResourceOptions<any>] {
+): [source: () => unknown, options: ClientResourceOptions<any>] {
   /** What the source gave last: the call that the resource shows. */
   let shown: unknown;
   const follow = options?.follow;
@@ -96,6 +104,7 @@ export function boundTo<Call>(
               };
             }
           : undefined,
+      _isOld: client.isOld && ((call, at) => client.isOld!(call, at)),
     },
   ];
 }

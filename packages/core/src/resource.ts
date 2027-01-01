@@ -80,6 +80,12 @@ export interface ResourceOptions<T> {
   hydrate?: ResourceDehydrated<T>;
 }
 
+/** The options of a resource of a client, which `bindResource` and `bindPages` make. Not for apps. */
+export interface ClientResourceOptions<T> extends ResourceOptions<T> {
+  /** `isOld` of the client, for the source value of an answer and the time when that was asked for. */
+  _isOld?: (from: any, at: number) => boolean;
+}
+
 /** The answer of a resource for its current source value, as plain data to send to the client. */
 export interface ResourceDehydrated<T> {
   key: string;
@@ -175,6 +181,8 @@ interface Entry<T> {
   value: T;
   /** When the answer came. */
   at: number;
+  /** When it was asked for, or written. */
+  sent: number;
   /** `invalidate` was called after it. */
   stale: boolean;
   /** Fresh for one start, whatever `staleTime` is: the client's first start after hydration. */
@@ -239,6 +247,10 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #keepPrevious: boolean;
   readonly #refetchOnFocus: boolean;
   readonly #follow: ((resource: Resource<T>) => Cleanup | void) | undefined;
+  /** Set once the resource is made: what is given to it is no older than that. */
+  readonly #isOld: ((from: any, at: number) => boolean) | undefined;
+  /** With `#isOld`: a render read `loading` as `false` while nothing followed the resource. */
+  #settled = false;
   /** What the server and hydration show for `loading` of the first source value, with no answer yet. */
   readonly #initialLoading: boolean;
   readonly #firstKey: Key;
@@ -314,12 +326,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#from = start.from;
     this.#on = start.on;
     if (options?.initial !== undefined && typeof this.#key === 'string') {
-      this.#entries.set(this.#key, { value: options.initial, at: Date.now(), stale: false, initial: true });
+      this.#entries.set(this.#key, { value: options.initial, at: Date.now(), sent: Date.now(), stale: false, initial: true });
     }
     const hydrate = options?.hydrate;
     if (hydrate) {
       if (typeof this.#key === 'string' && hydrate.key === this.#key) {
-        this.#entries.set(hydrate.key, { value: hydrate.data, at: Date.now(), stale: false, once: true, seeded: true });
+        this.#entries.set(hydrate.key, { value: hydrate.data, at: Date.now(), sent: Date.now(), stale: false, once: true, seeded: true });
         this.#current = hydrate.data;
       } else if (DEV) {
         console.warn(
@@ -329,6 +341,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       }
     }
     this.#loading = this.#initialLoading = this.#projected();
+    this.#isOld = (options as ClientResourceOptions<T> | undefined)?._isOld;
     this.#state = reactiveInstance(
       this,
       () => {
@@ -385,10 +398,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   get loading(): boolean {
     this.#state.watch();
     if (this.#fallback()) return this.#fallbackLoading();
-    const other = this.#unfollowed();
-    if (other) return other.loading;
+    if (this.#stopEffect) return this.#loading;
     // Not followed: what a first reader's start will make of it, so that it need not change.
-    return this.#stopEffect ? this.#loading : this.#projected();
+    const loading = this.#unfollowed()?.loading ?? this.#projected();
+    if (this.#isOld && !loading) this.#settled = true;
+    return loading;
   }
 
   /**
@@ -727,7 +741,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       current: !moved ? this.#current : entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
       kept: entry?.value,
       from,
-      loading: on && key !== undefined && this.#isMissing(key),
+      loading: on && key !== undefined && this.#isMissing(key, from),
       moved,
     };
   }
@@ -745,12 +759,14 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   #projected(): boolean {
-    return this.#on && this.#key !== undefined && (this.#request !== undefined || this.#isMissing(this.#key));
+    return this.#on && this.#key !== undefined && (this.#request !== undefined || this.#isMissing(this.#key, this.#from));
   }
 
   /** Follows the source: starts with the first reader. */
   #begin(): void {
-    this.#loading = this.#projected();
+    // The client may have dropped the answer since a render showed it as settled: the start then tells it.
+    this.#loading = !this.#settled && this.#projected();
+    this.#settled = false;
     // The last reader may have left while `more()` ran.
     this.#more = this.#request?.more === true;
     let first = true;
@@ -875,15 +891,31 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     return new Error(`re-runes: ${which} failed with undefined: its fetcher rejected with it, or its source threw it`);
   }
 
-  #isMissing(key: Key): boolean {
+  #isMissing(key: Key, from: unknown): boolean {
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
-    return !entry || entry.stale || (!entry.once && Date.now() - entry.at >= this.#staleTime);
+    return !entry || entry.stale || (!entry.once && Date.now() - entry.at >= this.#staleTime) || this.#isDropped(entry, from);
+  }
+
+  /** Whether the client says that the answer is old. It only asks, as a render does it too. */
+  #isDropped(entry: Entry<T>, from: unknown): boolean {
+    if (!this.#isOld || onServer()) return false;
+    // What it reads is its own: in development it is no read that nobody follows.
+    const heard = DEV ? readHook : null;
+    if (heard) setReadHook(null);
+    try {
+      return untrack(() => this.#isOld!(from, entry.sent));
+    } catch (error) {
+      console.error(`re-runes: isOld of the client of ${this.#name} threw. Its answer is taken as it is.`, error);
+      return false;
+    } finally {
+      if (heard) setReadHook(heard);
+    }
   }
 
   /** Keeps an answer as the most recently used, and drops the least recently used beyond `max`. */
-  #store(key: string, value: T, seeded = false): void {
+  #store(key: string, value: T, seeded = false, sent = Date.now()): void {
     this.#entries.delete(key);
-    this.#entries.set(key, { value, at: Date.now(), stale: false, seeded });
+    this.#entries.set(key, { value, at: Date.now(), sent, stale: false, seeded });
     // One that is not shown must not push out the one that is.
     if (key !== this.#key && typeof this.#key === 'string') this.#touch(this.#key);
     while (this.#entries.size > this.#max) this.#entries.delete(this.#entries.keys().next().value!);
@@ -931,6 +963,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #move({ key, from, on, launch }: Look<T>, kind: Kind): void {
     const moved = key !== this.#key;
     this.#from = from;
+    const kept = typeof key === 'string' ? this.#entries.get(key) : undefined;
+    // For good: the request for a new one may be given up, and the client has then been asked again.
+    if (kept && !kept.stale && this.#isDropped(kept, from)) kept.stale = true;
     const begins = on && (kind === 'start' || !this.#on);
     this.#on = on;
     if (!on) this.#cancel();
@@ -940,14 +975,14 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       // What hydration gave was for the first start only.
       this.#spend(this.#key);
       // A call for a request sends one, also where the answer that is kept is fresh.
-      need = key !== undefined && (kind === 'load' || kind === 'refetch' || this.#isMissing(key));
+      need = key !== undefined && (kind === 'load' || kind === 'refetch' || this.#isMissing(key, from));
     } else if (kind === 'refetch' || kind === 'invalidate' || kind === 'load' || kind === 'clear') {
       need = key !== undefined;
     } else if (kind === 'rerun' && !begins) {
       // The source read something that changed, and gives the same value.
       need = false;
     } else {
-      need = key !== undefined && (!this.#request || this.#request.old === true) && this.#isMissing(key);
+      need = key !== undefined && (!this.#request || this.#request.old === true) && this.#isMissing(key, from);
     }
     // `more()` runs, and its page would be lost with the request: this one asks for it too.
     const grows = !moved && kind !== 'clear' && this.#request?.more === true;
@@ -997,6 +1032,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<T>, seeded: boolean, more: false, grows: boolean): void;
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<(kept: T) => T>, seeded: boolean, more: true): void;
   #fetch(key: Key, launch: (signal: AbortSignal) => Promise<any>, seeded = false, more = false, grows = more): void {
+    const kept = more && !this.#request && typeof key === 'string' ? this.#entries.get(key) : undefined;
+    // A list with one page more is as old as the rest of it, unless all of it is asked for (see `_grow`).
+    const sent = kept && !kept.stale ? kept.sent : Date.now();
     this.#cancel();
     this.#grows = grows;
     const token = this.#token;
@@ -1015,7 +1053,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#request = undefined;
         this.#write(() => {
           if (typeof key === 'string') {
-            this.#store(key, value, seeded);
+            this.#store(key, value, seeded, sent);
             if (old) this.#entries.get(key)!.stale = true;
           }
           this.#current = value;
