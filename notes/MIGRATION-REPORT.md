@@ -157,7 +157,7 @@ D-35, D-45, D-50, D-51, D-66, D-67, D-69 to D-73) are fixed in the forks and are
 | Ids | App | What, and why | Done | Change |
 | :--- | :--- | :--- | :--- | :--- |
 | U-11, D-4, D-23 | Umami, Docmost | A bound resource of a component cannot follow a prop or a hook argument: `useFactory` runs once, and a hook cannot give its caller a `key`. | Docmost reads by key with `keyed`. Umami's one helper, under every data hook, is `useQuery` of `torioki/react`, not a bound resource. | `useFactory(create, [deps])`, or a hook of the binding that takes the call as a value of the render. |
-| U-27, D-46 | Umami, Docmost | `refetchOnFocus` covers the focus and the return of the network together. Both apps had the first off and the second on. | Listeners of the app (in Docmost for 57 of 63 reads). | `refetchOnReconnect`, apart. |
+| U-27, D-46 | Umami, Docmost | `refetchOnFocus` covers the focus and the return of the network together. Both apps had the first off and the second on. | Listeners of the app (in Docmost for 57 of 63 reads). | `refetchOnReconnect`, apart (built since; not released). |
 | D-37, D-49, U-27 | Docmost, Umami | A read or a write that starts offline fails at once, where TanStack Query waited and sent it later. Writes of one thing are not kept in order. | Docmost left the two writes that save while the user types on TanStack Query. Umami holds requests in its own `fetch`. | `offline: "wait"` and `order: key` for a call or an action. |
 | U-32, D-48 | Umami, Docmost | A request is aborted when its last reader leaves, and its answer is lost: a page left early and opened again asks twice. | Nothing (two `test.fails` in Umami). | An option to let a request end. |
 | U-33, D-64 | Umami, Docmost | The keep time counts from storing, not from the last reader, and an equal answer is a new object for a later component. | Umami keeps a second, small cache above torioki's. Docmost drops the key where `peek` gives nothing. | Count from the last reader, or never let go of what is shown. |
@@ -182,6 +182,9 @@ code of the public branch: 3 jotai atoms (of 53) in a compatibility layer, 33 qu
 between the two caches. Later steps moved more; the count was not made again.
 
 ## 4. Suggested features, ranked
+
+Built after this report, not released: `refetchOnReconnect` and `max: 0` (re-runes); reconnect, POST caching
+over plain http, `forgetDropped` and array tags (getby).
 
 By how many places needed it and how much code the apps wrote without it. `keyed`, `pages`,
 `run(input, { throw: true })` and `isOld` are already built.

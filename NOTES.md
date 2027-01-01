@@ -83,10 +83,8 @@ app folders.
   copied over at R3a.
 - Leftover for the owner to delete: `D:\work\ai\getby-old-node_modules`.
 
-**Paused 2027-01-01 on the owner's word.** The re-runes bugs from the ports are fixed and committed (U-22 is fixed since with `isOld`
-of `ResourceClient`), 6 commits unpushed, not released (0.21.0 waits for the owner). Umami and Chartbrew are done; Docmost was told to pause its `ee/` move.
-**Next step after resuming:** tell Docmost "go"; after it, the report (R2, R3: `notes/MIGRATION-REPORT.md`) with fixed
-bugs grouped by severity and app, then R3a getby, R4, qa-gard.
+**2027-01-01:** the ports and their report (`notes/MIGRATION-REPORT.md`) are done, and getby has torioki's changes. Nothing since 0.20.1 is released (waits for the owner).
+**Next:** qa-gard from torioki to getby (needs a `getby.js` release first: ask), then R4 and the Fable review of qa-gard and getby.
 
 **What did not work:** `D:` is a hard disk and installs and tests are very slow with several running at once; the
 owner keeps the work there. The computer crashed once (bugcheck `0x1A`, memory management, 2026-12-30 22:46).
