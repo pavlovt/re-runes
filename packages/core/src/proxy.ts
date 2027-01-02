@@ -15,6 +15,7 @@ import {
   enqueue,
   hasRead,
   isTracking,
+  KeySource,
   signal,
   untrack,
 } from './graph';
@@ -127,7 +128,7 @@ function bump(s: Signal<number> | undefined): void {
   s?.set(s.peek() + 1);
 }
 
-class PropSignal extends Signal<number> {
+class PropSignal extends KeySource {
   private unwatchedAt = -1;
 
   constructor(
@@ -135,7 +136,7 @@ class PropSignal extends Signal<number> {
     private readonly key: PropertyKey,
     private readonly metaVersion: Signal<number>,
   ) {
-    super(0);
+    super();
   }
 
   override refresh(): void {
@@ -166,13 +167,13 @@ class PropSignal extends Signal<number> {
   }
 }
 
-function propSignal(meta: Meta, key: PropertyKey): Signal<number> {
+function propSignal(meta: Meta, key: PropertyKey): PropSignal {
   let s = meta.props.get(key);
   if (!s) {
     meta.props.set(key, (s = new PropSignal(meta.props, key, meta.version)));
     nameSource(s, () => [String(key), snapshot(Reflect.get(meta.target, key))]);
   }
-  return s;
+  return s as PropSignal;
 }
 
 function dropProp(meta: Meta, key: PropertyKey): void {
@@ -1029,8 +1030,7 @@ export function keySources(
     if (descriptor ? !('value' in descriptor) || typeof descriptor.value === 'function' : key in meta.target) {
       return null;
     }
-    const s = propSignal(meta, key);
-    out.push(s);
+    out.push(propSignal(meta, key).asked(meta.props));
     // Made a proxy now, so that a change inside it can be heard.
     if (descriptor) below(child(meta, key));
   }

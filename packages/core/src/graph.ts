@@ -166,6 +166,35 @@ export class Signal<T> extends Source<T> {
   }
 }
 
+/** For how long, in milliseconds, a source that a render asked for waits for its commit. */
+const COMMIT_WAIT = 10_000;
+const sweepAt = new WeakMap<object, number>();
+
+/** A source for one key of `all`, which holds it while something listens. */
+export class KeySource extends Signal<number> {
+  private askedAt = 0;
+
+  constructor() {
+    super(0);
+  }
+
+  /**
+   * A render asked for it, and listens once it is committed. A render that is thrown away never does, so now and then
+   * those that waited for long are dropped. A render that comes later still then finds another source, and runs again.
+   */
+  asked(all: ReadonlyMap<unknown, Signal<number>>): this {
+    const now = Date.now();
+    this.askedAt = now;
+    if (all.size > (sweepAt.get(all) ?? 100)) {
+      for (const one of all.values()) {
+        if (one instanceof KeySource && one.subs.size === 0 && now - one.askedAt > COMMIT_WAIT) one.unwatched();
+      }
+      sweepAt.set(all, all.size * 2 + 100);
+    }
+    return this;
+  }
+}
+
 /**
  * A version that runs `start` while anything listens to it, for a value from
  * outside the graph, such as the browser's. `start` returns how to stop.

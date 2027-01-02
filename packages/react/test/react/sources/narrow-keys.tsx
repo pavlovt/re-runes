@@ -54,3 +54,18 @@ export const SetHas = ({ id }: { id: string }) => <p>{`${chosen.has(id)}`}</p>;
 export function Guarded({ row }: { row?: { id: string } }) {
   return <p>{row ? record[row.id] : 'no row'}</p>;
 }
+
+/** The function is called before the line that makes the key. */
+export function CalledEarly({ id }: { id: string }) {
+  const total = sum();
+  const key = useId(id);
+  function sum() {
+    return record.a;
+  }
+  return <p>{`${total} ${record[key]}`}</p>;
+}
+
+/** `get` by its name as a text, beside a call that is followed by its key. */
+export const MapQuoted = ({ id, other }: { id: string; other: string }) => (
+  <p>{`${byKey.get(id)?.n} ${byKey['get'](other)?.n}`}</p>
+);

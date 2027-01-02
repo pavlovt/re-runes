@@ -199,3 +199,26 @@ test('a render on a server keeps nothing for a key', async () => {
   gc();
   expect(refs.map((ref) => ref.deref())).toEqual([undefined, undefined]);
 });
+
+describe('found in the review of U-5', () => {
+  test('a function that reads the state is called before the line that makes the key', () => {
+    const view = counted(<C.CalledEarly id="b" />);
+    expect(view.text()).toBe('1 1');
+    expect(view.for(() => void (record.b = 5))).toBe(1);
+    expect(view.text()).toBe('1 5');
+  });
+
+  test('a bigint as the key, beside another key', () => {
+    record['5'] = 7;
+    const view = counted(<C.ByBoth id={5n as unknown as string} />);
+    expect(view.text()).toBe('1 7');
+    expect(view.for(() => void (record['5'] = 8))).toBe(1);
+    expect(view.text()).toBe('1 8');
+  });
+
+  test("`map['get'](key)` beside a `map.get(key)`", () => {
+    const view = counted(<C.MapQuoted id="a" other="b" />);
+    expect(view.for(() => void byKey.set('b', { n: 2 }))).toBe(1);
+    expect(view.text()).toBe('1 2');
+  });
+});

@@ -587,7 +587,8 @@ function handleFor<H>(scope: RuneScope, key: object, a: number, b: number, creat
 function keysKey(keys: readonly unknown[]): string {
   if (keys.length === 0) return '';
   if (keys.length === 1) return `\x01${String(keys[0])}`;
-  return JSON.stringify(keys);
+  // As texts: a key may be a `bigint`, which JSON does not write.
+  return JSON.stringify(keys.map(String));
 }
 
 function handleForSources<H>(

@@ -2,7 +2,7 @@
 // the way an instance of a class with rune fields is: a component hears of any
 // change to it, and effects and deriveds of the parts that they read.
 
-import { batch, isTracking, signal, Signal } from './graph';
+import { batch, isTracking, KeySource, signal, Signal } from './graph';
 import { ASKED, COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './proxy';
 /** What code sees of a value that is held: a snapshot of state, during render. */
 const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);
@@ -15,29 +15,34 @@ function bump(s: Signal<number> | undefined): void {
   s?.set(s.peek() + 1);
 }
 
-class KeySignal<K> extends Signal<number> {
+class KeySignal<K> extends KeySource {
   constructor(
-    private readonly keys: Map<K, Signal<number>>,
+    private readonly keys: Map<K, KeySource>,
     private readonly key: K,
   ) {
-    super(0);
+    super();
   }
 
   protected override unwatched(): void {
     if (this.keys.get(this.key) === this) this.keys.delete(this.key);
-    this.set(this.peek() + 1);
+    this.bumpVersion();
   }
 }
 
 /** A signal for each key that something tracked has asked about. */
 class Keys<K> {
-  private readonly signals = new Map<K, Signal<number>>();
+  private readonly signals = new Map<K, KeySource>();
 
   track(key: K): void {
     if (isTracking()) this.of(key).get();
   }
 
-  of(key: K): Signal<number> {
+  /** For a render that reads `key`. */
+  ask(key: K): Signal<number> {
+    return this.of(key).asked(this.signals);
+  }
+
+  private of(key: K): KeySource {
     let s = this.signals.get(key);
     if (!s) this.signals.set(key, (s = new KeySignal(this.signals, key)));
     return s;
@@ -203,7 +208,7 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     if (this.constructor !== ReactiveMap) return null;
     const found = keys.map((key): [Signal<number>, unknown] => {
       const held = stateOf(key) as K;
-      return [this.#keys.of(held), super.get(held)];
+      return [this.#keys.ask(held), super.get(held)];
     });
     return size ? [...found, [this.#members, undefined]] : found;
   }
@@ -341,7 +346,7 @@ export class ReactiveSet<T> extends Set<T> {
 
   [ASKED](keys: readonly unknown[], size: boolean): [Signal<number>, unknown][] | null {
     if (this.constructor !== ReactiveSet) return null;
-    const found = keys.map((key): [Signal<number>, unknown] => [this.#keys.of(stateOf(key) as T), undefined]);
+    const found = keys.map((key): [Signal<number>, unknown] => [this.#keys.ask(stateOf(key) as T), undefined]);
     return size ? [...found, [this.#members, undefined]] : found;
   }
 

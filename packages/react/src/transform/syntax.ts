@@ -427,6 +427,7 @@ function readKeys(path: NodePath, keys: KeysRead, known: (key: NodePath) => Know
     const { property, computed } = parent.node;
     if (t.isStringLiteral(property) || t.isNumericLiteral(property)) {
       keys.names.add(String(property.value));
+      if (property.value === 'get' || property.value === 'has') keys.asked = null;
       return true;
     }
     if (computed) {
@@ -570,7 +571,11 @@ export function keysArguments(unit: Unit, binding: Binding): { args: t.Expressio
   const body = (unit.fn.node.body as t.BlockStatement).body;
   const at = body.indexOf(after.node);
   const end = after.node.end!;
-  const early = binding.referencePaths.some((path) => path.node.start! < end && path.isDescendant(unit.fn));
+  // A function declaration may be called above the line that it is on.
+  const hoisted = (path: NodePath) => path.findParent((p) => p === unit.fn || p.isFunctionDeclaration()) !== unit.fn;
+  const early = binding.referencePaths.some(
+    (path) => path.isDescendant(unit.fn) && (path.node.start! < end || hoisted(path)),
+  );
   if (at === -1 || early || body.slice(0, at + 1).some(returns)) return all;
   return { args, after: after.node };
 }
