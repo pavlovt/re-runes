@@ -165,18 +165,22 @@ describe('K6: `max`', () => {
     stops.forEach((stop) => stop());
   });
 
-  test('one that is read after another was made for its key does not take its place', async () => {
-    const { of } = family(1);
+  test('R-2: one that somebody still has is the one of its key again, so that a key asks once', async () => {
+    const { of, log, made } = family(1);
     const first = of.of('a');
     later();
     of.of('b');
     later();
     of.of('c');
+    expect(of.get('a')).toBeUndefined();
     const second = of.of('a');
-    expect(second).not.toBe(first);
-    const stop = effect(() => void first.current);
-    expect(of.get('a')).toBe(second);
-    stop();
+    expect(second).toBe(first);
+    expect(of.get('a')).toBe(first);
+    const stops = [first, second].map((member) => effect(() => void member.current));
+    await settle();
+    expect(log).toEqual(['a']);
+    expect(made).toEqual(['a', 'b', 'c']);
+    stops.forEach((stop) => stop());
   });
 
   test('one that is dropped is collected, also with a group', async () => {
@@ -259,11 +263,38 @@ describe('`max: 0` keeps none that nothing reads (D-36)', () => {
     stop();
   });
 
-  test('the reader of one that was replaced takes only its own away', async () => {
+  test('R-2: one that nothing has read yet is the one of its key again, and starts anew once its reader went', async () => {
+    const { of, log } = family(0);
+    const first = of.of('a');
+    later();
+    of.of('b');
+    expect(of.get('a')).toBeUndefined();
+    const second = of.of('a');
+    expect(second).toBe(first);
+    const stops = [first, second].map((member) => effect(() => void member.current));
+    await settle();
+    expect(log).toEqual(['a']);
+    stops.forEach((stop) => stop());
+    await settle();
+    expect(of.get('a')).toBeUndefined();
+    expect(of.of('a')).not.toBe(first);
+  });
+
+  test('R-2: one that was dropped, read without being asked for and left does not come back', async () => {
     const { of } = family(0);
     const first = of.of('a');
     later();
     of.of('b');
+    effect(() => void first.current)();
+    await settle();
+    expect(of.of('a')).not.toBe(first);
+  });
+
+  test('the reader of one that was replaced takes only its own away', async () => {
+    const { of } = family(0);
+    const first = of.of('a');
+    effect(() => void first.current)();
+    await settle();
     const second = of.of('a');
     expect(second).not.toBe(first);
     effect(() => void first.current)();

@@ -45,6 +45,12 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
   return <K, R extends Resource<any, any, any>>(make: (key: K) => R, options?: KeyedOptions): Keyed<K, R> => {
     /** The least recently asked for first. */
     const members = new Map<string, { member: R; asked: number }>();
+    /**
+     * Those that were dropped while somebody may still have them, such as a render that has not committed: each is the
+     * one of its key again when it is asked for, or the key would have two, and ask twice.
+     */
+    const dropped = new Map<string, WeakRef<R>>();
+    let sweepAt = 100;
     const given = options?.max ?? 50;
     const max = Number.isNaN(given) ? 50 : Math.max(0, given);
     let warned = false;
@@ -56,7 +62,15 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
       if (members.size <= max) return;
       // What is used, or was asked for just now to be used, counts for nothing.
       const unused = [...members].filter(([, { member, asked }]) => now - asked >= GRACE && !member._held());
-      for (const [name] of unused.slice(0, Math.max(0, unused.length - max))) members.delete(name);
+      for (const [name, { member }] of unused.slice(0, Math.max(0, unused.length - max))) {
+        members.delete(name);
+        dropped.set(name, new WeakRef(member));
+      }
+      // Names of what was collected. Only now and then: it looks at each.
+      if (dropped.size > sweepAt) {
+        for (const [name, ref] of dropped) if (!ref.deref()) dropped.delete(name);
+        sweepAt = dropped.size * 2 + 100;
+      }
       if (DEV && !released && !warned && [...members.values()].filter(({ member }) => member._held(true)).length > max) {
         warned = true;
         console.warn(
@@ -74,13 +88,17 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         if (onServer()) return made(key);
         const known = members.get(name);
         const now = Date.now();
-        const member = known ? known.member : asModule(() => made(key));
+        const back = known ? undefined : dropped.get(name)?.deref();
+        const member = known?.member ?? back ?? asModule(() => made(key));
+        dropped.delete(name);
         // Dropped before the component that asked for it had committed: it is the one of its key again, or the next
         // render would make another, which asks a second time. Not if another was made meanwhile.
-        if (!known) {
+        if (!known && !back) {
           let read = false;
           member._taken = () => {
             read = true;
+            // For `max: 0`: once its reader has gone too, the next one starts anew.
+            dropped.delete(name);
             if (!members.has(name)) members.set(name, { member, asked: Date.now() });
           };
           // Nothing is kept for later: it goes with its last reader, and a render that has it still takes it back.
