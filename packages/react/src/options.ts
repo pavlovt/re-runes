@@ -1,5 +1,7 @@
 // The options of the plugin: which files of the app it compiles.
 
+import { posix } from 'node:path';
+
 /** A regular expression for the path, or a path from the project's folder, also of a folder and with `*`, `**` and `{a,b}`. */
 type Pattern = string | RegExp;
 
@@ -20,8 +22,10 @@ const slashes = (path: string) => path.replaceAll('\\', '/');
 
 /** A path with `*`, `**`, `?` and `{a,b}` as the source of a regular expression. A folder stands for all that is in it. */
 function pathSource(path: string, root: string): string {
-  let written = slashes(path).replace(/^\.\//, '').replace(/\/+$/, '');
-  if (!/^(\/|[A-Za-z]:\/|\*\*)/.test(written)) written = `${slashes(root).replace(/\/+$/, '')}/${written}`;
+  let written = slashes(path);
+  if (!/^(\/|[A-Za-z]:\/|\*\*)/.test(written)) written = `${slashes(root)}/${written}`;
+  // `..` and `.` are of the path that is written, and no file has them in its own.
+  written = posix.normalize(written).replace(/\/$/, '');
   let depth = 0;
   const source = written.replace(/\*\*\/|\*\*|\*|\?|[{},]|[.+^$()|[\]\\]/g, (found) => {
     if (found === '**/') return '(?:.*/)?';
@@ -33,6 +37,7 @@ function pathSource(path: string, root: string): string {
     if (found === ',' && depth > 0) return '|';
     return found === ',' ? found : `\\${found}`;
   });
+  if (depth) throw new Error(`re-runes: a path of \`include\` or \`exclude\` has a \`{\` with no \`}\`: ${path}`);
   return `^${source}(?:/|$)`;
 }
 

@@ -214,9 +214,9 @@ function makes(value: unknown): boolean {
   if (LATER.test(node.type)) return false;
   // A field of an instance, which nobody has made yet.
   if (/^Class(Private|Accessor)?Property$/.test(node.type) && !node.static) return false;
-  if (node.type === 'CallExpression' || node.type === 'NewExpression') {
+  if (/^(Optional)?CallExpression$|^NewExpression$/.test(node.type)) {
     let callee = node.callee as Node;
-    while (callee.type === 'MemberExpression') callee = callee.object;
+    while (/^(Optional)?MemberExpression$/.test(callee.type)) callee = callee.object;
     if (!HOLDS_NOTHING.test(callee.name)) return true;
     if (callee.name === '$derived' || callee.name === '$inspect') return false;
   }
@@ -255,8 +255,14 @@ export function stateReload(scripts: Scripts) {
     apply: 'serve' as const,
     enforce: 'pre' as const,
     transform(code: string, id: string) {
-      const file = id.split('?')[0]!;
-      if (!RUNE_FILE.test(file)) return null;
+      const [file, query] = id.split('?') as [string, string?];
+      // With `?raw` or `?url` it is another module, which has the text of the file or where it is.
+      if (!RUNE_FILE.test(file) || (query && /(^|&)(raw|url|worker|sharedworker)\b/.test(query))) return null;
+      // One that says itself what becomes of its state as it runs again.
+      if (code.includes('import.meta.hot')) {
+        holding.delete(key(file));
+        return null;
+      }
       try {
         const body = scripts(code, file).map(({ ast }) => (ast as { program: Node }).program.body);
         if (makes(body)) holding.add(key(file));

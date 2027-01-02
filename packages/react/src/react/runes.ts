@@ -88,7 +88,7 @@ const DEV = process.env.NODE_ENV !== 'production';
 /**
  * In development: what the components that rendered together read of shared
  * state, and what they follow, so that a read nobody follows can be named. One
- * for the renders from the first rune scope until the commit; a custom hook
+ * for the renders from the first rune scope, or the first read outside one, until the commit; a custom hook
  * with runes is a scope of its own, so the reads are matched against all of them.
  */
 interface Session {
@@ -101,11 +101,23 @@ const warnedReads = new WeakMap<object, Set<ReadKey>>();
 
 if (DEV && !SERVER) {
   setReadHook((owner, key) => {
-    if (!session || !isRendering() || isServerRenderDispatcher()) return;
+    if (!isRendering() || isServerRenderDispatcher()) return;
+    // With no scope there is no commit to check it in.
+    session ??= openSession((own) => own.checked || warnUnfollowed(own));
     let keys = session.reads.get(owner);
     if (!keys) session.reads.set(owner, (keys = new Set()));
     keys.add(key);
   });
+}
+
+/** Ends at the commit, or else with the task that renders. */
+function openSession(ended?: (own: Session) => void): Session {
+  const own: Session = { seen: [], reads: new Map(), checked: false };
+  queueMicrotask(() => {
+    if (session === own) session = null;
+    ended?.(own);
+  });
+  return own;
 }
 
 function warnUnfollowed({ seen, reads }: Session): void {
@@ -442,12 +454,7 @@ function useRepeated(store: ScopeStore, tracked: RenderState['tracked']): Render
 
 export function useRuneScope(): RuneScope {
   const activeSession = DEV && !SERVER && !isServerRenderDispatcher();
-  if (activeSession && !session) {
-    const created = (session = { seen: [], reads: new Map(), checked: false });
-    queueMicrotask(() => {
-      if (session === created) session = null;
-    });
-  }
+  if (activeSession) session ??= openSession();
   const own = activeSession ? session : null;
   const [{ store }, rerender] = useState(() => ({ store: new ScopeStore() }));
   store.rerender = rerender;

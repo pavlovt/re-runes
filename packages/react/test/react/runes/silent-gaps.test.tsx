@@ -126,3 +126,21 @@ test('an instance that reaches a component with runes through useState and props
   expect(messages).toHaveLength(1);
   expect(messages[0]).toContain('other');
 });
+
+// The warning came only under a component with runes, so a page that `exclude` leaves out had none (review of D-20).
+test('with no runes component in the tree, it warns too', async () => {
+  function Alone() {
+    return <b>{gaps.alone}</b>;
+  }
+  render(<Alone />);
+  await act(async () => {});
+  expect(ours()).toEqual([expect.stringContaining('read `alone`')]);
+});
+
+test('a read in an event handler or a module is none of a render', async () => {
+  render(<button onClick={() => void gaps.handled}>go</button>);
+  fireEvent.click(screen.getByText('go'));
+  void gaps.handled;
+  await act(async () => {});
+  expect(ours()).toEqual([]);
+});

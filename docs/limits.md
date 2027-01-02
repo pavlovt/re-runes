@@ -4,7 +4,7 @@ What `@re-runes/react` does not do, or does differently from what you might expe
 
 ## Components that do not update (silent)
 
-In development, re-runes warns once for each state and key when a component reads shared state that it does not follow, so it will not update when it changes. It sees this only while a component with runes is rendering: a component from a package, or from a file with no runes, that renders under one and reads shared state; and an instance that reaches a component through props, `useState` or `useRef`. A component with no runes component around it, and the cases below that do not say that development warns, give no warning. There is no check in production.
+In development, re-runes warns once for each state and key when a component reads shared state that it does not follow, so it will not update when it changes. That is a component from a package, from a file that `exclude` leaves out or from a file with no runes; and an instance that reaches a component through props, `useState` or `useRef`. A `let` of a rune file that is read through a getter or a function in such a component, and the cases below that do not say that development warns, give no warning. There is no check in production.
 
 - A call inside a function given to a hook, such as `useMemo(() => getTotal(), [])`: the hook's deps decide, as in React.
 - State reached only through a `.tsx` or `.jsx` file, a package, `import()` or `require()`. Development warns when a component with runes renders around the one that reads it. Re-export state from a `.ts` file, not a `.tsx` one.

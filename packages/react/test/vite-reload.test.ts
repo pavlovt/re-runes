@@ -12,6 +12,10 @@ const files: Record<string, string> = {
     import './functions.rune.ts';
     import './views.rune.ts';
     import './alone.js';
+    import './raw.rune.ts';
+    import './raw.rune.ts?raw';
+    import './optional.rune.ts';
+    import './keeps.rune.ts';
     import.meta.hot.accept();`,
   'state.rune.ts': `
     import { $state } from '@re-runes/PKG';
@@ -32,6 +36,18 @@ const files: Record<string, string> = {
     const total = $derived(ui.rows.length);
     export const views = { get total() { return total; } };`,
   'alone.js': 'export const alone = 1;',
+  'raw.rune.ts': `
+    import { $state } from '@re-runes/PKG';
+    export const raw = $state({ rows: [] });`,
+  'optional.rune.ts': `
+    import { $state } from '@re-runes/PKG';
+    const make = () => { const rows = $state([]); return rows; };
+    export const list = make?.();`,
+  'keeps.rune.ts': `
+    import { $state } from '@re-runes/PKG';
+    export const ui = $state({ n: import.meta.hot?.data.n ?? 0 });
+    import.meta.hot?.dispose((data) => { data.n = ui.n; });
+    import.meta.hot?.accept();`,
 };
 
 let root: string;
@@ -52,6 +68,8 @@ beforeAll(async () => {
   const client = server.environments.client;
   client.hot.send = sent as never;
   for (const name of Object.keys(files)) if (name !== 'made.rune.ts') await client.transformRequest(`/${name}`);
+  // The text of a file, as a page with samples shows it, says nothing of the module.
+  await client.transformRequest('/raw.rune.ts?raw');
 });
 afterAll(async () => {
   await server?.close();
@@ -72,6 +90,8 @@ describe('C-22: an edit in the Vite dev server', () => {
   test.each([
     ['a rune file that holds state', 'state.rune.ts'],
     ['a file that one imports', 'first.js'],
+    ['one whose text is imported with `?raw` too', 'raw.rune.ts'],
+    ['one that makes its state with an optional call', 'optional.rune.ts'],
   ])('of %s reloads the page', async (_, name) => {
     expect(await save(name)).toEqual(['full-reload']);
   });
@@ -81,6 +101,7 @@ describe('C-22: an edit in the Vite dev server', () => {
     ['one with a `$derived` only', 'views.rune.ts'],
     ['a file that no rune file imports', 'alone.js'],
     ['the component itself', 'page.js'],
+    ['a rune file that carries its state over itself, with `import.meta.hot`', 'keeps.rune.ts'],
   ])('of %s is an update, as ever', async (_, name) => {
     expect(await save(name)).toEqual(['update']);
   });

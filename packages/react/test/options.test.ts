@@ -79,6 +79,12 @@ describe('a path', () => {
     ['src/(group)/[id]', 'src/(group)/[id]/page.tsx', true],
     ['src/**/a.ts', 'src/a.ts', true],
     ['src', 'other/src/a.ts', false],
+    ['.', 'src/a.ts', true],
+    ['./', 'src/a.ts', true],
+    ['././src', 'src/a.ts', true],
+    ['src/./a.ts', 'src/a.ts', true],
+    ['src/old/../a.ts', 'src/a.ts', true],
+    ['../*/src', 'src/a.ts', true],
   ])('%s and %s: %s', (path, name, expected) => {
     expect(matches(path, name)).toBe(expected);
   });
@@ -86,6 +92,10 @@ describe('a path', () => {
   test('of a file written with backslashes, and a `g` that would make every second answer wrong', () => {
     const wanted = fileFilter(plainOptions({ exclude: /src\/old\//g }, root));
     expect([1, 2, 3].map(() => wanted('C:\\app\\src\\old\\a.ts'))).toEqual([false, false, false]);
+  });
+
+  test('with a brace that is not closed is refused', () => {
+    expect(() => vite({ exclude: 'src/{a,b' })).toThrow('re-runes: a path of `include` or `exclude` has a `{` with no `}`: src/{a,b');
   });
 
   test.each([[''], [5], [{}]])('%j is refused', (pattern) => {
