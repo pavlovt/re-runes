@@ -748,7 +748,7 @@ The owner asked what `resource` lacks beside TanStack Query. The large items are
 
 Both milestones add public API of `resource`, so criterion 1 of "Before 1.0" is open until they are shipped or dropped.
 
-## Phase 12 — open bugs after the ports (2027-01-01, not started)
+## Phase 12 — open bugs after the ports (2027-01-01, started 2027-01-02)
 
 To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Chartbrew (`C-n`) and Docmost (`D-n`), which [notes/MIGRATION-REPORT.md](notes/MIGRATION-REPORT.md) sums up, and by the work after it (`R-n`, named here). Each was checked against the code of a22ffd2; what is fixed since the report is left out (D-36, D-46). The bugs of getby, the new name of torioki, are in its own `PLAN.md`.
 
@@ -756,7 +756,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 
 | # | id | severity | what | owner first | work | review |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| 1 | R-1 | **high** | A hook that throws a promise it keeps per client never leaves the Suspense fallback | no; the design is written down first | Fable, xhigh | Opus, high |
+| 1 | R-1 **fixed** | **high** | A hook that throws a promise it keeps per client never leaves the Suspense fallback | no; the design is written down first | Fable, xhigh | Opus, high |
 | 2 | C-15 (rest) | medium | An object that a function gives to a render is walked on each render | no | Opus, high | Fable, medium |
 | 3 | U-5 | medium | A computed key and `ReactiveMap.get` follow the whole object | no | Opus, xhigh | Fable, high |
 | 4 | C-22 | medium | An edit of a rune file in Vite empties its state and the page stays | yes: reload or keep | Opus, medium | none |

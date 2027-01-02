@@ -19,13 +19,14 @@ export type Kept = Map<Client, Map<string, { done: boolean; promise: Promise<voi
 export function useThrown(client: Client, url: string, kept: Kept, made: string[]) {
   'use no memo';
   const known = client.known(url);
-  // A component that suspends as it mounts has lost its state, and so its client, when React renders it again.
+  // The address whose answer is there from the start.
   if (url === 'a') return known;
   let urls = kept.get(client);
   if (!urls) kept.set(client, (urls = new Map()));
   let entry = urls.get(url);
   if (!entry) {
-    made.push(url);
+    // One that gets another client on each retry would go on for ever.
+    if (made.push(url) > 12) throw new Error('asked again and again');
     const own = { done: false, promise: Promise.resolve().then(() => void (own.done = true)) };
     urls.set(url, (entry = own));
   }

@@ -159,6 +159,17 @@ export function Throws({ kind, url, kept, made }: TokenProps & { kept: Kept }) {
   return <p>{useThrown(client, url, kept, made)}</p>;
 }
 
+/** The same where a component gives its client to another one, which throws. */
+export function GivesToThrown({ kind, url, kept, made }: TokenProps & { kept: Kept }) {
+  const client = kind === 'callable' ? callableTokens : plainTokens;
+  return <ThrowsGiven client={client} url={url} kept={kept} made={made} />;
+}
+
+function ThrowsGiven({ client, url, kept, made }: { client: Client; url: string; kept: Kept; made: string[] }) {
+  'use no memo';
+  return <p>{useThrown(client, url, kept, made)}</p>;
+}
+
 /** Hooks that make something for their client, in a component that may set state while it renders. */
 export function Makes({ kind, url, made, sets }: TokenProps & { sets: boolean }) {
   const client = kind === 'callable' ? callableTokens : plainTokens;

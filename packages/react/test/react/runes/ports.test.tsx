@@ -18,6 +18,7 @@ import {
   FamilyInList,
   FamilyInObject,
   FamilyInResult,
+  GivesToThrown,
   KeptCount,
   LateFamily,
   Makes,
@@ -248,6 +249,114 @@ describe.each(['callable', 'plain'] as const)('D-63: another address for a clien
       expect(text()).toBe('new');
       cleanup();
     }
+  });
+});
+
+// R-1: each retry got another client, so the hook found nothing that it had kept, and threw a new promise without end.
+describe.each([
+  ['callable', Throws],
+  ['plain', Throws],
+  ['callable', GivesToThrown],
+  ['plain', GivesToThrown],
+] as const)('R-1: a hook that throws a promise that it keeps for its client (%s, %o)', (kind, Component) => {
+  beforeEach(() => void Object.assign(tokens, { a: 'of a', b: 'of b', c: 'of c' }));
+  const setup = (strict = false) => {
+    const made: string[] = [];
+    const kept: Kept = new Map();
+    const show = (...urls: string[]) => {
+      const all = urls.map((url) => (
+        <Suspense key={url} fallback={<i>waiting</i>}>
+          <Component kind={kind} url={url} kept={kept} made={made} />
+        </Suspense>
+      ));
+      return strict ? <StrictMode>{all}</StrictMode> : <>{all}</>;
+    };
+    return { made, kept, show };
+  };
+  const shown = (view: ReturnType<typeof render>) => {
+    expect(view.container.querySelector('i')).toBeNull();
+    return Array.from(view.container.querySelectorAll('p'), (p) => p.textContent);
+  };
+
+  test.each([false, true])('comes back when the component suspends as it mounts (StrictMode: %s)', async (strict) => {
+    const { made, show } = setup(strict);
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(show('b'))));
+    await answered();
+    expect(shown(view)).toEqual(['of b']);
+    expect(made).toEqual(['b']);
+    // It follows what its client read.
+    await act(async () => void (tokens.b = 'new'));
+    await answered();
+    expect(shown(view)).toEqual(['new']);
+  });
+
+  test('comes back when state that the client reads changes', async () => {
+    const { made, show } = setup();
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(show('a'))));
+    await act(async () => view.rerender(show('b')));
+    await answered();
+    for (const token of ['new', 'newer']) {
+      made.length = 0;
+      await act(async () => void (tokens.b = token));
+      await answered();
+      expect(shown(view)).toEqual([token]);
+      expect(made).toEqual(['b']);
+    }
+  });
+
+  test('gets another client when that state changes while it waits', async () => {
+    const { made, kept, show } = setup();
+    let view!: ReturnType<typeof render>;
+    act(() => void (view = render(show('b'))));
+    expect(view.container.querySelector('i')).not.toBeNull();
+    act(() => void (tokens.b = 'new'));
+    await answered();
+    await answered();
+    expect(shown(view)).toEqual(['new']);
+    // What was asked for with the old token is not shown for the new one.
+    expect(made).toEqual(['b', 'b']);
+    expect(kept.size).toBe(2);
+  });
+
+  test('two that mount together ask once each, and do not follow what the other one read', async () => {
+    const { made, kept, show } = setup();
+    let view!: ReturnType<typeof render>;
+    await act(async () => void (view = render(show('b', 'c'))));
+    await answered();
+    expect(shown(view)).toEqual(['of b', 'of c']);
+    expect([...made].sort()).toEqual(['b', 'c']);
+    const before = kept.size;
+    await act(async () => void (tokens.c = 'new'));
+    await answered();
+    expect(shown(view)).toEqual(['of b', 'new']);
+    // Only the one that read it got another client. Where a child that the plugin did not rewrite makes the call,
+    // nothing says whose client it is, so both follow it until their next render.
+    const again = Component === Throws ? 0 : 1;
+    expect(made.filter((url) => url === 'b')).toHaveLength(1 + again);
+    expect(kept.size).toBe(before + 1 + again);
+    // And then no longer.
+    await act(async () => void (tokens.c = 'newer'));
+    await answered();
+    expect(made.filter((url) => url === 'b')).toHaveLength(1 + again);
+    await act(async () => void (tokens.b = 'new too'));
+    await answered();
+    expect(shown(view)).toEqual(['new too', 'newer']);
+  });
+
+  test('a mount that is thrown away leaves nothing followed', async () => {
+    const { show } = setup();
+    let view!: ReturnType<typeof render>;
+    act(() => void (view = render(show('b'))));
+    await act(async () => view.rerender(show('a')));
+    await answered();
+    let renders = 0;
+    view.rerender(<Profiler id="p" onRender={() => void renders++}>{show('a')}</Profiler>);
+    await answered();
+    renders = 0;
+    act(() => void (tokens.b = 'unseen'));
+    expect(renders).toBe(0);
   });
 });
 

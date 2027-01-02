@@ -8,7 +8,8 @@ import { join } from 'node:path';
 // and a raise still means that a package grew on purpose (DESIGN.md, "Decisions from M70").
 // Core, Vue and Angular were raised for `pages` and `keyed` (DESIGN.md, "Decisions from M71"), and React for the
 // scan of constants and the families held in objects ("Decisions after M71: what the ports of three apps found").
-const budgets = { core: 42200, react: 55500, vue: 12100, angular: 9250, transform: 12500 };
+// React again in the work on Phases 11 to 13, by what each change measured.
+const budgets = { core: 42200, react: 57000, vue: 12100, angular: 9250, transform: 12500 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {
