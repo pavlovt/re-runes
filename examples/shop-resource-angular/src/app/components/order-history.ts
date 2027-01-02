@@ -11,7 +11,7 @@ import { shop } from '../shop/instance.rune';
         @if (orders.history.loading && !orders.history.current) {
           <p>Loading…</p>
         }
-        <ul>
+        <ul [attr.aria-busy]="orders.history.previous" [style.opacity]="orders.history.previous ? 0.5 : 1">
           @for (order of orders.history.current; track order.id) {
             <li>{{ order.id }}: {{ order.total }} €</li>
           }

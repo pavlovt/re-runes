@@ -724,3 +724,64 @@ test('`next` is given the pages so far, for an API that takes an offset and give
     [last: string[], source: string, pages: readonly string[][]]
   >();
 });
+
+// D-31: after a failed `more()` and a failed refetch nothing that can be read differed.
+describe('moreError', () => {
+  async function failing(ask: (list: Pages<Page, Page[] | undefined, any>) => unknown, before?: 'old') {
+    const { held, state, fetcher, last } = library();
+    const list = pages(() => 'a', fetcher, { next });
+    const seen: unknown[] = [];
+    stops.push(effect(() => void seen.push(list.moreError)));
+    await settle();
+    state.hold = true;
+    if (before) void list.refetch();
+    void ask(list);
+    last().fail(new Error('no'));
+    await settle();
+    return { list, held, seen, last };
+  }
+
+  test('is what `more()` threw, until one succeeds', async () => {
+    const { list, seen, last } = await failing((one) => one.more());
+    expect([list.moreError, list.error, ids(list)]).toEqual([new Error('no'), new Error('no'), ['a1@1']]);
+    void list.more();
+    expect(list.moreError).toEqual(new Error('no'));
+    last().answer();
+    await settle();
+    expect([list.moreError, list.error]).toEqual([undefined, undefined]);
+    // One version for all that is read, so it also runs when `loading` changes.
+    expect(seen.filter((one, n) => !n || one !== seen[n - 1])).toEqual([undefined, new Error('no'), undefined]);
+  });
+
+  test('is not what a refetch threw', async () => {
+    const { list } = await failing((one) => one.refetch());
+    expect([list.moreError, list.error]).toEqual([undefined, new Error('no')]);
+  });
+
+  test('also of a `more()` that had to ask for the whole list', async () => {
+    const { list } = await failing((one) => one.more(), 'old');
+    expect(list.moreError).toEqual(new Error('no'));
+  });
+
+  test('a refetch that fails after it takes its place', async () => {
+    const { list, last } = await failing((one) => one.more());
+    void list.refetch();
+    last().fail(new Error('later'));
+    await settle();
+    expect([list.moreError, list.error]).toEqual([undefined, new Error('later')]);
+  });
+
+  test('ends with the source value', async () => {
+    const { fetcher, state, last } = library();
+    const name = signal('a');
+    const list = pages(() => name.get(), fetcher, { next });
+    stops.push(effect(() => void list.current));
+    await settle();
+    state.hold = true;
+    void list.more();
+    last().fail(new Error('no'));
+    await settle();
+    name.set('b');
+    expect(list.moreError).toBeUndefined();
+  });
+});

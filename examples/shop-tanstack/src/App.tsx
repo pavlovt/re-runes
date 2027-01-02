@@ -1,5 +1,6 @@
 import { CartSummary } from './components/CartSummary';
 import { CheckoutForm } from './components/CheckoutForm';
+import { Failures } from './components/Failures';
 import { Header } from './components/Header';
 import { OrderHistory } from './components/OrderHistory';
 import { ProductDetails } from './components/ProductDetails';
@@ -12,6 +13,7 @@ export function App() {
   return (
     <>
       <Header />
+      <Failures />
       <main>{selected ? <ProductDetails id={selected} /> : <ProductList />}</main>
       <CartSummary />
       <CheckoutForm />

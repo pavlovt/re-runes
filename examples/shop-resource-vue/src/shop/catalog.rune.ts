@@ -1,6 +1,7 @@
 import { $derived, $state } from '@re-runes/vue';
 import { resource, type Resource } from '@re-runes/vue/reactivity';
 import { api, type Product } from './api';
+import { requests } from './failures.rune';
 
 export class Catalog {
   // The list comes from the server. It is a resource: it has `current`, `loading` and `error`,
@@ -22,13 +23,13 @@ export class Catalog {
   // `products` is what the server already gave, if the page has it: it counts as fresh for a minute.
   constructor(products?: Product[]) {
     this.products = $state.raw(
-      resource((context) => api.products(context.signal), { initial: products, staleTime: 60_000, name: 'products' }),
+      resource((context) => api.products(context.signal), { initial: products, staleTime: 60_000, name: 'products', groups: [requests] }),
     );
     this.details = $state.raw(
       resource(
         () => this.selected,
         (id, { signal }) => api.product(id, signal),
-        { staleTime: 60_000, name: 'product details' },
+        { staleTime: 60_000, name: 'product details', groups: [requests] },
       ),
     );
   }

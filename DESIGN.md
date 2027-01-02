@@ -666,6 +666,33 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   - One for each environment of Vite, as they may resolve differently. Vite 5 does not say which it is for, and the webpack and Turbopack loaders have a file system that caches: there each file still looks for itself.
   - Tests: `follow-shared.test.ts`.
 - **`ensure()` joins, `load()` asks anew** (D-38). `load()` is documented to fetch for the source as it is now, and apps use it for that, so joining is a method of its own. `ensure()` gives a fresh answer also while another request runs, or after a refetch of it failed: it asks "is there something to show", not "what is newest". It does not join a request that `invalidate()` came after. `refetch()` gives its answer, or `undefined` and not the answer of before, so that a caller can tell. The promise of a request ends when it is aborted: a fetcher that ignores its signal held up every `load()` that it was replaced in.
+- **M72: whose data `current` is.** `previous` is a read of its own and not worked out from `loading`, since a refetch of
+  the same value is `loading` too. It is `true` only when there was data to carry:
+
+  | Case | `previous` |
+  |---|---|
+  | No `keepPrevious` | always `false` |
+  | New value with no answer, `keepPrevious` | `true`, until an answer, `set()` or `patch()` for that value, or `clear()` |
+  | The value before had no answer either | `false`: `current` is `initial` |
+  | The source is idle, `keepPrevious` | `true`: the data is of the value before |
+  | New value with a kept answer, also a stale one | `false` |
+  | The request for the new value fails | stays `true`, with `error` |
+  | `pages` | as a resource: `more()` adds to the list of the same value, so `false` |
+  | A member of `keyed` | each key is a resource of its own, so nothing is carried between them |
+  | Server, and hydration | `false`: a server has one value, and what it gave is the answer of that value |
+
+- **D-31, `moreError`.** `error` keeps what a failed `more()` threw, as before. `moreError` is the same value when the
+  request that failed was one that grew the list, so a component can put "try again" under the last row.
+- **M73, `onError` belongs to a group.** A group is already what an app names its resources with, and an option on each
+  resource would be the wiring that it is to save. It is called after `error` is written, untracked, once for each
+  request that failed and is still the newest. A group has no members on a server, and `onError` is not called there.
+- **`patch()` before the first answer keeps an entry that is stale and marked as `initial`**, so a reader still asks and
+  `dehydrate()` does not give it. It does not stop a running request, as `update()` does not.
+- **`refetchInterval` is one timer for a resource**, in what runs while it is read. A turn with a request still running
+  is skipped, and one missed in a hidden tab is made up once.
+- **A source that a render asked for and that nothing listens to is dropped after 10 seconds** (review of U-5), when the
+  same object or map has grown past twice what it held. A render cannot tell that it will be thrown away, and a timer
+  would run for each. A render that commits later than that finds another source, and renders once more.
 
 ## Build integration
 

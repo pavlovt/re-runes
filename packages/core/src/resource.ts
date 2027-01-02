@@ -54,6 +54,12 @@ export interface ResourceOptions<T> {
    */
   refetchOnReconnect?: boolean;
   /**
+   * Fetches again every so many milliseconds while something reads the resource, whatever `staleTime` is: one timer,
+   * however many readers there are. Nothing is asked for while a request still runs, or while the tab is hidden: it
+   * is then asked for once when the tab is shown again. Default: none.
+   */
+  refetchInterval?: number;
+  /**
    * Asks only while this gives `true`, such as while the page that shows the data is open. It is
    * followed like the source. While it gives `false` no request is made, by `refetch` and `load`
    * neither, the one that runs is aborted and `loading` is `false`; the answer that is kept
@@ -252,9 +258,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   readonly #keepPrevious: boolean;
   readonly #refetchOnFocus: boolean;
   readonly #refetchOnReconnect: boolean;
+  readonly #refetchInterval: number;
   // Without the `T` of the class: a private callback that takes the resource would make `Resource<User>`
   // something else than `Resource<unknown>`.
   readonly #follow: ((resource: Resource<any, any, any>) => Cleanup | void) | undefined;
+  readonly #groups: readonly ResourceGroup[];
   /** Set once the resource is made: what is given to it is no older than that. */
   readonly #isOld: ((from: any, at: number) => boolean) | undefined;
   /** With `#isOld`: a render read `loading` as `false` while nothing followed the resource. */
@@ -277,6 +285,10 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   /** The request that was launched last is for more than what is kept. */
   #grows = false;
   #error: unknown = undefined;
+  /** `#current` is the answer of another source value than `#key`, which `keepPrevious` still shows. */
+  #previous = false;
+  /** `#error` is of a request for more. */
+  #moreFailed = false;
   /** The newest write that `begin()` numbered, by source value, the last to write at the end. */
   readonly #order = new Map<Key, number>();
   /** The newest write of those that `#order` had no room for. */
@@ -336,6 +348,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#keepPrevious = options?.keepPrevious ?? false;
     this.#refetchOnFocus = options?.refetchOnFocus ?? false;
     this.#refetchOnReconnect = options?.refetchOnReconnect ?? this.#refetchOnFocus;
+    const every = options?.refetchInterval ?? 0;
+    // A longer one than a timer can hold would go off at once.
+    this.#refetchInterval = every > 0 && every < 2 ** 31 ? every : 0;
     this.#follow = options?.follow;
     this.#initial = this.#current = options?.initial;
     // Known now, so that the first start changes nothing while it is being read.
@@ -385,7 +400,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       // A Server Component makes one for its request, and renders once.
       onServer(),
     );
-    for (const group of options?.groups ?? []) {
+    this.#groups = options?.groups ?? [];
+    for (const group of this.#groups) {
       if (!(group instanceof ResourceGroup)) {
         throw new TypeError(
           `re-runes: the groups option of ${this.#name} takes what resourceGroup() gives, such as ` +
@@ -431,6 +447,17 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   get error(): unknown {
     this.#state.watch();
     return this.#fallback() || this.#unfollowed()?.moved ? undefined : this.#error;
+  }
+
+  /**
+   * With `keepPrevious`: `current` is the data of another source value than the one of now, which has no answer
+   * yet, so a list can be dimmed while another filter loads. It is `false` while the same value is asked for again
+   * (that is `loading`), and on the server and while hydrating.
+   */
+  get previous(): boolean {
+    this.#state.watch();
+    if (this.#fallback()) return false;
+    return this.#unfollowed()?.previous ?? this.#previous;
   }
 
   /**
@@ -578,8 +605,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       this.#cleared = lastWrite();
       this.#cancel();
       this.#write(() => {
-        this.#current = this.#initial;
-        this.#error = undefined;
+        this.#show(this.#initial);
         this.#loading = this.#projected();
       });
       if (this.#stopping) this.#dropped = true;
@@ -609,9 +635,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     if (options && key === undefined) return;
     this.#cancel();
     this.#write(() => {
-      this.#current = value;
-      this.#error = undefined;
-      this.#loading = false;
+      this.#show(value);
       if (typeof this.#key === 'string') this.#store(this.#key, value);
     });
   }
@@ -666,13 +690,41 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * it is given. With no answer for that source value it is not called.
    */
   update(fn: (current: T) => T, options?: { for: Source }): void {
+    this.#change(fn, options, false);
+  }
+
+  /**
+   * `update()` that also writes where no answer is kept yet: `fn` is then given `initial` (`undefined` without it), and
+   * what it returns shows until the answer comes, which the next reader asks for. A request that is running goes on
+   * and replaces what was written, with what the server knew when it was sent. So it is for a part that the next answer
+   * has as well, such as a line that was pushed; `set()` is for an answer, and drops the request.
+   */
+  patch(fn: (current: Current) => T, options?: { for: Source }): void {
+    this.#change(fn as (current: T) => T, options, true);
+  }
+
+  #change(fn: (current: T) => T, options: { for: Source } | undefined, makes: boolean): void {
     this.#state.check();
     const key = this.#written(options);
-    const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
-    if (!entry) return;
-    const next = untrack(() => fn(entry.value));
+    if (typeof key !== 'string') return;
+    const kept = this.#entries.get(key);
+    if (!kept && !makes) return;
+    const next = untrack(() => fn(kept ? kept.value : this.#initial!));
+    // What `fn` did may have dropped or replaced the answer.
+    let entry = this.#entries.get(key);
+    if (!entry) {
+      if (!makes) return;
+      // No answer of the server: it is asked for, and `dehydrate()` does not give it.
+      this.#store(key, next);
+      entry = this.#entries.get(key)!;
+      entry.stale = entry.initial = true;
+    }
     entry.value = next;
-    if (key === this.#key) this.#write(() => (this.#current = next));
+    if (key !== this.#key) return;
+    this.#write(() => {
+      this.#current = next;
+      this.#previous = false;
+    });
   }
 
   /** The key that a write is for. With no reader the source may have moved since: the current one is what it gives now. */
@@ -728,6 +780,15 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   /**
+   * For `moreError`: what a request of `_grow` threw, also one that had to ask for the whole list.
+   * @internal
+   */
+  _growError(): unknown {
+    const error = this.error;
+    return this.#moreFailed ? error : undefined;
+  }
+
+  /**
    * For the launch of a whole request: whether it takes the place of one for more, and has to ask for that too.
    * @internal
    */
@@ -780,14 +841,14 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * With no reader, the source may have moved since the last one: what shows then is
    * for the source value that it gives now, without writing anything.
    */
-  #unfollowed(): { current: T | undefined; kept: T | undefined; from: unknown; loading: boolean; moved: boolean } | undefined {
+  #unfollowed(): { current: T | undefined; previous: boolean; kept: T | undefined; from: unknown; loading: boolean; moved: boolean } | undefined {
     if (this.#stopEffect || onServer() || isHydrating() || !(this.#source || this.#when)) return undefined;
     const { key, from, on } = untrack(() => this.#evaluate());
     const moved = key !== this.#key;
     if (!moved && on === this.#on) return undefined;
     const entry = typeof key === 'string' ? this.#entries.get(key) : undefined;
     return {
-      current: !moved ? this.#current : entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial,
+      ...(moved ? this.#carried(entry) : { current: this.#current, previous: this.#previous }),
       kept: entry?.value,
       from,
       loading: on && key !== undefined && this.#isMissing(key, from),
@@ -896,14 +957,31 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #listen(): Cleanup | undefined {
     const focus = this.#refetchOnFocus;
     const reconnect = this.#refetchOnReconnect;
-    if (!(focus || reconnect) || typeof window === 'undefined') return;
+    const every = this.#refetchInterval;
+    if (!(focus || reconnect || every) || typeof window === 'undefined') return;
+    const hidden = () => document.visibilityState === 'hidden';
     const back = () => void untrack(() => this.#sync('focus'));
-    const shown = () => {
-      if (document.visibilityState !== 'hidden') back();
+    const again = () => {
+      if (!this.#request) void untrack(() => this.#sync('refetch'));
     };
-    if (focus) document.addEventListener('visibilitychange', shown);
+    /** The timer went off while the tab was hidden. */
+    let missed = false;
+    const timer = every
+      ? setInterval(() => {
+          missed = hidden();
+          if (!missed) again();
+        }, every)
+      : undefined;
+    const shown = () => {
+      if (hidden()) return;
+      if (missed) again();
+      else if (focus) back();
+      missed = false;
+    };
+    if (focus || every) document.addEventListener('visibilitychange', shown);
     if (reconnect) window.addEventListener('online', back);
     return () => {
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('online', back);
     };
@@ -990,13 +1068,28 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     if (request) untrack(() => request.controller.abort());
   }
 
+  /** `value` is of the source value of now, and nothing is asked for. */
+  #show(value: T | undefined): void {
+    this.#current = value;
+    this.#error = undefined;
+    this.#loading = this.#previous = this.#moreFailed = false;
+  }
+
+  /** What shows for a source value that has just come: its answer, or that of the value before. */
+  #carried(entry: Entry<T> | undefined): { current: T | undefined; previous: boolean } {
+    // What shows now is an answer, and not `initial`, which belongs to no source value but the first.
+    const previous = !entry && this.#keepPrevious && (this.#previous || this.#entry() !== undefined);
+    return { current: entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial, previous };
+  }
+
   /** Changes what readers see, and tells them if something differs. */
   #write(change: () => void): void {
-    const before = [this.#current, this.#loading, this.#error];
+    const seen = () => [this.#current, this.#loading, this.#error, this.#previous, this.#moreFailed];
+    const before = seen();
     change();
     // `Object.is`: a `NaN` answer written again is not a change.
     const more = this.#request?.more === true;
-    if (Object.is(before[0], this.#current) && before[1] === this.#loading && Object.is(before[2], this.#error) && more === this.#more) return;
+    if (more === this.#more && seen().every((value, n) => Object.is(value, before[n]))) return;
     this.#more = more;
     batch(() => this.#state.changed());
   }
@@ -1044,8 +1137,9 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     this.#write(() => {
       if (moved) {
         const entry = typeof key === 'string' ? this.#touch(key) : undefined;
-        this.#current = entry ? entry.value : this.#keepPrevious ? this.#current : this.#initial;
-        this.#error = undefined;
+        const { current, previous } = this.#carried(entry);
+        this.#show(current);
+        this.#previous = previous;
         this.#key = key;
       }
       const later = kind === 'clear' || kind === 'invalidate';
@@ -1109,9 +1203,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
             this.#store(key, value, seeded, sent);
             if (old) this.#entries.get(key)!.stale = true;
           }
-          this.#current = value;
-          this.#error = undefined;
-          this.#loading = false;
+          this.#show(value);
         });
       },
       (error: unknown) => {
@@ -1120,8 +1212,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#write(() => {
           // The entry keeps its data. A rejection with `undefined` would read as no error.
           this.#error = error === undefined ? this.#undefinedError() : error;
+          this.#moreFailed = grows;
           this.#loading = false;
         });
+        // On a server a group has no members.
+        const failed = this.#error;
+        if (!onServer()) untrack(() => this.#groups.forEach((group) => group._failed(failed, this.#name)));
       },
     );
     // A fetcher that does not listen to its signal may never end, and who waits goes on with what took its place.

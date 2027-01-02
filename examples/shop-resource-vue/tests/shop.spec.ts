@@ -56,6 +56,9 @@ test('the cart adds up, and is kept when the page is reloaded', async ({ page })
 
 test('a failed list can be tried again', async ({ page }) => {
   await page.goto('/?fail=products');
+  await expect(page.getByRole('alert')).toContainText('Could not load: products');
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(products(page)).toHaveCount(4);
   expect(await requests(page, 'GET /api/products')).toBe(2);
@@ -70,8 +73,13 @@ test('the order history waits for the customer, and the server applies the filte
   await expect(page.getByTestId('user')).toHaveText('Ada');
   await expect(orders(page)).toHaveText(['o1: 12 €', 'o2: 7 €']);
 
+  // The list before is dimmed, not taken away, until the next one comes.
+  const list = page.getByRole('region', { name: 'Orders' }).getByRole('list');
   await page.getByRole('button', { name: 'showing all' }).click();
+  await expect(list).toHaveAttribute('aria-busy', 'true');
+  await expect(orders(page)).toHaveCount(2);
   await expect(orders(page)).toHaveText(['o2: 7 €']);
+  await expect(list).toHaveAttribute('aria-busy', 'false');
   expect(await requests(page, 'GET /api/orders')).toBe(2);
 
   // Back to the first filter: its list was kept, and it is fresh.

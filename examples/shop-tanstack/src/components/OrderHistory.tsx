@@ -13,7 +13,7 @@ export function OrderHistory() {
     <section aria-label="Orders">
       <button onClick={() => orders.show(orders.filter === 'all' ? 'open' : 'all')}>showing {orders.filter}</button>
       {history.isPending ? <p>Loading…</p> : null}
-      <ul>
+      <ul aria-busy={history.isPlaceholderData} style={{ opacity: history.isPlaceholderData ? 0.5 : 1 }}>
         {history.data?.map((order) => (
           <li key={order.id}>
             {order.id}: {order.total} €

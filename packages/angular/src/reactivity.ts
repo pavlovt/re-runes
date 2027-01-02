@@ -173,6 +173,9 @@ function followedArgs(args: unknown[]): [never, never, never] {
   return [followed(source), args[1], options] as [never, never, never];
 }
 
+/** What is read of a resource. All of it is of one version, so `loading` stands for it. */
+const READS = /* @__PURE__ */ new Set<PropertyKey>(['current', 'loading', 'error', 'previous']);
+
 /** Server data followed by Angular: `current`, `loading` and `error` are reads, the methods are not. */
 export class Resource<T, Current extends T | undefined = T | undefined, Source = unknown> extends core.Resource<T, Current, Source> {
   constructor(fetcher: (context: core.ResourceContext) => Promise<T>, options?: core.ResourceOptions<T>);
@@ -183,7 +186,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   );
   constructor(...args: unknown[]) {
     super(...followedArgs(args));
-    return follow(this, () => this.loading, (key) => key !== 'current' && key !== 'loading' && key !== 'error');
+    return follow(this, () => this.loading, (key) => !READS.has(key));
   }
 }
 
@@ -210,8 +213,8 @@ export function resource(...args: unknown[]): core.Resource<any, any, any> {
 /** A `resource` for an HTTP client; see `bindResource` of `@re-runes/core/reactivity`. */
 export const bindResource = /* @__PURE__ */ core.bindWith(resource);
 
-/** What is read of a list of pages. All of it is of one version, so `loading` stands for it. */
-const PAGE_READS = /* @__PURE__ */ new Set<PropertyKey>(['current', 'loading', 'error', 'hasMore', 'loadingMore']);
+/** The same of a list of pages. */
+const PAGE_READS = /* @__PURE__ */ new Set<PropertyKey>(['current', 'loading', 'error', 'previous', 'hasMore', 'loadingMore', 'moreError']);
 
 /** A list that grows page by page, followed by Angular: `hasMore` and `loadingMore` are reads too. */
 export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source = unknown> extends core.Pages<P, Current, Source> {

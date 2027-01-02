@@ -80,6 +80,14 @@ export class Pages<P, Current extends P[] | undefined = P[] | undefined, Source 
   }
 
   /**
+   * What the last `more()` threw, until a later request succeeds or the source changes, so that "try again" can
+   * stand under the last row for it alone. `error` has it too, and what a `refetch()` of the list threw only that.
+   */
+  get moreError(): unknown {
+    return this._growError();
+  }
+
+  /**
    * Asks for the next page and adds it to the list, which is then as fresh as an answer. While a request for the
    * list runs, or when the list was invalidated, it asks for the whole list and one page more instead. It does
    * nothing while `hasMore` is `false`, and a second call joins the first. The promise ends when the page has

@@ -3,7 +3,7 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
-import { bindPages, keyed, pages, resource, type PageContext } from '../src/reactivity';
+import { bindPages, keyed, pages, resource, resourceGroup, type PageContext } from '../src/reactivity';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 
@@ -167,5 +167,38 @@ it('`refetchOnReconnect` asks again when the network returns, also for a list an
   window.dispatchEvent(new Event('online'));
   await settle();
   expect(asked.sort()).toEqual(['list', 'member', 'one']);
+  w.unmount();
+});
+
+it('M72, M73, D-31: a template that reads `previous` and `moreError` updates, and a group hears what failed', async () => {
+  const name = ref('a');
+  const heard: string[] = [];
+  let fails = false;
+  const app = resourceGroup('app', { onError: (error, of) => heard.push(`${of}: ${(error as Error).message}`) });
+  const List = defineComponent(() => {
+    const list = pages(
+      () => name.value,
+      async (source, { cursor = 1 }: PageContext<number>) => {
+        if (fails) throw new Error('no');
+        return { id: `${source}${cursor}`, next: cursor + 1 };
+      },
+      { next, keepPrevious: true, name: 'list', groups: [app] },
+    );
+    return () => h('div', [h('i', String(list.previous)), h('b', { onClick: () => void list.more() }, String(list.moreError))]);
+  });
+  const w = mount(List);
+  const shows = () => ['i', 'b'].map((tag) => w.find(tag).text());
+  await settle();
+  expect(shows()).toEqual(['false', 'undefined']);
+  name.value = 'b';
+  await nextTick();
+  expect(shows()).toEqual(['true', 'undefined']);
+  await settle();
+  expect(shows()).toEqual(['false', 'undefined']);
+  fails = true;
+  await w.find('b').trigger('click');
+  await settle();
+  expect(shows()).toEqual(['false', 'Error: no']);
+  expect(heard).toEqual(['list: no']);
   w.unmount();
 });

@@ -1,10 +1,19 @@
-import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { failures } from './failures.rune';
 import { shop } from './instance.rune';
 
 // No retries, so that a failed request shows its error at once, as it does in the other example. The other
 // defaults stay, among them refetching a stale query when the window gets focus: the other example does not.
-export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+  // One place for every query that failed, so no component watches for errors on its own.
+  queryCache: new QueryCache({
+    onError: (_error, query) => {
+      failures.message = `Could not load: ${query.queryKey[0]}`;
+    },
+  }),
+});
 
 export const productsQuery = queryOptions({
   queryKey: ['products'],
@@ -31,6 +40,8 @@ export const ordersQuery = (userId: string, filter: 'all' | 'open') =>
     queryKey: ['orders', userId, filter],
     queryFn: ({ signal }) => api.orders(filter, signal),
     staleTime: 30_000,
+    // The list of the filter before stays while the next one loads, and never the one of another user.
+    placeholderData: (previous, query) => (query?.queryKey[1] === userId ? previous : undefined),
   });
 
 // Who is signed in is server data here, so it is a query, and signing in and out are mutations.

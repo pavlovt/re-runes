@@ -59,8 +59,14 @@ export interface ResourceGroupOptions {
    * when it is restored, as with `clearOnRestore`.
    */
   tabs?: string;
+  /**
+   * Called for each request of a resource of the group that failed, with what it threw and the name of the
+   * resource: one place for a message, a log or a sign-out. It is not called for a request that was replaced or given
+   * up, and never on a server, where a loader has `load({ throw: true })`. `error` of the resource is set before it.
+   * What it throws is reported with `console.error`.
+   */
+  onError?: (error: unknown, name: string) => void;
 }
-
 
 /** The groups of a resource: one that only its members know must live as long as they do, to hear. */
 const joined = new WeakMap<Member, ResourceGroup[]>();
@@ -127,9 +133,11 @@ export class ResourceGroup {
 
   /** Tells the other tabs of a `clear()`. */
   readonly #tell: (() => void) | undefined;
+  readonly #onError: ResourceGroupOptions['onError'];
 
   constructor(name: string, options?: ResourceGroupOptions) {
     this.name = name;
+    this.#onError = options?.onError;
     const tabs = options?.tabs;
     if (tabs !== undefined && (typeof tabs !== 'string' || !tabs)) {
       throw new TypeError(
@@ -152,6 +160,18 @@ export class ResourceGroup {
     this.#members.add(ref);
     this.#gone.register(member, ref);
     if (this.#tell) joined.set(member, [...(joined.get(member) ?? []), this]);
+  }
+
+  /**
+   * A request of the member `name` failed: not for apps.
+   * @internal
+   */
+  _failed(error: unknown, name: string): void {
+    try {
+      this.#onError?.(error, name);
+    } catch (failure) {
+      console.error(`re-runes: onError of the group "${this.name}" threw.`, failure);
+    }
   }
 
   /**

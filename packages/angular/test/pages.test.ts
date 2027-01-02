@@ -3,7 +3,7 @@
 import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { bindPages, keyed, pages, resource, type PageContext } from '../src/reactivity.ts';
+import { bindPages, keyed, pages, resource, resourceGroup, type PageContext } from '../src/reactivity.ts';
 
 beforeEach(() => {
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
@@ -145,4 +145,42 @@ it('`max: 0` drops what was never read, and what was read stays and is named (D-
   expect(String(warn.mock.calls[0]![0])).toContain('more than 0 resources that were read');
   now.mockRestore();
   warn.mockRestore();
+});
+
+const filter = signal('a');
+const heard: string[] = [];
+let fails = false;
+let release = () => {};
+const app = resourceGroup('app', { onError: (error, of) => heard.push(`${of}: ${(error as Error).message}`) });
+
+@Component({ selector: 'app-dimmed', template: `{{ list.previous }} {{ list.moreError ? 'failed' : 'fine' }}` })
+class Dimmed {
+  list = pages(
+    () => filter(),
+    async (source, { cursor = 1 }: PageContext<number>) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      if (fails) throw new Error('no');
+      return `${source}${cursor}`;
+    },
+    { next: () => 2, keepPrevious: true, name: 'list', groups: [app] },
+  );
+}
+
+it('M72, M73, D-31: a template that reads `previous` and `moreError` updates, and a group hears what failed', async () => {
+  const fixture = TestBed.createComponent(Dimmed);
+  fixture.autoDetectChanges();
+  const { list } = fixture.componentInstance;
+  await shows(fixture, 'false fine');
+  release();
+  await vi.waitFor(() => expect(list.current).toEqual(['a1']));
+  filter.set('b');
+  await shows(fixture, 'true fine');
+  release();
+  await shows(fixture, 'false fine');
+  fails = true;
+  const more = list.more();
+  release();
+  await more;
+  await shows(fixture, 'false failed');
+  expect(heard).toEqual(['list: no']);
 });
