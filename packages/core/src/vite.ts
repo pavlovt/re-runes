@@ -199,3 +199,84 @@ export function ownRunes(own: string, framework: string, scripts: Scripts) {
     },
   };
 }
+
+const RUNE_FILE = /\.rune\.[cm]?[jt]sx?$/;
+/** Calls that hold nothing an app could lose, or that only wrap a component. */
+const HOLDS_NOTHING = /^(\$derived|\$inspect|memo|forwardRef|lazy|Object|Symbol|Math|JSON|Number|String|Boolean|BigInt|RegExp|Date|URL)$/;
+/** What runs later, or not at all. */
+const LATER = /^(Import|TS(?!As|Satisfies|NonNull|Instantiation|TypeAssertion))|Function|^ObjectMethod$|^Class(Private)?Method$|^ObjectTypeProperty$/;
+
+/** Whether a part of a module calls something as the module runs, so that what it keeps is made anew when it runs again. */
+function makes(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(makes);
+  if (!value || typeof (value as Node).type !== 'string') return false;
+  const node = value as Node;
+  if (LATER.test(node.type)) return false;
+  // A field of an instance, which nobody has made yet.
+  if (/^Class(Private|Accessor)?Property$/.test(node.type) && !node.static) return false;
+  if (node.type === 'CallExpression' || node.type === 'NewExpression') {
+    let callee = node.callee as Node;
+    while (callee.type === 'MemberExpression') callee = callee.object;
+    if (!HOLDS_NOTHING.test(callee.name)) return true;
+    if (callee.name === '$derived' || callee.name === '$inspect') return false;
+  }
+  return Object.entries(node).some(([key, child]) => child && typeof child === 'object' && key !== 'loc' && !key.endsWith('Comments') && makes(child));
+}
+
+interface GraphModule {
+  file: string | null;
+  isSelfAccepting?: boolean;
+  importers: Set<GraphModule>;
+  acceptedHmrDeps: Set<GraphModule>;
+}
+
+/**
+ * The Vite plugin that reloads the page where an update would only empty it. A rune file that runs again has its
+ * initial state, and the components that show it stay as they are: what the app loaded once is gone with nothing to
+ * say so. So an edit that has a rune file with state run again, its own or one of a file that it imports, is a reload.
+ */
+export function stateReload(scripts: Scripts) {
+  const key = (file: string) => file.replaceAll('\\', '/').replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
+  /** The rune files that hold state, as they were last served. */
+  const holding = new Set<string>();
+
+  const runsAgain = (modules: Iterable<GraphModule>): boolean => {
+    const seen = new Set(modules);
+    for (const module of seen) {
+      if (module.file && holding.has(key(module.file))) return true;
+      if (module.isSelfAccepting) continue;
+      for (const importer of module.importers) if (!importer.acceptedHmrDeps.has(module)) seen.add(importer);
+    }
+    return false;
+  };
+
+  return {
+    name: 're-runes:reload',
+    apply: 'serve' as const,
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      const file = id.split('?')[0]!;
+      if (!RUNE_FILE.test(file)) return null;
+      try {
+        const body = scripts(code, file).map(({ ast }) => (ast as { program: Node }).program.body);
+        if (makes(body)) holding.add(key(file));
+        else holding.delete(key(file));
+      } catch {
+        // Whoever compiles it says so. What was served before still counts.
+      }
+      return null;
+    },
+    // Vite 6 and later, for each environment: on a server the module simply runs again.
+    hotUpdate(this: any, { modules }: { modules: GraphModule[] }): [] | undefined {
+      if (this.environment.name !== 'client' || !runsAgain(modules)) return;
+      this.environment.hot.send({ type: 'full-reload' });
+      return [];
+    },
+    // Vite 5.
+    handleHotUpdate({ modules, server }: { modules: GraphModule[]; server: any }): [] | undefined {
+      if (!runsAgain(modules)) return;
+      server.ws.send({ type: 'full-reload' });
+      return [];
+    },
+  };
+}

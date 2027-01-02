@@ -759,7 +759,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 1 | R-1 **fixed** | **high** | A hook that throws a promise it keeps per client never leaves the Suspense fallback | no; the design is written down first | Fable, xhigh | Opus, high |
 | 2 | C-15 (rest) | medium | An object that a function gives to a render is walked on each render | no | Opus, high | Fable, medium |
 | 3 | U-5 | medium | A computed key and `ReactiveMap.get` follow the whole object | no | Opus, xhigh | Fable, high |
-| 4 | C-22 | medium | An edit of a rune file in Vite empties its state and the page stays | yes: reload or keep | Opus, medium | none |
+| 4 | C-22 **fixed** | medium | An edit of a rune file in Vite empties its state and the page stays | yes: reload or keep | Opus, medium | none |
 | 5 | D-20 (rest) | medium | No file or folder can be left out of the compiler | yes: the option's name | Sonnet, medium | Opus, medium |
 | 6 | D-21 | medium | The scan of imports makes tests that load an app slow | no | Opus, high | Opus, medium |
 | 7 | D-38 | medium | Two `load()` at once are two requests | yes: see `ensure()` in Phase 13 | Sonnet, high | Opus, medium |

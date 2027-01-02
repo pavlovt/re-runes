@@ -49,3 +49,5 @@ The runtime is about 4 kB gzipped for a component with state and about 7 kB if y
 ### Is state kept during Fast Refresh?
 
 Yes for components, except that adding or removing a hook starts the component over, as in plain React.
+
+An edit of a rune file that holds state (`export const ui = $state(...)`), or of a file that it imports, reloads the page in Vite. The file runs again with its initial state, so an update would leave the page without what it had loaded. A rune file with only functions, classes and `$derived` is updated as usual. Next.js has no such reload: reload the page yourself after such an edit.

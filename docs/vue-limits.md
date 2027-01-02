@@ -14,6 +14,7 @@ What `@re-runes/vue` does not do, or does differently from what you might expect
 - A file is changed only if it imports from `@re-runes/vue`.
 - A file imported with a query of your own (`./work.ts?name`) is not compiled, and a rune in it throws. Put the runes in a `*.rune.ts` file that it imports.
 - Source maps are produced and have not been checked in a browser.
+- In the Vite dev server, an edit of a rune file that holds state, or of a file that it imports, reloads the page. The file runs again with its initial state, and an update would leave the page without what it had loaded.
 
 ## In code
 

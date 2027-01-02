@@ -1,5 +1,5 @@
 // The plugin for Vite, and so for Nuxt: `plugins: [reRunes(), vue()]`.
-import { ownRunes, terminalWarnings, type Scripts } from '@re-runes/core/vite';
+import { ownRunes, stateReload, terminalWarnings, type Scripts } from '@re-runes/core/vite';
 import { langOf, parseScript } from '@re-runes/transform';
 import { babelParse, parse } from 'vue/compiler-sfc';
 import { GUARDED, PACKAGE, RuneError, transform, type TransformResult } from './transform.ts';
@@ -64,7 +64,7 @@ const scripts: Scripts = (code, file) => {
 
 /** Goes into Vite's `plugins`. How many plugins these are, and what each does, may change. */
 export default function reRunes(): { name: string }[] {
-  return [ownRunes(PACKAGE, 'vue', scripts), compiler(), lists(), terminalWarnings()];
+  return [ownRunes(PACKAGE, 'vue', scripts), stateReload(scripts), compiler(), lists(), terminalWarnings()];
 }
 
 // The import of a compiled template, on one line.

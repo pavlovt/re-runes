@@ -645,6 +645,11 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   - A drop between a render and its commit: that render read `loading: false`. `#settled` remembers it, and the start then tells the readers.
   - Not asked on a server, nor for what hydration shows, and only once the resource is made: the HTML has to match, and the server's client has dropped nothing of this page's.
   - It is not an option of `resource()`: `bindResource` hands it over as `_isOld`, which is in no public type. What it throws is written to the console, and it is read with nothing followed. Not in the hostile matrix: no new way to follow state. Tests: "isOld" in core's `resource-client.test.ts`, U-22 in `runes/ports.test.tsx`.
+- **An edit of a rune file with state is a full reload in Vite** (C-22). Keeping the state over the update would have to match variables whose shape the edit has just changed, and a wrong match is worse than a reload. `stateReload` in `@re-runes/core/vite` serves React and Vue.
+  - A file holds state if something in it calls a function as the module runs (`$state(...)`, `keyed(...)`, `createStore()`), apart from a few that hold nothing. Too much is a reload, and too little is lost data with no message.
+  - A plain file that such a file imports counts too, as an edit of it has the rune file run again. The search goes up the importers and stops where a module accepts the update itself.
+  - Only the browser's modules: on a server the module simply runs again. Next.js gives a loader no such hook, and the docs say so.
+  - Tests: `vite-reload.test.ts` in React and Vue, with a real dev server.
 
 ## Build integration
 
