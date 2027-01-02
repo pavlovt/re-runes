@@ -3,7 +3,7 @@
 // change to it, and effects and deriveds of the parts that they read.
 
 import { batch, isTracking, signal, Signal } from './graph';
-import { COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './proxy';
+import { ASKED, COPY, frozenSnapshot, reactiveInstance, snapshotMode, stateOf, unview } from './proxy';
 /** What code sees of a value that is held: a snapshot of state, during render. */
 const shown = <T>(value: T): T => (snapshotMode() ? frozenSnapshot(value) : value);
 
@@ -34,10 +34,13 @@ class Keys<K> {
   private readonly signals = new Map<K, Signal<number>>();
 
   track(key: K): void {
-    if (!isTracking()) return;
+    if (isTracking()) this.of(key).get();
+  }
+
+  of(key: K): Signal<number> {
     let s = this.signals.get(key);
     if (!s) this.signals.set(key, (s = new KeySignal(this.signals, key)));
-    s.get();
+    return s;
   }
 
   bump(key: K): void {
@@ -196,6 +199,15 @@ export class ReactiveMap<K, V> extends Map<K, V> {
     super.forEach((value, key) => fn.call(thisArg, shown(value), shown(key), this));
   }
 
+  [ASKED](keys: readonly unknown[], size: boolean): [Signal<number>, unknown][] | null {
+    if (this.constructor !== ReactiveMap) return null;
+    const found = keys.map((key): [Signal<number>, unknown] => {
+      const held = stateOf(key) as K;
+      return [this.#keys.of(held), super.get(held)];
+    });
+    return size ? [...found, [this.#members, undefined]] : found;
+  }
+
   [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Map<unknown, unknown> {
     const out = new Map<unknown, unknown>();
     keep(out);
@@ -325,6 +337,12 @@ export class ReactiveSet<T> extends Set<T> {
       const seen = shown(value);
       fn.call(thisArg, seen, seen, this);
     });
+  }
+
+  [ASKED](keys: readonly unknown[], size: boolean): [Signal<number>, unknown][] | null {
+    if (this.constructor !== ReactiveSet) return null;
+    const found = keys.map((key): [Signal<number>, unknown] => [this.#keys.of(stateOf(key) as T), undefined]);
+    return size ? [...found, [this.#members, undefined]] : found;
   }
 
   [COPY](visit: (value: unknown) => unknown, keep: (copy: object) => void): Set<unknown> {

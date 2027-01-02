@@ -3,10 +3,24 @@
 import { use } from 'react';
 import { $derived, $effect, useFactory } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { brief, Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
+import { brief, byKey, Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
+
+/** State that is read by a key that the component is given. */
+export function ComputedKeyReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const n = (shared as Record<string, number>)[of] ?? 0;
+  useMaybeSlow(id, n, slow);
+  return <p data-reader="computedKey">{n}</p>;
+}
+
+export function MapKeyReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  useMaybeSlow(id, byKey.get(of) ?? 0, slow);
+  return <p data-reader="mapKey">{byKey.get(of) ?? 0}</p>;
+}
 
 /** What the effect readers last saw, by id. */
 export const effects: Record<string, number> = {};

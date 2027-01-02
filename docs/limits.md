@@ -33,7 +33,9 @@ In development, re-runes warns once for each state and key when a component read
 ## Rendering
 
 - A component re-renders for state it declares even if it only reads it in handlers.
-- A change anywhere inside a key of a shared object re-renders every component that reads that key; one that passes the object on, spreads it or reads a getter of it re-renders for any change. `memo` children skip unchanged parts.
+- A change anywhere inside a key of a shared object re-renders every component that reads that key; one that passes the object on, spreads it or reads a getter of it re-renders for any change.
+- A computed key (`record[id]`, `map.get(id)`, `map.has(id)`, `set.has(id)`) is followed alone only when the component knows it from the start: a prop or a field of one (`row.id`), a constant, a variable declared in the component's body before its first `return`, or a template of these. For a key from a loop, from other state (`record[ui.id]`), from an import or from `ref.current`, the component re-renders for any change of the object or the map. To narrow it, give the key to a child as a prop.
+- An array is always followed whole. `memo` children skip unchanged parts.
 - A `$derived` in a component that uses a value declared below it is computed again on every render, unless it is assigned somewhere (then that is a compile error).
 
 - A write outside a DOM event and `flushSync` (in a timer, after an `await`, in a `useEffect`, or in a callback of a `WebSocket` or an observer) is rendered in a task of its own, as `setState` is there, and not before the next microtask. If React is rendering a transition (a route change, in most routers), the components on the screen show the write when that transition has rendered. Two such writes with only an `await` between them can come in one render. `flushSync(() => { ... })` renders the writes inside it at once; it leaves one that was made before it, as it leaves a `setState`. So a test that looks at the page right after such a write, or after `flushSync(() => {})`, has to wait: with `act`, or `findBy` and `waitFor` of Testing Library.

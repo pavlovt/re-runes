@@ -58,7 +58,7 @@ test('an object: only the components that read the changed key', () => {
   });
 
   fireEvent.click(screen.getByRole('button', { name: /add in/ }));
-  expect(rendered()).toEqual(['computed', 'count', 'whole']);
+  expect(rendered()).toEqual(['count', 'whole']);
   expect(text('count')).toBe('1');
 
   act(() => void (app.theme = 'dark'));
@@ -68,7 +68,7 @@ test('an object: only the components that read the changed key', () => {
 
   // Inside what a key holds.
   act(() => void (app.user!.name = 'grace'));
-  expect(rendered()).toEqual(['computed', 'count', 'user', 'whole']);
+  expect(rendered()).toEqual(['count', 'user', 'whole']);
   expect(text('user')).toBe('grace');
 
   // The key itself, through a method.
@@ -80,7 +80,7 @@ test('an object: only the components that read the changed key', () => {
   expect(text('user')).toBe('lin');
   rendered();
   act(() => void (app.user!.name = 'max'));
-  expect(rendered()).toEqual(['computed', 'count', 'user', 'whole']);
+  expect(rendered()).toEqual(['count', 'user', 'whole']);
   expect(text('user')).toBe('max');
 });
 

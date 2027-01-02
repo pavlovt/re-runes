@@ -977,13 +977,25 @@ export function proxyVersion(value: unknown): Signal<number> | undefined {
   return metaOf(value)?.version;
 }
 
+/** A collection that tells for a key what to follow, and what it holds for it. Null for one of an app's own class. */
+export const ASKED = Symbol('asked');
+export interface AsksKeys {
+  [ASKED](keys: readonly unknown[], size: boolean): [Source<unknown>, unknown][] | null;
+}
+
 /**
  * What changes when one of `keys` of `value` changes, or anything below it: the
  * key's own signal and the version of what it holds. Null when that cannot be
  * told, so that all of `value` has to be followed: an array, a getter or a
  * method (which may read any key), a `$derived` field, a reactive built-in.
+ * `asked` is what its `get` and `has` are called with, if that is all that they
+ * are for: a `ReactiveMap` or a `ReactiveSet` has a source for each.
  */
-export function keySources(value: unknown, keys: readonly string[]): Source<unknown>[] | null {
+export function keySources(
+  value: unknown,
+  keys: readonly unknown[],
+  asked?: readonly unknown[],
+): Source<unknown>[] | null {
   const meta = metaOf(value);
   if (!meta || Array.isArray(meta.target)) return null;
   const out: Source<unknown>[] = [];
@@ -993,7 +1005,19 @@ export function keySources(value: unknown, keys: readonly string[]): Source<unkn
     // What its getters read. A server renders once, and follows nothing.
     else if (!SERVER && hasGetters(held)) out.push(getterView(held));
   };
-  for (const key of keys) {
+  if (ASKED in meta.target) {
+    if (!asked || !keys.every((key) => key === 'get' || key === 'has' || key === 'size')) return null;
+    const sources = (meta.target as AsksKeys)[ASKED](asked, keys.includes('size'));
+    for (const [source, held] of sources ?? []) {
+      out.push(source);
+      below(held);
+    }
+    return sources && out;
+  }
+  for (const given of keys) {
+    // An object would be made a text here, and once more where it is used.
+    if (typeof given === 'object' || typeof given === 'function' || typeof given === 'symbol') return null;
+    const key = String(given);
     if (meta.fields) {
       const source = meta.fields.get(key);
       if (!(source instanceof FieldSignal)) return null;

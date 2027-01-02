@@ -57,7 +57,7 @@ import {
   inParameters,
   returns,
   addKeys,
-  keysArgument,
+  keysArguments,
   inEventHandler,
   inHookCallback,
   componentName,
@@ -1382,6 +1382,8 @@ class Transform {
     reads: { path: NodePath<t.Identifier>; name: string }[],
     memberTags: { path: NodePath<t.JSXIdentifier>; name: string }[],
   ): void {
+    // What is rewritten where it is read, or may be state: not a key that is known.
+    const isState = (binding: Binding) => this.runes.has(binding) || binding.kind === 'module';
     const add = (binding: Binding) => {
       const declaration = this.runes.get(binding);
       const moduleLevel = binding.scope === this.program.scope;
@@ -1412,7 +1414,7 @@ class Transform {
         if (path.isJSXIdentifier()) {
           if (path.parentPath.isJSXMemberExpression() && path.key === 'object') {
             const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
-            if (route) addKeys(unit!, binding, path);
+            if (route) addKeys(unit!, binding, path, isState);
             memberTags.push({ path, name });
             continue;
           }
@@ -1424,7 +1426,7 @@ class Transform {
         }
         const name = route ? this.routedName(unit!, binding) : binding.identifier.name;
         if (route && call) unit!.called.add(binding);
-        else if (route) addKeys(unit!, binding, path);
+        else if (route) addKeys(unit!, binding, path, isState);
         reads.push({ path: path as NodePath<t.Identifier>, name });
       }
     };
@@ -2016,14 +2018,19 @@ class Transform {
       ]),
     ];
     for (const [binding, name] of unit.routed) {
-      statements.push(
+      const { args, after } = keysArguments(unit, binding);
+      const body = node.body.body;
+      const to = after ? { list: body, at: body.indexOf(after) + 1 } : { list: statements, at: statements.length };
+      to.list.splice(
+        to.at,
+        0,
         t.variableDeclaration('const', [
           t.variableDeclarator(
             t.identifier(name),
             t.callExpression(this.hook(unit.called.has(binding) ? 'useModuleFunction' : 'useModuleRune'), [
               t.cloneNode(scope),
               t.identifier(binding.identifier.name),
-              ...keysArgument(unit, binding),
+              ...args,
             ]),
           ),
         ]),

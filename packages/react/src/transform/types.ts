@@ -20,6 +20,20 @@ export interface Effect {
 }
 
 /** A component or custom hook declared at the top level of the file. */
+export interface KeysRead {
+  names: Set<string>;
+  /** Those that are computed, as in `record[id]`. */
+  computed: KnownKey[];
+  /** What `get` and `has` are called with, or null if that is not known of each use of them. */
+  asked: KnownKey[] | null;
+}
+
+/** A key that is the same where the scope of a component begins, or after one of its declarations. */
+export interface KnownKey {
+  node: t.Expression;
+  after: NodePath<t.VariableDeclaration> | null;
+}
+
 export interface Unit {
   name: string;
   fn: NodePath<t.Function>;
@@ -32,9 +46,9 @@ export interface Unit {
   called: Set<Binding>;
   /**
    * The keys it reads of each while rendering, or null when it may read any: it
-   * passes the value on, iterates it, or reads a key that is not written out.
+   * passes the value on, iterates it, or reads a key that is not known in time.
    */
-  keys: Map<Binding, Set<string> | null>;
+  keys: Map<Binding, KeysRead | null>;
   used: boolean;
 }
 

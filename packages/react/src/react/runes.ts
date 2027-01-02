@@ -148,6 +148,7 @@ interface HandleEntry {
 }
 
 interface KeyedHandleEntry {
+  sources: readonly Source<unknown>[];
   versions: number[];
   handle: unknown;
 }
@@ -404,11 +405,8 @@ class ScopeStore implements Subscriber {
     for (const [key, entry] of render.handles) {
       this.handles.set(key, entry);
     }
-    for (const [key, map] of render.keyedHandles) {
-      let target = this.keyedHandles.get(key);
-      if (!target) this.keyedHandles.set(key, (target = new Map()));
-      for (const [k, entry] of map) target.set(k, entry);
-    }
+    // In place of those of the last render, so that keys which come and go do not pile up.
+    for (const [key, map] of render.keyedHandles) this.keyedHandles.set(key, map);
     const seen = new Map(render.direct);
     for (const calls of this.calls.values()) {
       for (const [source, version] of calls.read) seen.set(source, version);
@@ -579,16 +577,17 @@ function handleFor<H>(scope: RuneScope, key: object, a: number, b: number, creat
   return handle;
 }
 
-function keysKey(keys: readonly string[]): string {
+function keysKey(keys: readonly unknown[]): string {
   if (keys.length === 0) return '';
-  if (keys.length === 1) return `\x01${keys[0]!}`;
+  if (keys.length === 1) return `\x01${String(keys[0])}`;
   return JSON.stringify(keys);
 }
 
 function handleForSources<H>(
   scope: RuneScope,
   key: object,
-  keys: readonly string[],
+  keys: readonly unknown[],
+  sources: readonly Source<unknown>[],
   versions: number[],
   create: () => H,
 ): H {
@@ -599,7 +598,8 @@ function handleForSources<H>(
   if (
     known &&
     known.versions.length === versions.length &&
-    known.versions.every((v, i) => v === versions[i])
+    // A key that nobody read for a while has another source, which counts from the start.
+    known.versions.every((v, i) => v === versions[i] && known.sources[i] === sources[i])
   ) {
     if (render) {
       let map = render.keyedHandles.get(key);
@@ -609,7 +609,7 @@ function handleForSources<H>(
     return known.handle as H;
   }
   const handle = create();
-  const entry: KeyedHandleEntry = { versions, handle };
+  const entry: KeyedHandleEntry = { sources, versions, handle };
   if (render) {
     let map = render.keyedHandles.get(key);
     if (!map) render.keyedHandles.set(key, (map = new Map()));
@@ -778,21 +778,23 @@ export function useWritableDerivedRune<T>(
 /**
  * For state declared outside the component. React Compiler treats module-level
  * bindings as constants, so it has to reach the component through a hook.
- * `keys`, when given, are all that the component reads of it while rendering.
+ * `keys`, when given, are all that the component reads of it while rendering, and `asked` all that
+ * it calls its `get` and `has` with.
  */
 export function useModuleRune<T>(scope: RuneScope, value: Signal<T>): StateRune<T>;
 export function useModuleRune<T>(scope: RuneScope, value: Source<T>): DerivedRune<T>;
-export function useModuleRune<T>(scope: RuneScope, value: T, keys?: readonly string[]): DerivedRune<T>;
+export function useModuleRune<T>(scope: RuneScope, value: T, keys?: readonly unknown[], asked?: readonly unknown[]): DerivedRune<T>;
 export function useModuleRune(
   scope: RuneScope,
   value: unknown,
-  keys?: readonly string[],
+  keys?: readonly unknown[],
+  asked?: readonly unknown[],
 ): DerivedRune<unknown> {
-  const handle = useModuleValue(scope, value, keys);
+  const handle = useModuleValue(scope, value, keys, asked);
   return recorderOf(scope, value)?.handleOf(handle) ?? handle;
 }
 
-function useModuleValue(scope: RuneScope, value: unknown, keys?: readonly string[]): DerivedRune<unknown> {
+function useModuleValue(scope: RuneScope, value: unknown, keys?: readonly unknown[], asked?: readonly unknown[]): DerivedRune<unknown> {
   if (value instanceof Signal) return useSignal(scope, value);
   if (value instanceof Computed) {
     let derived = moduleDerived.get(value);
@@ -819,17 +821,14 @@ function useModuleValue(scope: RuneScope, value: unknown, keys?: readonly string
   const deep = proxyVersion(value);
   let below = -1;
   if (deep) {
-    // Only the keys it reads, when they can be told apart; otherwise all of it.
-    const sources = keys ? keySources(value, keys) : null;
+    // Only the keys it reads, when they can be told apart; otherwise all of it. Not on a server, which follows nothing:
+    // each has a source, and a visitor may ask for any key.
+    const sources = keys && scope.store && !onServer() ? keySources(value, keys, asked) : null;
     if (sources) {
       const versions = sources.map((source) => register(scope, source));
-      if (scope.store) {
-        return handleForSources(scope, value as object, keys!, versions, () => new Handle<unknown>(null, value));
-      }
-      below = deep.version;
-    } else {
-      below = register(scope, deep);
+      return handleForSources(scope, value as object, keys!, sources, versions, () => new Handle<unknown>(null, value));
     }
+    below = register(scope, deep);
   }
   const create = () => new Handle<unknown>(null, value);
   if ((typeof value !== 'object' || value === null) && typeof value !== 'function') {
@@ -1176,7 +1175,8 @@ function unmountedOf({ type }: ScopeStore): Unmounted {
 }
 
 /** Not on a server, where the next component to ask may belong to another visitor. */
-const isUnmounted = (store: ScopeStore) => store.commits === 0 && !SERVER && !isServerRenderDispatcher();
+const onServer = () => SERVER || isServerRenderDispatcher();
+const isUnmounted = (store: ScopeStore) => store.commits === 0 && !onServer();
 
 function makeWrapped(store: ScopeStore, key: object): { wrapped: object; recording?: Recording } {
   if (typeof key !== 'function') return { wrapped: new Recorder(store, key) };

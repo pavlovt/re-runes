@@ -1,6 +1,6 @@
 // State for the hostile matrix (runes/hostile.test.tsx): one value that every kind of reader follows.
 import { $derived, $effect, $state } from '@re-runes/react';
-import { createSubscriber, keyed, persisted, resource } from '@re-runes/react/reactivity';
+import { createSubscriber, keyed, persisted, ReactiveMap, resource } from '@re-runes/react/reactivity';
 
 export const shared = $state({ n: 0 });
 
@@ -59,6 +59,12 @@ export const brief = keyed(memberOf, { max: 0 });
 export const holders = { page: { user: members } };
 export const membersOf = () => members;
 
+/** `shared.n` by its key in a map. */
+export const byKey = new ReactiveMap([['n', 0]]);
+$effect.root(() => {
+  $effect(() => void byKey.set('n', shared.n));
+});
+
 /** What each kind of reader shows for a value of `n`. */
 export const shows = {
   module: (n: number) => n,
@@ -73,11 +79,14 @@ export const shows = {
   memberFromCall: (n: number) => n,
   memberBrief: (n: number) => n,
   call: (n: number) => n,
+  computedKey: (n: number) => n,
+  mapKey: (n: number) => n,
 } as const;
 
 export const theme = persisted('hostile-theme', 'light');
 
 export function reset() {
   shared.n = 0;
+  byKey.set('n', 0);
   for (const member of [...members.values(), ...brief.values()]) member.set(0);
 }

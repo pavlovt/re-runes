@@ -4,7 +4,7 @@
 import type { Binding, NodePath, Scope } from '@babel/traverse';
 import * as t from '@babel/types';
 import { HOOK_NAME, COMPONENT_NAME } from './names.ts';
-import type { Unit } from './types.ts';
+import type { KeysRead, KnownKey, Unit } from './types.ts';
 
 /** Gives a new node the position of the one it stands for, for source maps. */
 export function located<T extends t.Node>(node: T, from: t.Node): T {
@@ -404,45 +404,120 @@ export function returns(node: t.Node): boolean {
  * Notes which keys of a module binding this reference reads. A read inside an
  * event handler (`onClick={() => …}`) does not count: it is not part of rendering.
  */
-export function addKeys(unit: Unit, binding: Binding, path: NodePath): void {
-  const read = keysRead(path);
+export function addKeys(unit: Unit, binding: Binding, path: NodePath, isState: (binding: Binding) => boolean): void {
   const known = unit.keys.get(binding);
   if (known === null) return;
-  if (read === null) {
-    unit.keys.set(binding, null);
-    return;
-  }
-  const keys = known ?? new Set<string>();
-  for (const key of read) keys.add(key);
-  unit.keys.set(binding, keys);
+  const keys = known ?? { names: new Set(), computed: [], asked: [] };
+  unit.keys.set(binding, readKeys(path, keys, (key) => knownKey(key, unit, isState)) ? keys : null);
 }
 
-/** The keys a reference reads, or null when it may read any. */
-function keysRead(path: NodePath): string[] | null {
+const addKey = (to: KnownKey[], key: KnownKey) => {
+  if (!to.some((one) => t.isNodesEquivalent(one.node, key.node))) to.push(key);
+};
+
+/** Adds the keys that a reference reads. False when it may read any. */
+function readKeys(path: NodePath, keys: KeysRead, known: (key: NodePath) => KnownKey | null): boolean {
   const outer = unwrapTypeParent(path);
   const parent = outer.parentPath!;
   if (parent.isJSXMemberExpression() && outer.key === 'object') {
-    return [parent.node.property.name];
+    keys.names.add(parent.node.property.name);
+    return true;
   }
   if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && outer.key === 'object') {
     const { property, computed } = parent.node;
-    if (!computed && t.isIdentifier(property)) return [property.name];
-    if (t.isStringLiteral(property)) return [property.value];
-    if (t.isNumericLiteral(property)) return [String(property.value)];
-    return null;
+    if (t.isStringLiteral(property) || t.isNumericLiteral(property)) {
+      keys.names.add(String(property.value));
+      return true;
+    }
+    if (computed) {
+      const key = known(parent.get('property') as NodePath);
+      if (key) addKey(keys.computed, key);
+      return !!key;
+    }
+    if (!t.isIdentifier(property)) return false;
+    keys.names.add(property.name);
+    if (property.name === 'get' || property.name === 'has') {
+      // Of a `ReactiveMap` or a `ReactiveSet`, if it is one.
+      const method = unwrapTypeParent(parent);
+      const call = method.parentPath!;
+      const isCall = (call.isCallExpression() || call.isOptionalCallExpression()) && method.key === 'callee';
+      const args = isCall ? (call.get('arguments') as NodePath[]) : [];
+      const key = args.length === 1 ? known(args[0]!) : null;
+      if (key && keys.asked) addKey(keys.asked, key);
+      else keys.asked = null;
+    }
+    return true;
   }
   if (parent.isVariableDeclarator() && outer.key === 'init' && t.isObjectPattern(parent.node.id)) {
-    const keys: string[] = [];
     for (const property of parent.node.id.properties) {
-      if (!t.isObjectProperty(property) || property.computed) return null;
-      if (t.isIdentifier(property.key)) keys.push(property.key.name);
-      else if (t.isStringLiteral(property.key)) keys.push(property.key.value);
-      else return null;
+      if (!t.isObjectProperty(property) || property.computed) return false;
+      const { key } = property;
+      if (!t.isIdentifier(key) && !t.isStringLiteral(key)) return false;
+      const name = t.isIdentifier(key) ? key.name : key.value;
+      if (name === 'get' || name === 'has') keys.asked = null;
+      keys.names.add(name);
     }
-    return keys;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A key that can be told before the component reads anything by it: a literal, a constant of the module, a parameter
+ * or a field of one, a variable of the component's own body, and a template of these. Null for any other, such as the
+ * item of a loop.
+ */
+function knownKey(path: NodePath, unit: Unit, isState: (binding: Binding) => boolean): KnownKey | null {
+  const node = unwrapTypes(path.node);
+  if (t.isStringLiteral(node) || t.isNumericLiteral(node)) return { node: t.cloneNode(node), after: null };
+  if (t.isIdentifier(node)) {
+    const binding = path.scope.getBinding(node.name);
+    if (!binding || binding.constantViolations.length > 0 || isState(binding)) return null;
+    const key = (after: KnownKey['after']) => ({ node: t.identifier(node.name), after });
+    if (binding.kind === 'param') return binding.scope === unit.fn.scope ? key(null) : null;
+    const declarator = binding.path;
+    if (!declarator.isVariableDeclarator()) return null;
+    const declaration = declarator.parentPath as NodePath<t.VariableDeclaration>;
+    if (binding.scope.path.isProgram()) {
+      const init = declarator.node.init && unwrapTypes(declarator.node.init);
+      return t.isStringLiteral(init) || t.isNumericLiteral(init) ? key(null) : null;
+    }
+    return declaration.parentPath === unit.fn.get('body') ? key(declaration) : null;
+  }
+  if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) {
+    // `current` is that of a ref, which React Compiler lets no render read.
+    const { object, property, computed } = node;
+    if (computed || !t.isIdentifier(property) || property.name === 'current') return null;
+    let inner = path;
+    while (isTypeWrapper(inner.node)) inner = inner.get('expression') as NodePath;
+    const of = knownKey(inner.get('object') as NodePath, unit, isState);
+    // Read before the code that checks for it, so without one it is no error. Of a parameter alone: what a hook gave
+    // may mind what is read of it.
+    if (!of || of.after || t.isLiteral(unwrapTypes(object)) || !isPath(of.node)) return null;
+    return { node: t.optionalMemberExpression(of.node, t.identifier(property.name), false, true), after: null };
+  }
+  if (t.isTemplateLiteral(node)) {
+    let inner = path;
+    while (isTypeWrapper(inner.node)) inner = inner.get('expression') as NodePath;
+    const parts = (inner.get('expressions') as NodePath[]).map((part) => knownKey(part, unit, isState));
+    let after: KnownKey['after'] = null;
+    for (const part of parts) {
+      if (!part) return null;
+      if (part.after && (!after || part.after.node.start! > after.node.start!)) after = part.after;
+    }
+    return {
+      node: t.templateLiteral(
+        node.quasis.map((quasi) => t.cloneNode(quasi)),
+        parts.map((part) => part!.node),
+      ),
+      after,
+    };
   }
   return null;
 }
+
+const isPath = (node: t.Node): boolean =>
+  t.isIdentifier(node) || (t.isOptionalMemberExpression(node) && isPath(node.object));
 
 /** Whether `path` is the value of an `on…` prop. `onRender` is the name of one that runs in a render. */
 function isHandlerProp(path: NodePath): boolean {
@@ -471,12 +546,33 @@ export function inEventHandler(path: NodePath, unit: NodePath): boolean {
   return false;
 }
 
-/** `useModuleRune`'s third argument: the keys the component reads, when known. */
-export function keysArgument(unit: Unit, binding: Binding): t.Expression[] {
-  if (unit.called.has(binding)) return [];
+/**
+ * `useModuleRune`'s third and fourth arguments: the keys the component reads, and those that it asks a map for, when
+ * known. `after` is the statement that has to come first.
+ */
+export function keysArguments(unit: Unit, binding: Binding): { args: t.Expression[]; after: t.Statement | null } {
+  const all = { args: [], after: null };
+  if (unit.called.has(binding)) return all;
   const keys = unit.keys.get(binding);
-  if (keys === null) return [];
-  return [t.arrayExpression([...(keys ?? [])].sort().map((key) => t.stringLiteral(key)))];
+  if (keys === null) return all;
+  const { names = new Set<string>(), computed = [], asked = null } = keys ?? {};
+  const list = (known: KnownKey[]) => known.map((key) => t.cloneNode(key.node, true));
+  const args = [
+    t.arrayExpression([...[...names].sort().map((name) => t.stringLiteral(name)), ...list(computed)]),
+    ...(asked?.length ? [t.arrayExpression(list(asked))] : []),
+  ];
+  let after: KnownKey['after'] = null;
+  for (const key of [...computed, ...(asked ?? [])]) {
+    if (key.after && (!after || key.after.node.start! > after.node.start!)) after = key.after;
+  }
+  if (!after) return { args, after: null };
+  // A hook cannot be called after a `return`, and nothing may use the value before it is there.
+  const body = (unit.fn.node.body as t.BlockStatement).body;
+  const at = body.indexOf(after.node);
+  const end = after.node.end!;
+  const early = binding.referencePaths.some((path) => path.node.start! < end && path.isDescendant(unit.fn));
+  if (at === -1 || early || body.slice(0, at + 1).some(returns)) return all;
+  return { args, after: after.node };
 }
 
 /** Whether `path` is in a function given to a hook, inside `unit`. */

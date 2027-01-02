@@ -10,12 +10,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ErrorBoundary, renders } from '../helpers';
 import {
   CallReader,
+  ComputedKeyReader,
   DerivedReader,
   EffectReader,
   HeldFactoryReader,
   HeldFieldReader,
   HeldListReader,
   LocalDerivedReader,
+  MapKeyReader,
   MemberBriefReader,
   MemberFromCallReader,
   MemberInObjectReader,
@@ -46,6 +48,8 @@ const KINDS: Record<Kind, Reader> = {
   memberFromCall: MemberFromCallReader,
   memberBrief: MemberBriefReader,
   call: CallReader,
+  computedKey: ComputedKeyReader,
+  mapKey: MapKeyReader,
 };
 
 beforeEach(() => {
