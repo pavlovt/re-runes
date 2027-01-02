@@ -1,5 +1,45 @@
 # @re-runes/react
 
+## 0.22.0
+
+### Minor Changes
+
+- a7b4d17: A component that reads `record[id]`, `map.get(id)`, `map.has(id)` or `set.has(id)` by a key that it knows from the start (a prop, a field of one, a constant, or a variable of its body) renders for a change of that key alone, and no longer for any change of the object or the map.
+- 209fcc5: `ensure()` of a resource gives a fresh answer as it is, or waits for the request that runs, and sends one only if there is neither. `load()` always sends one, as before.
+  
+  `refetch()` gives the answer, and waits for the newest request if a later one replaced its own. `load()` and `refetch()` no longer wait for a request that was replaced and whose fetcher does not listen to its `signal`.
+- 6613f50: `reRunes({ include, exclude })`, and `withReRunes(config, { include, exclude })` for Next.js: which files are compiled. Each takes a path, a regular expression, or a list of them.
+  
+  An import that only the event handlers of a component use is no longer read while it renders. This also goes for a handler that is a function of its own (`const save = () => …`, `onClick={save}`). A prop whose name starts with `onRender` does not count as an event handler.
+- 4722907: A `keyed` family has `keys()`, and `delete(key)` to forget one resource.
+- bc3d442: `node --import @re-runes/react/node` runs rune files, and the components that read their state, with no bundler: under `node --test`, in a script or on a server. It needs Node.js 22.15 or later.
+- d96ab7d: `persisted`: `tabs: false` keeps the page's own value whatever another tab writes, `storage` also takes an object with `getItem`, `setItem` and `removeItem` (a cookie, for example), and `flush()` writes a waiting change now.
+- 2a4274f: `resource`: `previous` says that `current` is still the data of another source value (with `keepPrevious`), so a list can be dimmed while another filter loads. `patch(fn)` is an `update()` that also writes before the first answer and leaves a running request alone. `refetchInterval` asks again every so many milliseconds while something reads the resource, not in a hidden tab. `resourceGroup(name, { onError })` hears each failed request of its members, for one place for messages. `pages` has `moreError`, what the last `more()` threw.
+- 3981bb6: `testAsBrowser()` of `@re-runes/core/testing` lets a test in plain Node, with no `document`, run as in a browser: a `resource` shows each answer and each write, readers start it, and `persisted` keeps its value. It throws when `NODE_ENV` is `production`.
+- 60d1e8b: `useFactory(create, [values])` makes a new instance in the render in which one of the values changes, so that a resource in it follows a prop or the value of a hook. `useKeepPrevious(family.of(key))` shows the answer of the key before while a new key of `keyed` has none.
+
+### Patch Changes
+
+- 3386dea: `keyed`: a resource that the family let go of while a component still had it is the one of its key again when it is asked for. Before, a second one was made, which sent the request once more.
+- 983a82f: An object with large plain data in it, which a function gives to a component, is no longer gone through on each render: the lists in it are looked through for state once, and an object that `$state.raw` holds is too.
+- 3a18867: An edit of a rune file that holds state reloads the page in the Vite dev server. It used to empty the state and leave the page as it was. A rune file with only functions and classes is updated as before.
+- d3bc258: State that is read by a computed key: a component no longer throws when a function declaration that reads the state is called above the line that makes the key, or when a key beside another is a `bigint`. `map['get'](key)` beside `map.get(key)` is followed too, and keys that only thrown-away renders asked for are dropped again.
+- ea038d1: The Vite, Rollup and esbuild plugins resolve and read each file once for a whole build when they look for shared state behind imports, and no longer once for each file that leads there. An app with many barrels starts and runs its tests faster.
+- 3c8f95c: A library hook that throws a promise it keeps for its client no longer stays on the Suspense fallback. A component that suspends as it mounts, or after state that the client reads has changed, gets the same client again when React retries it.
+- ee566ea: In development the warning about shared state that a component reads and does not follow also comes where no component with runes is on the page, such as one that `exclude` leaves out.
+- Updated dependencies [a7b4d17]
+- Updated dependencies [209fcc5]
+- Updated dependencies [4722907]
+- Updated dependencies [3386dea]
+- Updated dependencies [d96ab7d]
+- Updated dependencies [983a82f]
+- Updated dependencies [3a18867]
+- Updated dependencies [2a4274f]
+- Updated dependencies [d3bc258]
+- Updated dependencies [3981bb6]
+- Updated dependencies [60d1e8b]
+  - @re-runes/core@0.22.0
+
 ## 0.21.0
 
 ### Minor Changes

@@ -1,5 +1,26 @@
 # @re-runes/core
 
+## 0.22.0
+
+### Minor Changes
+
+- a7b4d17: A component that reads `record[id]`, `map.get(id)`, `map.has(id)` or `set.has(id)` by a key that it knows from the start (a prop, a field of one, a constant, or a variable of its body) renders for a change of that key alone, and no longer for any change of the object or the map.
+- 209fcc5: `ensure()` of a resource gives a fresh answer as it is, or waits for the request that runs, and sends one only if there is neither. `load()` always sends one, as before.
+  
+  `refetch()` gives the answer, and waits for the newest request if a later one replaced its own. `load()` and `refetch()` no longer wait for a request that was replaced and whose fetcher does not listen to its `signal`.
+- 4722907: A `keyed` family has `keys()`, and `delete(key)` to forget one resource.
+- d96ab7d: `persisted`: `tabs: false` keeps the page's own value whatever another tab writes, `storage` also takes an object with `getItem`, `setItem` and `removeItem` (a cookie, for example), and `flush()` writes a waiting change now.
+- 2a4274f: `resource`: `previous` says that `current` is still the data of another source value (with `keepPrevious`), so a list can be dimmed while another filter loads. `patch(fn)` is an `update()` that also writes before the first answer and leaves a running request alone. `refetchInterval` asks again every so many milliseconds while something reads the resource, not in a hidden tab. `resourceGroup(name, { onError })` hears each failed request of its members, for one place for messages. `pages` has `moreError`, what the last `more()` threw.
+- 3981bb6: `testAsBrowser()` of `@re-runes/core/testing` lets a test in plain Node, with no `document`, run as in a browser: a `resource` shows each answer and each write, readers start it, and `persisted` keeps its value. It throws when `NODE_ENV` is `production`.
+
+### Patch Changes
+
+- 3386dea: `keyed`: a resource that the family let go of while a component still had it is the one of its key again when it is asked for. Before, a second one was made, which sent the request once more.
+- 983a82f: An object with large plain data in it, which a function gives to a component, is no longer gone through on each render: the lists in it are looked through for state once, and an object that `$state.raw` holds is too.
+- 3a18867: An edit of a rune file that holds state reloads the page in the Vite dev server. It used to empty the state and leave the page as it was. A rune file with only functions and classes is updated as before.
+- d3bc258: State that is read by a computed key: a component no longer throws when a function declaration that reads the state is called above the line that makes the key, or when a key beside another is a `bigint`. `map['get'](key)` beside `map.get(key)` is followed too, and keys that only thrown-away renders asked for are dropped again.
+- 60d1e8b: `useFactory(create, [values])` makes a new instance in the render in which one of the values changes, so that a resource in it follows a prop or the value of a hook. `useKeepPrevious(family.of(key))` shows the answer of the key before while a new key of `keyed` has none.
+
 ## 0.21.0
 
 ### Minor Changes

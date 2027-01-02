@@ -1,5 +1,36 @@
 # @re-runes/vue
 
+## 0.22.0
+
+### Minor Changes
+
+- 209fcc5: `ensure()` of a resource gives a fresh answer as it is, or waits for the request that runs, and sends one only if there is neither. `load()` always sends one, as before.
+  
+  `refetch()` gives the answer, and waits for the newest request if a later one replaced its own. `load()` and `refetch()` no longer wait for a request that was replaced and whose fetcher does not listen to its `signal`.
+- 4722907: A `keyed` family has `keys()`, and `delete(key)` to forget one resource.
+- d96ab7d: `persisted`: `tabs: false` keeps the page's own value whatever another tab writes, `storage` also takes an object with `getItem`, `setItem` and `removeItem` (a cookie, for example), and `flush()` writes a waiting change now.
+- 2a4274f: `resource`: `previous` says that `current` is still the data of another source value (with `keepPrevious`), so a list can be dimmed while another filter loads. `patch(fn)` is an `update()` that also writes before the first answer and leaves a running request alone. `refetchInterval` asks again every so many milliseconds while something reads the resource, not in a hidden tab. `resourceGroup(name, { onError })` hears each failed request of its members, for one place for messages. `pages` has `moreError`, what the last `more()` threw.
+- 3981bb6: `testAsBrowser()` of `@re-runes/core/testing` lets a test in plain Node, with no `document`, run as in a browser: a `resource` shows each answer and each write, readers start it, and `persisted` keeps its value. It throws when `NODE_ENV` is `production`.
+
+### Patch Changes
+
+- 3386dea: `keyed`: a resource that the family let go of while a component still had it is the one of its key again when it is asked for. Before, a second one was made, which sent the request once more.
+- 3a18867: An edit of a rune file that holds state reloads the page in the Vite dev server. It used to empty the state and leave the page as it was. A rune file with only functions and classes is updated as before.
+- e5fe8a8: On a server, a child that writes an item of module state is refused also when the item came from `renderList`, or from the `v-for` of a component that a package ships compiled, if that package is in the server bundle.
+- Updated dependencies [a7b4d17]
+- Updated dependencies [209fcc5]
+- Updated dependencies [4722907]
+- Updated dependencies [3386dea]
+- Updated dependencies [d96ab7d]
+- Updated dependencies [983a82f]
+- Updated dependencies [3a18867]
+- Updated dependencies [2a4274f]
+- Updated dependencies [d3bc258]
+- Updated dependencies [3981bb6]
+- Updated dependencies [60d1e8b]
+  - @re-runes/core@0.22.0
+  - @re-runes/transform@0.22.0
+
 ## 0.21.0
 
 ### Minor Changes
