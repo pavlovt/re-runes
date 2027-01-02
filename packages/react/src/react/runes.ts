@@ -21,6 +21,7 @@ import {
   Source,
   abort,
   computed,
+  currentEpoch,
   currentObserver,
   enqueue,
   familiesMade,
@@ -164,6 +165,10 @@ interface RenderState {
 
 /** The scopes of the component or hook that runs, and of the hooks that it has called, for `Recording.callers`. */
 interface Frame {
+  /** What the plugin made of the component or hook: one object for all that render it. */
+  type: object;
+  /** The props, or the arguments of a hook. */
+  args: readonly unknown[];
   stores: ScopeStore[];
   around: Frame | null;
 }
@@ -180,7 +185,7 @@ const activeRender = new WeakMap<ScopeStore, RenderState>();
 export function withRunes<F extends (...args: never[]) => unknown>(inner: F): F {
   const outer = (...args: never[]): unknown => {
     const around = frame;
-    const own: Frame = (frame = { stores: [], around });
+    const own: Frame = (frame = { type: inner, args, stores: [], around });
     try {
       return withFallbackRender(() => inComponent(() => inner(...args)));
     } finally {
@@ -312,6 +317,8 @@ class ScopeStore implements Subscriber {
   private version = 0;
   /** Grows with each commit, for `useRepeated`. */
   commits = 0;
+  /** The component or hook whose scope it is. */
+  type: object = ScopeStore;
   /** Renders the component again, at the priority that React gives to any `setState`. */
   rerender!: (next: { store: ScopeStore }) => void;
 
@@ -388,6 +395,7 @@ class ScopeStore implements Subscriber {
       carry(entry);
       if (entry.called !== undefined) keepRead(entry.calls, entry.called, entry.times);
       this.calls.set(fn, entry.calls);
+      entry.recording?.committed();
     }
     this.shown.clear();
     for (const [key, shown] of render.shown) {
@@ -445,7 +453,10 @@ export function useRuneScope(): RuneScope {
   const own = activeSession ? session : null;
   const [{ store }, rerender] = useState(() => ({ store: new ScopeStore() }));
   store.rerender = rerender;
-  frame?.stores.push(store);
+  if (frame) {
+    store.type = frame.type;
+    frame.stores.push(store);
+  }
   const seen = new Map<Source<unknown>, number>();
   const calls: RenderState['tracked'] = new Map();
   const render: RenderState = {
@@ -852,15 +863,17 @@ class Recorder {
   constructor(
     private readonly store: ScopeStore,
     private readonly key: object,
+    /** For a function: it knows all the components that a call may be for. */
+    private readonly recording?: Recording,
   ) {}
 
-  /** `stores` are those of the components that the call is for, see `Recording.callers`. */
-  run(call: () => unknown, stores: readonly ScopeStore[] = [this.store]): unknown {
+  run(call: () => unknown, stores = this.recording?.callers() ?? [this.store]): unknown {
     if (!snapshotMode() || currentObserver()) return call();
     const probe = computed(() => withSnapshots(() => this.view(call())));
     try {
       return this.show(probe.get());
     } finally {
+      if (isRendering()) this.recording?.note(probe.deps);
       for (const store of isRendering() ? stores : []) {
         const render = activeRender.get(store);
         const entry = render?.tracked.get(this.key);
@@ -871,7 +884,6 @@ class Recorder {
           entry.called.set(source, version);
           render.seen.set(source, version);
         }
-        if (store.calls.get(this.key)?.wrapped !== entry.calls.wrapped) entry.recording?.note(probe.deps);
       }
     }
   }
@@ -1023,10 +1035,16 @@ class FamilyHandle implements DerivedRune<unknown> {
  */
 class Recording {
   readonly wrapped: object;
-  /** What was read in renders that are not committed. It is replaced when any of that changes. */
-  private readonly read = new Map<Source<unknown>, number>();
+  /** What was read in a render, as it was first, for as long as it may be given to others. It is replaced when that changes. */
+  private read: { source: WeakRef<Source<unknown>>; version: number }[] = [];
+  private known = new WeakSet<Source<unknown>>();
+  /** When all of `read` was last seen to be as it was. */
+  private checkedAt = -1;
+  /** Whether components that have yet to mount are given it. */
+  shared = false;
+  private done = false;
   /** The components that were given it. Weakly: nothing says when a render was thrown away. */
-  private readonly holders = new Set<WeakRef<ScopeStore>>();
+  private holders: WeakRef<ScopeStore>[] = [];
   private pruneAt = 32;
 
   constructor(private readonly fn: Function) {
@@ -1041,37 +1059,64 @@ class Recording {
   }
 
   hold(store: ScopeStore): void {
-    this.holders.add(store.ref);
-    if (this.holders.size < this.pruneAt) return;
-    for (const ref of this.holders) if (!ref.deref()) this.holders.delete(ref);
-    this.pruneAt = 2 * this.holders.size + 32;
+    if (this.holders.push(store.ref) < this.pruneAt) return;
+    this.holders = this.holders.filter((ref) => ref.deref());
+    this.pruneAt = 2 * this.holders.length + 32;
   }
 
   note(read: Iterable<[Source<unknown>, number]>): void {
-    for (const [source, version] of read) this.read.set(source, version);
+    if (this.done) return;
+    for (const [source, version] of read) {
+      if (this.known.has(source)) continue;
+      this.known.add(source);
+      this.read.push({ source: new WeakRef(source), version });
+    }
   }
 
-  /** Whether it can be given to another render. Not after so many reads that keeping them would fill memory. */
+  /** Nobody asks for it again, unless it is shared. */
+  committed(): void {
+    if (!this.shared) this.forget();
+  }
+
+  forget(): void {
+    this.shared = false;
+    this.done = true;
+    this.read = [];
+  }
+
+  /** Whether it can be given to another render. */
   stands(): boolean {
-    return this.read.size < 1000 && !hasOutdated(this.read);
+    if (this.checkedAt === currentEpoch()) return true;
+    for (const { source, version } of this.read) {
+      // What is gone cannot change any more.
+      const held = source.deref();
+      held?.refresh();
+      if (held && held.version !== version) return false;
+    }
+    this.read = this.read.filter(({ source }) => source.deref());
+    this.checkedAt = currentEpoch();
+    return true;
   }
 
   /**
-   * The component whose render calls it: the one that runs, if it was given it. A component that got it as a prop, or
-   * that the plugin did not rewrite, does not say whose it is. Then all that are rendering and have it follow what is
-   * read: too much costs a render, too little is a component that no longer updates.
+   * The components that a call may be for: those that are rendering and have it. First those that run, with the hooks
+   * that they have called. A component that the plugin did not rewrite does not say whose call it is, and one that got
+   * a function may make the call of another one, so the others count too: too much costs a render, too little is a
+   * component that no longer updates. Only the last ones, or each row of a long list would follow what all others read.
    */
-  private callers(): ScopeStore[] {
+  callers(): ScopeStore[] {
+    const found = new Set<ScopeStore>();
+    let given = false;
     for (let at = frame; at; at = at.around) {
-      // The last one first: a hook that gave it was called after the scope of its component was made.
-      for (let i = at.stores.length; i--; ) if (this.isHeldBy(at.stores[i]!)) return [at.stores[i]!];
+      given ||= at.args.some(givesFunction);
+      for (const store of at.stores) if (this.isHeldBy(store)) found.add(store);
     }
-    const all: ScopeStore[] = [];
-    for (const ref of this.holders) {
-      const store = ref.deref();
-      if (store && this.isHeldBy(store)) all.push(store);
+    const most = found.size === 0 ? Infinity : given ? found.size + OTHERS : 0;
+    for (let i = this.holders.length; i-- && found.size < most; ) {
+      const store = this.holders[i]!.deref();
+      if (store && this.isHeldBy(store)) found.add(store);
     }
-    return all;
+    return [...found];
   }
 
   private isHeldBy(store: ScopeStore): boolean {
@@ -1089,25 +1134,59 @@ class Recording {
 
   private recorder(store: ScopeStore): Recorder {
     let known = store.recorders.get(this.wrapped);
-    if (!known) store.recorders.set(this.wrapped, (known = new Recorder(store, this.fn)));
+    if (!known) store.recorders.set(this.wrapped, (known = new Recorder(store, this.fn, this)));
     return known;
   }
 }
 
-/** What components that have not committed yet were given: by function, and by the object that has methods. */
-const unmounted = {
-  recordings: new WeakMap<object, Recording>(),
-  shown: new WeakMap<object, Shown>(),
-};
+/** Whether the props have a function that may be called in the render, also in an object or a list of them (columns). */
+function givesFunction(props: unknown): boolean {
+  const holds = (value: unknown, depth: number): boolean => {
+    if (typeof value === 'function') return true;
+    if (depth === 0) return false;
+    if (isPlainArray(value)) return holds(value[0], depth - 1);
+    // A getter is not run for it: it may read state.
+    return (
+      isPlainHolder(value) &&
+      Object.entries(Object.getOwnPropertyDescriptors(value)).some(
+        ([key, descriptor]) => !/^on[A-Z]/.test(key) && holds(descriptor.value, depth - 1),
+      )
+    );
+  };
+  return holds(props, 3);
+}
+
+/** How many more than those that run may be the ones that a call is for, see `callers`. */
+const OTHERS = 50;
+
+/**
+ * What components that have not committed yet were given: by function, and by the object that has methods. For each
+ * component and hook apart (`type`), so that few others get the same.
+ */
+interface Unmounted {
+  recordings: WeakMap<object, Recording>;
+  shown: WeakMap<object, Shown>;
+}
+const unmounted = new WeakMap<object, Unmounted>();
+function unmountedOf({ type }: ScopeStore): Unmounted {
+  let known = unmounted.get(type);
+  if (!known) unmounted.set(type, (known = { recordings: new WeakMap(), shown: new WeakMap() }));
+  return known;
+}
 
 /** Not on a server, where the next component to ask may belong to another visitor. */
 const isUnmounted = (store: ScopeStore) => store.commits === 0 && !SERVER && !isServerRenderDispatcher();
 
 function makeWrapped(store: ScopeStore, key: object): { wrapped: object; recording?: Recording } {
   if (typeof key !== 'function') return { wrapped: new Recorder(store, key) };
-  const shared = isUnmounted(store) ? unmounted.recordings.get(key) : undefined;
-  const recording = shared?.stands() ? shared : new Recording(key);
-  if (recording !== shared && isUnmounted(store)) unmounted.recordings.set(key, recording);
+  const all = isUnmounted(store) ? unmountedOf(store).recordings : undefined;
+  let recording = all?.get(key);
+  if (!recording?.stands()) {
+    recording?.forget();
+    recording = new Recording(key);
+    recording.shared = !!all;
+    all?.set(key, recording);
+  }
   recording.hold(store);
   return { wrapped: recording.wrapped, recording };
 }
@@ -1341,7 +1420,7 @@ function shownFor(
 ): Handle<unknown> {
   const store = scope.store!;
   const render = activeRender.get(store);
-  const staged = isUnmounted(store) ? unmounted.shown : store.staged;
+  const staged = isUnmounted(store) ? unmountedOf(store).shown : store.staged;
   for (const known of [render?.shown.get(key) ?? store.shown.get(key), staged.get(key)]) {
     if (known && known.made.length === made.length && known.made.every((x, i) => x === made[i])) {
       render?.shown.set(key, known);
