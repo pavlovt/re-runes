@@ -21,6 +21,8 @@ import {
   plainFamily,
   plainTokens,
   selectQueries,
+  selectData,
+  selectPlainData,
   selectRows,
   thing,
   toldThing,
@@ -107,6 +109,11 @@ export function Queries() {
 
 export function RowCount({ again }: { again: number }) {
   return <p data-again={again}>{selectRows().length}</p>;
+}
+
+export function DataShown({ again, plain }: { again: number; plain: boolean }) {
+  const { rows, user } = plain ? selectPlainData() : selectData();
+  return <p data-again={again}>{`${rows.length} ${user?.count ?? 'none'}`}</p>;
 }
 
 export function KeptCount({ again }: { again: number }) {

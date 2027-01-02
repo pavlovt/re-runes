@@ -53,6 +53,21 @@ export const setRows = (next: object[]) => {
 };
 export const selectRows = () => rows;
 
+/** An object with large data in it, that is replaced and never changed. */
+export interface Data {
+  rows: object[];
+  byId: Record<string, object>;
+  user?: { count: number };
+}
+let data = $state.raw<Data>({ rows: [], byId: {} });
+export const setData = (next: Data) => {
+  data = next;
+};
+export const selectData = () => data;
+/** The same in no state. */
+export const plainData: Data = { rows: [], byId: {} };
+export const selectPlainData = () => plainData;
+
 /** Always a new list, of rows that stay. */
 export const kept: object[] = [];
 export const selectKept = () => [...kept];

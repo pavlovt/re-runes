@@ -892,11 +892,16 @@ function freeze(meta: Meta, building: Map<Meta, object>): object {
  * Like frozenSnapshot, but also reaches proxies held in plain arrays and objects,
  * such as the list a `$derived` builds with `filter`. A value holding no state is
  * returned unchanged; proxies inside a Map or a class instance are not reached.
+ *
+ * `plain` keeps the lists that hold none, by their length, so that they are not looked through again. An object in it
+ * (with -1) is one that whoever put it there knows to stay as it is.
  */
-export function frozenView<T>(value: T): T {
+export function frozenView<T>(value: T, plain?: WeakMap<object, number>): T {
   if (metaOf(value)) return frozenSnapshot(value) as T;
   // Frozen already: snapshots are.
   if (!isPlain(value) || Object.isFrozen(value)) return value;
+  const isKnown = (held: object) => plain?.get(held) === (Array.isArray(held) ? held.length : -1);
+  if (isKnown(value)) return value;
 
   // Phase 1: find every plain object directly holding state (`seeds`) and reverse edges.
   const visited = new Set<object>([value]);
@@ -911,7 +916,7 @@ export function frozenView<T>(value: T): T {
       const held = descriptor.value;
       if (metaOf(held)) {
         seeds.add(node);
-      } else if (isPlain(held) && !Object.isFrozen(held)) {
+      } else if (isPlain(held) && !Object.isFrozen(held) && !isKnown(held)) {
         let parents = rev.get(held);
         if (!parents) rev.set(held, (parents = []));
         parents.push(node);
@@ -922,7 +927,13 @@ export function frozenView<T>(value: T): T {
       }
     }
   }
-  if (seeds.size === 0) return value;
+  const keep = (dirty?: Set<object>) => {
+    for (const held of plain ? visited : []) if (Array.isArray(held) && !dirty?.has(held)) plain!.set(held, held.length);
+  };
+  if (seeds.size === 0) {
+    keep();
+    return value;
+  }
 
   // Phase 2: reverse BFS from `seeds` to find every object that reaches state.
   const dirty = new Set<object>(seeds);
@@ -936,6 +947,8 @@ export function frozenView<T>(value: T): T {
       queue.push(parent);
     }
   }
+
+  keep(dirty);
 
   // Phase 3: freeze only `dirty` objects, leaving plain-only subgraphs unchanged.
   const built = new Map<object, object>();

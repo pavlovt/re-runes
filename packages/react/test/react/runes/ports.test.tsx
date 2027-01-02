@@ -8,6 +8,7 @@ import {
   AsksOnce,
   CallsClient,
   ConfigUser,
+  DataShown,
   FamilyBesideMethod,
   FamilyByKey,
   FamilyFromFunction,
@@ -36,7 +37,7 @@ import {
   TwoMembers,
   Unstyled,
 } from '../sources/ports';
-import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, session, setRows, teller, thing, toldThing, tokens } from '../sources/ports.rune';
+import { addLate, client, config, counts, fresh, holder, kept, loadQueries, picked, plainData, session, setData, setRows, teller, thing, toldThing, tokens } from '../sources/ports.rune';
 import type { Client, Kept } from '../sources/ports-client';
 
 let warn: MockInstance<typeof console.warn>;
@@ -407,6 +408,52 @@ describe('C-15: a `$state.raw` list behind a selector', () => {
     act(() => setRows(list));
     rerender(<RowCount again={1} />);
     expect(text()).toBe('1');
+  });
+
+  describe('an object with large data in it', () => {
+    /** Two rows that say when they are looked into. */
+    const counted = () => {
+      const count = { looked: 0 };
+      const row = () => new Proxy({ id: 1 }, { ownKeys: (target) => (count.looked++, Reflect.ownKeys(target)) });
+      return { count, row };
+    };
+
+    test('a render does not go through one of `$state.raw` that did not change', () => {
+      const { count, row } = counted();
+      setData({ rows: [row()], byId: { a: row() } });
+      const { rerender } = render(<DataShown again={0} plain={false} />);
+      count.looked = 0;
+      rerender(<DataShown again={1} plain={false} />);
+      expect(count.looked).toBe(0);
+      act(() => setData({ rows: [], byId: {}, user: holder }));
+      expect(text()).toBe('0 0');
+    });
+
+    test('nor through the lists in one that is in no state', () => {
+      const { count, row } = counted();
+      plainData.rows = [row(), { deep: [row()] }];
+      const { rerender } = render(<DataShown again={0} plain />);
+      count.looked = 0;
+      rerender(<DataShown again={1} plain />);
+      expect(count.looked).toBe(0);
+    });
+
+    test.skipIf(inject('compiler'))('state that is put beside or into such a list is seen', () => {
+      plainData.rows = [{ id: 1 }];
+      const { rerender } = render(<DataShown again={0} plain />);
+      plainData.user = holder;
+      rerender(<DataShown again={1} plain />);
+      expect(text()).toBe('1 0');
+      act(() => void (holder.count = 1));
+      expect(text()).toBe('1 1');
+      delete plainData.user;
+      plainData.rows.push(holder);
+      rerender(<DataShown again={2} plain />);
+      warn.mockClear();
+      act(() => void (holder.count = 0));
+      expect(text()).toBe('2 none');
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   // React Compiler keeps the whole result for as long as nothing changes that the function read.

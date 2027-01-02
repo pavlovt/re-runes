@@ -848,13 +848,24 @@ function useModuleValue(scope: RuneScope, value: unknown, keys?: readonly string
 const primitives = new Map<unknown, Handle<unknown>>();
 
 /**
+ * Whether `value` is what one of the sources holds. Of all that a function gives, lists are looked through for state
+ * once, for as long as nothing changes that the function read and they have the same length: React Compiler keeps the
+ * whole result for as long. An object is each time, as `config.user = user` puts state into one with nothing to see it
+ * by, but not one that a `$state.raw` holds: that is replaced, not changed.
+ */
+function isHeldRaw(value: object, read: Iterable<[Source<unknown>, number]>): boolean {
+  for (const [source] of read) if (source instanceof Signal && source.peek() === value) return true;
+  return false;
+}
+
+/**
  * Records what the calls of `key` read while a component renders, and gives render what it sees of their results.
  * Replaced, as `Calls.wrapped`, when any of what was read changes. `key` is a function that the component calls, or
  * an object in which a family of `keyed` is held.
  */
 class Recorder {
-  /** Lists that were looked through and hold no state, by their length then. */
-  private readonly plain = new WeakMap<unknown[], number>();
+  /** What was looked through and holds no state, see `frozenView`. */
+  private readonly plain = new WeakMap<object, number>();
   private shown = new WeakMap<object, object>();
   /** The render that `shown` and `handles` are of, until one is committed. */
   private madeIn: RenderState | undefined;
@@ -869,9 +880,12 @@ class Recorder {
 
   run(call: () => unknown, stores = this.recording?.callers() ?? [this.store]): unknown {
     if (!snapshotMode() || currentObserver()) return call();
-    const probe = computed(() => withSnapshots(() => this.view(call())));
+    let given: unknown;
+    const probe = computed(() => withSnapshots(() => frozenView((given = call()), this.plain)));
     try {
-      return this.show(probe.get());
+      const view = probe.get();
+      if (view === given && isPlainHolder(view) && isHeldRaw(view, probe.deps)) this.plain.set(view, -1);
+      return this.show(view);
     } finally {
       if (isRendering()) this.recording?.note(probe.deps);
       for (const store of isRendering() ? stores : []) {
@@ -886,19 +900,6 @@ class Recorder {
         }
       }
     }
-  }
-
-  /**
-   * As `frozenView`, which goes through all of a plain value. A list without state is looked through once, for as
-   * long as nothing changes that the function read and it has the same length: React Compiler keeps the whole result
-   * for as long. An object is each time, as `config.user = user` puts state into one with nothing to see it by.
-   */
-  private view(value: unknown): unknown {
-    if (!isPlainArray(value)) return frozenView(value);
-    if (this.plain.get(value) === value.length) return value;
-    const view = frozenView(value);
-    if (view === value) this.plain.set(value, value.length);
-    return view;
   }
 
   /**
