@@ -706,6 +706,12 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   bundle, and covers `renderList` from `vue` beside `ssrRenderList`: most packages ship templates compiled for a browser.
   The imports are found in the syntax tree, since a text that holds such an import is not one. Vue's `isReactive` keeps
   its answer: changing it for guarded arrays would change what other code sees.
+- **An imported object with a method stays a stand-in (D-19, dropped).** Looked at: give the object itself first, and the
+  stand-in once one of its methods has read state. Nothing tells that in time. The method of the object itself is not
+  recorded, so a render would show what it gave, and React Compiler keep that, until something notices a read that nobody
+  follows, on every read in every render; the component would then render twice as it mounts, and the identity that this
+  is about would change under it. Telling it from the source (`NODES` only passed on) misses a hook of a library that
+  calls the method while rendering, and that is silent. The limit is in `docs/limits.md`.
 
 ## Build integration
 

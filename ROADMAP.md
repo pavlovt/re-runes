@@ -763,9 +763,9 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 5 | D-20 (rest) **fixed** | medium | No file or folder can be left out of the compiler | yes: the option's name | Sonnet, medium | Opus, medium |
 | 6 | D-21 **fixed** | medium | The scan of imports makes tests that load an app slow | no | Opus, high | Opus, medium |
 | 7 | D-38 **fixed** | medium | Two `load()` at once are two requests | yes: see `ensure()` in Phase 13 | Sonnet, high | Opus, medium |
-| 8 | D-19 (rest) | low | An imported constant with a method is a copy in a component | no | Opus, high | Fable, medium |
+| 8 | D-19 (rest) **dropped, documented** | low | An imported constant with a method is a copy in a component | no | Opus, high | Fable, medium |
 | 9 | D-31 **fixed** | low | A failed `more()` and a failed refetch look the same | yes: a new member | Sonnet, medium | Opus, low |
-| 10 | B5-F1 | low | Turbopack with React Compiler: a production stack points at wrong lines | no | Sonnet, medium | none |
+| 10 | B5-F1 **fixed** | low | Turbopack with React Compiler: a production stack points at wrong lines | no | Sonnet, medium | none |
 | 11 | C-2 **fixed** | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
 | 12 | U-8 (part) **fixed** | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 **fixed** | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |

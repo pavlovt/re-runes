@@ -55,6 +55,7 @@ In development, re-runes warns once for each state and key when a component read
 
 ## Classes and factories
 
+- **An imported plain object with a method is not the object itself in a component.** With `export const NODES = { a: 'x', make() { … } }`, a component that has runes gets an object that stands for it, with the same properties and its methods bound, so that what a method reads is followed. So `NODES` in the component is not `===` to `NODES` outside, and a test that compares an argument by identity fails: compare by content (`toEqual`), or by a property such as an id. An object of plain values only, an array and a class instance without runes are themselves.
 - A subclass that declares a plain field under the name of a parent's rune field hides it.
 - A factory or class that arrives as a prop, through context or from a package is not checked for being called during render, if the component has no other runes. The state is then new on every render (**silent**).
 - State that holds other state keeps it in memory until it is removed from the holder. The other way round it does not: shared state does not keep alive a local state that wrapped it, so `$state({ shared })` in a component can be collected once the component is gone.
@@ -88,7 +89,7 @@ In development, re-runes warns once for each state and key when a component read
 - In a file that re-exports state, put the `export ... from` lines above any regular expression that contains `/*`.
 - Files in `node_modules` are not processed.
 - `next dev --webpack` and Vite add no Fast Refresh information to `.ts` files, so adding a hook to a custom hook in one breaks the page until a reload. Plain React hooks behave the same.
-- Turbopack drops source maps from loaders for browser code, so production stack traces there show the rewritten code, on the right lines.
+- Turbopack drops source maps from loaders for browser code, so a production stack trace there shows the rewritten code. Our transform keeps each line where it was, so the line is the right one, unless React Compiler is on: it runs after ours and does not keep the lines, so the stack and the source map show its output, on other lines than your file's (Next.js 16.5.3). A webpack build (`next build --webpack`) points at your own line.
 - With `"type": "commonjs"` in an app's `package.json`, Turbopack fails to build.
 - Rollup, esbuild, webpack and Rspack are only tested by building a small app.
 - In development, a warning says when two copies of `@re-runes/core` or `@re-runes/react` that differ in version or in format (ESM and CommonJS) are loaded, which happens when your code and a dependency reach the package through `import` and through `require`. Each copy has its own state, so what one makes is not seen by the other. Two copies of the same version and format are not reported, because Next.js loads one for Server Components and one for the rest on purpose.
