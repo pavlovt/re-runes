@@ -179,7 +179,7 @@ export function Report({ id, year }: { id: string; year: number }) {
 
 - The values are compared with `Object.is`. An object or array that is written in the render is another one each time, and makes a new instance each time: give what is in it (`[user.id]`), or keep it with `useMemo`. Development warns after 10 such renders.
 - What was in the old instance is gone with it: its state, and the answer of a resource. To keep the answers of values that come back, use [`keyed`](resource.md#a-resource-for-each-key-keyed), which needs no hook.
-- List all that the function reads from the render. `react-hooks/exhaustive-deps` checks it with `additionalHooks: 'useFactory'`.
+- List all that the function reads from the render. `react-hooks/exhaustive-deps` checks it [when told to](eslint.md#with-eslint-plugin-react-hooks).
 
 Without a list:
 

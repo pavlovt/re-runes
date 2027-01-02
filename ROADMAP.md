@@ -863,7 +863,7 @@ From section 4 of the same report, with what is built left out: `keyed`, `pages`
 | 3 **built** | U-8, D-13, D-17 | `persisted`: no other tabs, a storage of the app's, write now | yes | Sonnet, high | Opus, medium |
 | 4 **built** | C-1 | Rune files under plain Node | yes | Opus, medium | Opus, medium |
 | 5 **built** | D-25, D-53, U-5 | More on a `keyed` family | yes | Opus, high | Fable, medium |
-| 6 | U-24, D-10, D-12, D-14, C-14 | Four gaps in the docs | no | Sonnet, medium | none |
+| 6 **done** | U-24, D-10, D-12, D-14, C-14 | Four gaps in the docs | no | Sonnet, medium | none |
 
 1. **A read that follows the values of a render.** `useFactory` runs once (`packages/react/src/react/runes.ts:1367`), so a resource in it keeps the first value of a prop, and a hook cannot give its caller a `key`. *Without it:* one app put a query helper under all its data hooks, another read everything by key with `keyed` and wrote a hook of 10 lines that keeps the list of the key before. *Proposed:* `useFactory(create, [deps])`, which makes a new instance when a dep changes, and `keepPrevious` from one key of a family to another. *Risks:* an instance made in a render that is thrown away, effects of the old instance, the frame between the two, and deps that are new objects on each render. Vue and Angular have no such gap: a source there follows a prop.
 2. **Small ones of `resource`.**
