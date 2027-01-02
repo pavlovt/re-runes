@@ -5,8 +5,13 @@ import type { StoreProviderProps } from './react/runes';
 
 export * from './runes';
 
-export function useFactory<T>(create: () => T): T {
+export function useFactory<T>(create: () => T, _deps?: readonly unknown[]): T {
   return create();
+}
+
+/** A Server Component renders once: there is nothing before. */
+export function useKeepPrevious<R>(resource: R): R {
+  return resource;
 }
 
 export type { StoreProviderProps };

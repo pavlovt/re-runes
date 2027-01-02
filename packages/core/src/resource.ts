@@ -769,6 +769,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   /**
+   * For `useKeepPrevious`: the source value of now has no answer yet, only `initial` or nothing, and one comes.
+   * @internal
+   */
+  _waits(): boolean {
+    if (!this.loading || this.error !== undefined) return false;
+    const [answer] = this._answer();
+    return answer === undefined || answer === this.#initial;
+  }
+
+  /**
    * For `loadingMore`: a request of `_grow` runs.
    * @internal
    */

@@ -41,6 +41,13 @@ export const held = new Held();
 const still = $state({ n: 0 });
 export const numberOf = (key: string) => (key === 'n' ? shared.n : still.n);
 
+/** The same, read by what a factory makes for an argument. */
+export const createNumberOf = (key: string) => ({
+  get now() {
+    return numberOf(key);
+  },
+});
+
 /** Members of a family that hold `shared.n`: what is written to one reaches those that asked for it by its key. */
 const memberOf = (key: string) =>
   resource(async () => numberOf(key), {
@@ -78,6 +85,8 @@ export const shows = {
   memberInObject: (n: number) => n,
   memberFromCall: (n: number) => n,
   memberBrief: (n: number) => n,
+  memberKept: (n: number) => n,
+  factoryOf: (n: number) => n,
   call: (n: number) => n,
   computedKey: (n: number) => n,
   mapKey: (n: number) => n,

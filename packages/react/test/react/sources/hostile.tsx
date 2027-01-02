@@ -1,9 +1,9 @@
 // The readers of the hostile matrix: one component per way of following state.
 // Each renders `<p data-reader={kind}>` with what it shows for `shared.n`.
 import { use } from 'react';
-import { $derived, $effect, useFactory } from '@re-runes/react';
+import { $derived, $effect, useFactory, useKeepPrevious } from '@re-runes/react';
 import { useMaybeSlow, useRenderCount } from '../helpers';
-import { brief, byKey, Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
+import { brief, byKey, createNumberOf, Held, held, holders, members, membersOf, numberOf, shared, theme, view } from './hostile-store.rune';
 
 export type Slow = { log: string[]; during?: () => void };
 type Props = { id: string; slow?: Slow };
@@ -117,6 +117,22 @@ export function MemberBriefReader({ id, slow, of = 'n' }: Props & { of?: string 
   const member = brief.of(of);
   useMaybeSlow(id, member.current, slow);
   return <p data-reader="memberBrief">{member.current}</p>;
+}
+
+/** The same, through the hook that keeps what the key before showed. */
+export function MemberKeptReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const member = useKeepPrevious(members.of(of));
+  useMaybeSlow(id, member.current, slow);
+  return <p data-reader="memberKept">{member.current}</p>;
+}
+
+/** An instance that is made anew when a prop changes. */
+export function FactoryOfReader({ id, slow, of = 'n' }: Props & { of?: string }) {
+  useRenderCount(id);
+  const own = useFactory(() => createNumberOf(of), [of]);
+  useMaybeSlow(id, own.now, slow);
+  return <p data-reader="factoryOf">{own.now}</p>;
 }
 
 /** A function of the module, called with a prop. */

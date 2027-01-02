@@ -712,6 +712,15 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   follows, on every read in every render; the component would then render twice as it mounts, and the identity that this
   is about would change under it. Telling it from the source (`NODES` only passed on) misses a hook of a library that
   calls the method while rendering, and that is silent. The limit is in `docs/limits.md`.
+- **`useFactory(create, [values])` (Phase 13, 1)** is `useMemo` with the instance kept beside it, since React may forget
+  what `useMemo` holds and this has state in it. Nothing is set while rendering: a render that is thrown away leaves an
+  instance whose effects never start and whose resources nobody reads. Values that are new objects each time make a new
+  instance each time, which with a resource is a loop of requests: development says so after 10 renders in a row.
+- **`useKeepPrevious` is a hook, and no option of `keyed`.** What was shown before belongs to a place on the screen. A
+  family has many readers, and a component may read many keys of it, in an order that changes, so neither can say which
+  key was before. `initial` is not an answer there, though it is for `staleTime`. A first request that failed shows its
+  error and drops nothing: the old answer would stand for a key that it is not of. Vue and Angular need none, as one
+  resource follows a prop there.
 
 ## Build integration
 

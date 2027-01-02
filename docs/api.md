@@ -40,6 +40,7 @@ The `react-server` form of this entry has the same names.
 - `batch`
 - `getAbortSignal`
 - `useFactory`
+- `useKeepPrevious`
 - `createContextStore`
 - type `StoreProviderProps`
 

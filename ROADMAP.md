@@ -858,8 +858,8 @@ From section 4 of the same report, with what is built left out: `keyed`, `pages`
 
 | # | ids | feature | owner first | work | review |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| 1 | U-11, D-4, D-32 | A read that follows the values of a render | yes | design Fable, high; build Opus, high | Fable, high |
-| 2 | D-38, C-4, C-10, U-12 | Small ones of `resource` | yes: the names | Sonnet, high | Opus, high |
+| 1 **built** | U-11, D-4, D-32 | A read that follows the values of a render | yes | design Fable, high; build Opus, high | Fable, high |
+| 2 **built** | D-38, C-4, C-10, U-12 | Small ones of `resource` | yes: the names | Sonnet, high | Opus, high |
 | 3 **built** | U-8, D-13, D-17 | `persisted`: no other tabs, a storage of the app's, write now | yes | Sonnet, high | Opus, medium |
 | 4 | C-1 | Rune files under plain Node | yes | Opus, medium | Opus, medium |
 | 5 | D-25, D-53, U-5 | More on a `keyed` family | yes | Opus, high | Fable, medium |

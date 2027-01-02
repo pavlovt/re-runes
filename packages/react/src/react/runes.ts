@@ -2,6 +2,7 @@
 // store what the render depends on. Hooks run on every render, so nothing is
 // lost when React Compiler or useMemo skips a read.
 
+import type { Resource } from '@re-runes/core/reactivity';
 import {
   createContext,
   createElement,
@@ -1577,20 +1578,72 @@ function useFunctionHolder(scope: RuneScope, fn: Function): DerivedRune<unknown>
   );
 }
 
-/** What a factory creates, once, with its effects, which run while mounted. */
-function useMade<T>(create: () => T) {
-  const [made] = useState(() => deferred(() => outsideRender(create)));
+const NO_DEPS: readonly unknown[] = [];
+
+const sameList = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+/** What a factory creates, once for the same `deps`, with its effects, which run while mounted. */
+function useMade<T>(create: () => T, deps = NO_DEPS) {
+  // `useMemo` may forget, and this may not: what it makes has state in it.
+  const [kept] = useState<{ made?: { value: T; start: () => () => void }; deps: readonly unknown[]; objects: number }>(() => ({ deps, objects: 0 }));
+  const made = useMemo(
+    () => (kept.made && sameList(kept.deps, deps) ? kept.made : deferred(() => outsideRender(create))),
+    deps,
+  );
+  useInsertionEffect(() => {
+    if (DEV && kept.made) {
+      const fresh = deps.some((dep, i) => !Object.is(dep, kept.deps[i]) && typeof dep === 'object' && dep !== null);
+      kept.objects = fresh ? kept.objects + 1 : 0;
+      if (kept.objects === 10) {
+        console.warn(
+          're-runes: useFactory made a new instance in each of the last 10 renders, since an object in its list of ' +
+            'values is another one each time. Put what is in the object into the list, such as `[user.id]`, or keep ' +
+            'the object with useMemo.',
+        );
+      }
+    }
+    kept.made = made;
+    kept.deps = deps;
+  });
   useStarted(useEffect, made.start, [made]);
   return made;
 }
 
-/** One instance per component of what a factory creates, and of its effects. */
-export function useFactory<T>(create: () => T): T {
+/**
+ * One instance per component of what a factory creates, and of its effects. With `deps`, a new one in the render in
+ * which one of them changes, as with `useMemo`; the effects of the one before end.
+ */
+export function useFactory<T>(create: () => T, deps?: readonly unknown[]): T {
   const scope = useRuneScope();
   // In the browser, made as a component's own state is, so that a component without runes may write it
   // while rendering. Not on the server: a factory may make a module's state there on its first call, and
   // the request guard must go on taking that for shared.
-  return useShown(scope, useMade(SERVER ? create : () => inComponent(create)).value);
+  return useShown(scope, useMade(SERVER ? create : () => inComponent(create), deps).value);
+}
+
+/**
+ * For a resource that changes with a render, such as `rows.of(props.filter)` of a family of `keyed`: while it has no
+ * answer yet, `current` is what was shown last, and `previous` is `true`.
+ */
+export function useKeepPrevious<R extends Pick<Resource<any, any, any>, 'current' | 'loading' | 'error' | 'previous'> | undefined>(resource: R): R {
+  const [kept] = useState<{ value?: unknown }>(() => ({}));
+  const waits = (resource as Resource<unknown> | undefined)?._waits();
+  const value = waits ? undefined : resource?.current;
+  useInsertionEffect(() => {
+    if (resource && !waits) kept.value = value;
+  });
+  const before = waits ? kept.value : undefined;
+  return useMemo(() => {
+    if (before === undefined) return resource;
+    return new Proxy(resource as object, {
+      get(target, key) {
+        if (key === 'current') return before;
+        if (key === 'previous') return true;
+        const of = Reflect.get(target, key, target);
+        return typeof of === 'function' ? of.bind(target) : of;
+      },
+    }) as R;
+  }, [resource, before]);
 }
 
 /** What a component gets of a store, so that it hears of changes to it. */
