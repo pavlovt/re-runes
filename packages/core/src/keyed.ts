@@ -68,7 +68,7 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
       members.delete(name);
       dropped.set(name, new WeakRef(member));
       // Its answers go now, as with `max` they should, not when it is collected: no `values()` reaches it to clear it.
-      member.clear();
+      member._empty();
     };
 
     const drop = (now: number) => {

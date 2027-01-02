@@ -39,7 +39,9 @@ const files: Files = {
 function compiled(url: string, format: string | null | undefined, source: string, looks: Looks): string | null {
   if (!url.startsWith('file:')) return null;
   const file = fileURLToPath(url);
-  if (!/\.[cm]?[jt]sx?$/.test(file) || /[\\/]node_modules[\\/]/.test(file)) return null;
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return null;
+  // With `--preserve-symlinks` a package of the workspace has the path of its link.
+  if (/[\\/]node_modules[\\/]/.test(file) && /[\\/]node_modules[\\/]/.test(realpathSync(file))) return null;
   // Runes are imported, and CommonJS has no `import`. Node may take a file for it until it is parsed.
   if (format?.startsWith('commonjs') && !/^\s*import\b/m.test(source)) return null;
   const { shared, constants } = scanImportsSync(files, file, source, looks);

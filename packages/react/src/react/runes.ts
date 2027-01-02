@@ -12,6 +12,7 @@ import {
   useInsertionEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -1627,17 +1628,25 @@ export function useFactory<T>(create: () => T, deps?: readonly unknown[]): T {
  */
 export function useKeepPrevious<R extends Pick<Resource<any, any, any>, 'current' | 'loading' | 'error' | 'previous'> | undefined>(resource: R): R {
   const one = resource as Resource<unknown> | undefined;
-  const [kept] = useState<{ value?: unknown; from?: Resource<unknown>; clears?: number }>(() => ({}));
+  const [kept] = useState<{ value?: unknown; from?: Resource<unknown> }>(() => ({}));
+  const [, again] = useReducer((count: number) => count + 1, 0);
   const answered = !!one?._answered();
   const waits = !!one && !answered && one.loading && one.error === undefined;
   const value = answered ? one!.current : undefined;
-  const clears = one?._clears();
+  const before = waits ? kept.value : undefined;
   useInsertionEffect(() => {
     // Nothing is kept of a key that failed, or from before there was no key at all.
-    if (!waits) Object.assign(kept, { value, from: answered ? one : undefined, clears });
+    if (!waits) Object.assign(kept, { value, from: answered ? one : undefined });
   });
-  // What was cleared is gone here too, whichever of the two it was.
-  const before = waits && kept.from !== one && kept.from?._clears() === kept.clears ? kept.value : undefined;
+  useInsertionEffect(() => {
+    // What was cleared is gone here too, whichever of the two it was.
+    const forget = () => {
+      kept.value = undefined;
+      again();
+    };
+    const off = [one, kept.from].map((of) => of?._onClear(forget));
+    return () => off.forEach((stop) => stop?.());
+  }, [one, answered]);
   return useMemo(() => {
     if (before === undefined) return resource;
     const methods = new Map<PropertyKey, unknown>();

@@ -295,6 +295,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   #cleared = 0;
   /** How often `clear()` was called, for a `load()` that was running then. */
   #clears = 0;
+  /** Who shows an answer of this resource beside another one. */
+  readonly #clearing = new Set<() => void>();
   /** How many `load()` calls wait for the request. */
   #loads = 0;
   /** Counts requests; only the answer of the newest one is kept. */
@@ -595,6 +597,15 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * must not find them. On the server it empties the cache and fetches nothing.
    */
   clear(): void {
+    this._empty();
+    for (const hear of [...this.#clearing]) hear();
+  }
+
+  /**
+   * `clear()` as `max` of a `keyed` family does it: what `useKeepPrevious` shows of it may stay.
+   * @internal
+   */
+  _empty(): void {
     this.#clears++;
     // Nobody waits for the requests of before, and one whose fetcher goes on after its abort may never end.
     this.#loads = 0;
@@ -607,8 +618,6 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#show(this.#initial);
         this.#loading = this.#projected();
       });
-      // Also when it shows the same: `useKeepPrevious` may show what another one of its family had.
-      this.#state.changed();
       if (this.#stopping) this.#dropped = true;
       if (onServer() || !this.#stopEffect || this.#stopping) return;
       // Not `keepPrevious`: nothing is kept, and the source may have moved.
@@ -782,11 +791,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   /**
-   * For `useKeepPrevious`: changes with `clear()`. Followed by nothing.
+   * Calls `hear` at each `clear()`, until what it gives is called. To read the resource for that would follow it, and ask.
    * @internal
    */
-  _clears(): number {
-    return this.#clears;
+  _onClear(hear: () => void): () => void {
+    this.#clearing.add(hear);
+    return () => void this.#clearing.delete(hear);
   }
 
   /**

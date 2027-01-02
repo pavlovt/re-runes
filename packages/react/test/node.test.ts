@@ -1,6 +1,6 @@
 // Rune files as Node.js itself loads them, with `@re-runes/react/node` and no bundler: real programs of a real app.
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,10 @@ try { fail(); } catch (error) { console.log((error as Error).stack!.split('\\n')
   'node_modules/other/package.json': '{ "name": "other", "type": "module", "exports": "./index.js" }',
   'node_modules/other/index.js': `import { $state } from '@re-runes/react';\nexport const type = typeof $state;\n`,
   'installed.js': `import { type } from 'other';\nconsole.log(type);\n`,
+  // One of the workspace, which npm links.
+  'packages/linked/package.json': '{ "name": "linked", "type": "module", "exports": "./index.rune.js" }',
+  'packages/linked/index.rune.js': `import { $state } from '@re-runes/react';\nexport const state = $state({ n: 1 });\n`,
+  'linked.js': `import { state } from 'linked';\nconsole.log(state.n);\n`,
   'broken.rune.js': `import { $state } from '@re-runes/react';\nexport const f = () => {\n  if (f) $state(1);\n};\n`,
   'cart.test.ts': `import { test } from 'node:test';
 import assert from 'node:assert';
@@ -67,6 +71,7 @@ beforeAll(() => {
     mkdirSync(dirname(join(app, name)), { recursive: true });
     writeFileSync(join(app, name), code);
   }
+  symlinkSync(join(app, 'packages/linked'), join(app, 'node_modules/linked'), 'junction');
 });
 
 afterAll(() => rmSync(app, { recursive: true, force: true }));
@@ -110,6 +115,11 @@ test.runIf(registerHooks)('node --test, an installed package left alone, and the
   expect(installed).toEqual({ failed: false, out: 'function\n', err: '' });
   expect(broken.failed).toBe(true);
   expect(broken.err).toMatch(/re-runes: [^]*broken\.rune\.js/);
+});
+
+test.runIf(registerHooks)('a package of the workspace is compiled, also where Node keeps the path of its link', async () => {
+  const runs = await Promise.all([node(...ON, 'linked.js'), node(...ON, '--preserve-symlinks', 'linked.js')]);
+  expect(runs).toEqual(runs.map(() => ({ failed: false, out: '1\n', err: '' })));
 });
 
 test.runIf(!registerHooks)('an older Node is told what it needs', async () => {

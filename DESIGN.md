@@ -735,8 +735,9 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   A record in `$state` is followed by part, also through a computed key (U-5), and `$derived` in the component is the
   selector. A family of state would never know when one may go.
 - **What a review of Phase 13 changed.** A member that `max` drops is cleared as it goes: a weak reference could bring it
-  back with the answers of a user who has signed out since, which no `values()` reached. `useKeepPrevious` keeps an
-  answer with the resource that it came from and the count of its `clear()`s, and asks whether there is an entry that is
+  back with the answers of a user who has signed out since, which no `values()` reached. `useKeepPrevious` hears
+  each `clear()` of the resource that it shows an answer of and of the one that waits (`_onClear`: to read the former
+  would follow it, and ask for it), but not what `max` empties, and asks whether there is an entry that is
   not `initial`, since an answer may be equal to it. The files of a webpack or Rspack build share no `Looks`: the
   resolver notes what it looked for on the module that asked, so only the first importer would be built again. A
   lookup that found nothing is not kept either.

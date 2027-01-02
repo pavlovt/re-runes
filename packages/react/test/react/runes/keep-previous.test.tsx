@@ -1,9 +1,9 @@
 // `useKeepPrevious`: the answer of the key before, while the one of now has none. With and without React Compiler.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
-import { Count, Feed, Filled, List, Listening, ThroughHook } from '../sources/keep-previous';
-import { asked, counts, filled, lists, view } from '../sources/keep-previous.rune';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Count, Feed, Filled, List, Listening, Small, ThroughHook } from '../sources/keep-previous';
+import { asked, counts, few, filled, lists, view } from '../sources/keep-previous.rune';
 
 const shown = () => [document.querySelector('b')!.textContent, document.querySelector('b')!.getAttribute('aria-busy')];
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
@@ -147,6 +147,45 @@ test('after no resource, and after a key that failed, nothing is kept', async ()
   await act(async () => void (view.id = undefined));
   await act(async () => void (view.id = 'c'));
   expect(shown()).toEqual(['', 'false']);
+});
+
+test('what was shown goes when its own member is cleared or deleted, and not when `max` drops it', async () => {
+  const { rerender } = render(<List id="a" />);
+  for (const gone of ['a', 'd']) {
+    rerender(<List id={gone} />);
+    await settle();
+    await answer(gone, 'A');
+    rerender(<List id="b" />);
+    expect(shown()).toEqual(['A', 'true']);
+    act(() => void (gone === 'a' ? lists.delete(gone) : lists.get(gone)!.clear()));
+    expect(shown()).toEqual(['loading', 'false']);
+  }
+  cleanup();
+
+  const now = vi.spyOn(Date, 'now');
+  let at = Date.now();
+  const later = () => now.mockReturnValue((at += 5000));
+  try {
+    const small = render(<Small id="a" />);
+    await settle();
+    await answer('a', 'A');
+    later();
+    await act(async () => void few.of('x').load());
+    await answer('x', 'X');
+    later();
+    small.rerender(<Small id="b" />);
+    await settle();
+    later();
+    small.rerender(<Small id="c" />);
+    await settle();
+    expect(few.keys()).not.toContain('a');
+    expect(shown()).toEqual(['A', 'true']);
+    // Nobody reaches the one that was dropped: to clear the one that waits says the same.
+    act(() => few.values().forEach((one) => one.clear()));
+    expect(shown()).toEqual(['loading', 'false']);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 test('a method is the same one while the key waits', async () => {

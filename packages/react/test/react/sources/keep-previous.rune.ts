@@ -23,3 +23,6 @@ export const feeds = keyed((id: string) =>
 
 /** Numbers, where an answer may be the same as `initial`. */
 export const counts = keyed((id: string) => resource(() => id, async (id) => Number((await ask(id))[0]), { initial: 0 }));
+
+/** A family that keeps one member that nothing reads. */
+export const few = keyed((id: string) => resource(() => id, ask, { staleTime: Infinity }), { max: 1 });
