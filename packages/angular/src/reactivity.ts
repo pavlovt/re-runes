@@ -9,7 +9,7 @@ import { DEV } from './dev';
 import { forEver } from './internal';
 
 export { fetchClient, HttpError, ResourceGroup, resourceGroup } from '@re-runes/core/reactivity';
-export type { BoundPages, BoundResource, FetchCall, FetchClientOptions, Keyed, KeyedOptions, PageContext, PagesOptions, PersistedOptions, ResourceClient, ResourceContext, ResourceDehydrated, ResourceLoadOptions, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
+export type { BoundPages, BoundResource, FetchCall, FetchClientOptions, Keyed, KeyedOptions, PageContext, PagesOptions, PersistedOptions, PersistedStorage, ResourceClient, ResourceContext, ResourceDehydrated, ResourceLoadOptions, ResourceGroupOptions, ResourceGroupWrite, ResourceIdle, ResourceOptions, ResourceWrite, SearchParamOptions } from '@re-runes/core/reactivity';
 
 const follow = <T extends object>(value: T, represent: () => unknown, isWrite?: (key: PropertyKey) => boolean): T =>
   bridged(bridgeOwner(value), represent, isWrite);

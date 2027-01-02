@@ -21,5 +21,5 @@ export function Sized() {
 
 export function Draft() {
   const draft = $state(persisted('draft', '', { storage: 'session' }));
-  return <input data-testid="draft" value={draft.current} onChange={(e) => (draft.current = e.target.value)} />;
+  return <input data-testid="draft" value={draft.current} onChange={(e) => (draft.current = e.target.value)} onBlur={() => draft.flush()} />;
 }

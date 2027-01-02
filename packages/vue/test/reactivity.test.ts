@@ -91,6 +91,9 @@ describe('reactive built-ins from @re-runes/vue/reactivity', () => {
     await nextTick();
     expect(text(w, 'saved')).toBe('8');
     expect(JSON.parse(localStorage.getItem('re-runes-test')!)).toEqual({ n: 8 });
+    (w.vm as any).saved.current.n = 9;
+    (w.vm as any).saved.flush();
+    expect(JSON.parse(localStorage.getItem('re-runes-test')!)).toEqual({ n: 9 });
   });
 
   it('follows searchParam', async () => {

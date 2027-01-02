@@ -12,7 +12,7 @@ export type {
   KeyedOptions,
   PageContext,
   PagesOptions,
-  PersistedOptions,
+  PersistedOptions, PersistedStorage,
   ResourceClient,
   ResourceContext,
   ResourceDehydrated,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // persisted: state kept in web storage, written on change and read from other tabs.
-import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { effect } from '../src/graph';
 import { setHydrating } from '../src/hydration';
 import { proxyVersion } from '../src/proxy';
@@ -374,4 +374,109 @@ test('types', () => {
   expectTypeOf(new Persisted('t', { a: [''] }).current.a).toEqualTypeOf<string[]>();
   // @ts-expect-error not a storage
   persisted('n', 0, { storage: 'cookie' });
+});
+
+describe('a storage of the app’s own', () => {
+  const own = () => {
+    const kept = new Map<string, string>();
+    return {
+      kept,
+      getItem: vi.fn((key: string) => kept.get(key) ?? null),
+      setItem: (key: string, text: string) => void kept.set(key, text),
+      removeItem: (key: string) => void kept.delete(key),
+    };
+  };
+
+  test('is read, written and emptied', async () => {
+    const storage = own();
+    storage.kept.set('a', '"kept"');
+    const state = persisted<string | undefined>('a', 'initial', { storage });
+    expect(state.current).toBe('kept');
+    state.current = 'next';
+    await tick();
+    expect(storage.kept.get('a')).toBe('"next"');
+    state.current = undefined;
+    await tick();
+    expect(storage.kept.has('a')).toBe(false);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  test('two with the same object hear each other, and a `storage` event of the browser is not theirs', async () => {
+    const storage = own();
+    const [one, two] = [persisted('a', 1, { storage }), persisted('a', 1, { storage })];
+    const other = persisted('a', 1, { storage: own() });
+    const stop = effect(() => void [one.current, two.current]);
+    one.current = 2;
+    await tick();
+    expect([two.current, other.current]).toEqual([2, 1]);
+    otherTab('a', '9');
+    expect(one.current).toBe(2);
+    stop();
+  });
+
+  test('one that throws, or has `undefined` for nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const full = { getItem: () => undefined as unknown as null, removeItem() {}, setItem: () => { throw new Error('full'); } };
+    const state = persisted('a', 1, { storage: full });
+    state.current = 2;
+    await tick();
+    expect(state.current).toBe(2);
+    expect(warn.mock.calls[0]![0]).toContain('"a" could not be stored (Error: full)');
+  });
+});
+
+describe('`tabs: false`', () => {
+  test('keeps its value while another tab writes, also when its first reader comes after that', async () => {
+    const draft = persisted('draft', 'a', { tabs: false });
+    otherTab('draft', '"early"');
+    expect(draft.current).toBe('a');
+    const stop = effect(() => void draft.current);
+    expect(draft.current).toBe('a');
+    otherTab('draft', '"other"');
+    expect(draft.current).toBe('a');
+    stop();
+    draft.current = 'b';
+    await tick();
+    expect(window.localStorage.getItem('draft')).toBe('"b"');
+  });
+
+  test('two in one page hear each other, and a later one starts as the page has it', async () => {
+    const one = persisted('draft', 'a', { tabs: false });
+    const two = persisted('draft', 'a', { tabs: false });
+    one.current = 'b';
+    await tick();
+    expect(two.current).toBe('b');
+    otherTab('draft', '"other"');
+    expect(persisted('draft', 'a', { tabs: false }).current).toBe('b');
+    expect(persisted('draft', 'a').current).toBe('other');
+  });
+});
+
+describe('flush()', () => {
+  test('writes the change now, and not once more later', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const state = persisted('a', { n: 0 });
+    state.current.n = 1;
+    expect(window.localStorage.getItem('a')).toBeNull();
+    state.flush();
+    expect(window.localStorage.getItem('a')).toBe('{"n":1}');
+    state.flush();
+    await tick();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    state.current.n = 2;
+    await tick();
+    expect(window.localStorage.getItem('a')).toBe('{"n":2}');
+  });
+
+  test('U-8: does not store a value that equals `initial` where nothing is stored', () => {
+    const state = persisted('a', 'x');
+    state.current = 'x';
+    state.flush();
+    expect(window.localStorage.getItem('a')).toBeNull();
+    state.current = 'y';
+    state.flush();
+    state.current = 'x';
+    state.flush();
+    expect(window.localStorage.getItem('a')).toBe('"x"');
+  });
 });

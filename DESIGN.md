@@ -698,6 +698,10 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   `Symbol.for('re-runes.browser')`: a test may have two copies of core, and getby reads it too. Its entry imports
   nothing of the runtime, since `SERVER` is read when `guard.ts` loads. It throws in production, and values that need a
   real `window` do not follow it.
+- **`persisted`, `tabs: false` (Phase 13, 3).** No `storage` event is heard, and storage is not read again when a reader
+  comes. A second instance made later takes the text of one that is alive in the page, not what storage holds by then, or
+  one page would show two values. `flush()` writes only what waits: a value equal to `initial` with nothing stored stays
+  unwritten (U-8), since writing it would pin a default that the app may change.
 
 ## Build integration
 

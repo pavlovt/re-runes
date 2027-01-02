@@ -99,6 +99,7 @@ See [reactivity](reactivity.md) and [`resource`](resource.md). `bindResource`, `
 - `entryState`
 - `createSubscriber`
 - type `PersistedOptions`
+- type `PersistedStorage`
 - type `ResourceOptions`
 - type `ResourceClient`
 - type `BoundResource`
@@ -197,6 +198,7 @@ For a rune file that several frameworks compile: see [One rune file for several 
 - type `FetchClientOptions`
 - type `Persisted`
 - type `PersistedOptions`
+- type `PersistedStorage`
 - type `Resource`
 - type `Pages`
 - type `ResourceContext`

@@ -767,7 +767,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 9 | D-31 **fixed** | low | A failed `more()` and a failed refetch look the same | yes: a new member | Sonnet, medium | Opus, low |
 | 10 | B5-F1 | low | Turbopack with React Compiler: a production stack points at wrong lines | no | Sonnet, medium | none |
 | 11 | C-2 **fixed** | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
-| 12 | U-8 (part) | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
+| 12 | U-8 (part) **fixed** | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
 | 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
 
@@ -860,7 +860,7 @@ From section 4 of the same report, with what is built left out: `keyed`, `pages`
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | 1 | U-11, D-4, D-32 | A read that follows the values of a render | yes | design Fable, high; build Opus, high | Fable, high |
 | 2 | D-38, C-4, C-10, U-12 | Small ones of `resource` | yes: the names | Sonnet, high | Opus, high |
-| 3 | U-8, D-13, D-17 | `persisted`: no other tabs, a storage of the app's, write now | yes | Sonnet, high | Opus, medium |
+| 3 **built** | U-8, D-13, D-17 | `persisted`: no other tabs, a storage of the app's, write now | yes | Sonnet, high | Opus, medium |
 | 4 | C-1 | Rune files under plain Node | yes | Opus, medium | Opus, medium |
 | 5 | D-25, D-53, U-5 | More on a `keyed` family | yes | Opus, high | Fable, medium |
 | 6 | U-24, D-10, D-12, D-14, C-14 | Four gaps in the docs | no | Sonnet, medium | none |

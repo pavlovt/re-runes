@@ -37,7 +37,7 @@ export {
   type KeyedOptions,
   type PageContext,
   type PagesOptions,
-  type PersistedOptions,
+  type PersistedOptions, type PersistedStorage,
   type ResourceClient,
   type ResourceContext,
   type ResourceDehydrated,

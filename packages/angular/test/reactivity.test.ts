@@ -136,6 +136,9 @@ describe('reactive built-ins from @re-runes/angular/reactivity', () => {
     await settle();
     expect(view()).toBe(8);
     expect(JSON.parse(localStorage.getItem('re-runes-test')!)).toEqual({ n: 8 });
+    saved.current.n = 9;
+    saved.flush();
+    expect(JSON.parse(localStorage.getItem('re-runes-test')!)).toEqual({ n: 9 });
   });
 
   it('follows a resource: loading, then data', async () => {

@@ -587,7 +587,7 @@ export class ReactiveURL extends URL {
 }
 
 export { createSubscriber, MediaQuery, ReactiveValue } from './subscriber';
-export { entryState, Persisted, persisted, type PersistedOptions } from './persisted';
+export { entryState, Persisted, persisted, type PersistedOptions, type PersistedStorage } from './persisted';
 export { ResourceGroup, resourceGroup, type ResourceGroupOptions, type ResourceGroupWrite, type ResourceWrite } from './resource-group';
 export { SearchParam, searchParam, type SearchParamOptions } from './search-params';
 export { bindResource, bindWith, type BoundResource, type ResourceClient } from './resource-client';

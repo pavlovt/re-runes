@@ -8,9 +8,25 @@ import { isHydrating } from './hydration';
 import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './proxy';
 import { onServer } from './server';
 
+/** A storage of the app's own, such as one over a cookie. Each of the three answers at once, not with a promise. */
+export interface PersistedStorage {
+  /** The text kept under `key`, or `null` when there is none. */
+  getItem(key: string): string | null;
+  setItem(key: string, text: string): void;
+  removeItem(key: string): void;
+}
+
 export interface PersistedOptions<T> {
-  /** Where to keep it. Default `'local'`. */
-  storage?: 'local' | 'session';
+  /**
+   * Where to keep it: `'local'` (the default), `'session'`, or a storage of the app's own. That one is given as the same
+   * object each time, for two with one key to hear each other, and no other tab is heard.
+   */
+  storage?: 'local' | 'session' | PersistedStorage;
+  /**
+   * With `false`, what another tab writes is not taken over: this page keeps its own value until it is loaded again. What
+   * is written last is what is stored. Default `true`.
+   */
+  tabs?: boolean;
   /** Turns what is stored into text. Default `JSON.stringify`. */
   serialize?: (data: unknown) => string;
   /** Turns stored text back. Default `JSON.parse`. */
@@ -35,7 +51,7 @@ const isEnvelope = (data: unknown): data is { version: number; value?: unknown }
 type Group = Set<WeakRef<Persisted<unknown>>>;
 
 /** The live instances of this document by storage and key, so that one that writes can tell the others. */
-const live = new WeakMap<Storage, Map<string, Group>>();
+const live = new WeakMap<PersistedStorage, Map<string, Group>>();
 
 /**
  * State kept in web storage under `key`. Read and change it through `current`,
@@ -75,15 +91,16 @@ export class Persisted<T> {
       this,
       (update) => {
         if (onServer()) return;
+        const alone = this.#options.tabs === false;
         const changed = (event: StorageEvent) => {
           // A key of null is `clear()`.
           if (event.storageArea === this.#storage() && (event.key === this.#id() || event.key === null)) this.#load();
         };
         // A test that runs as a browser may have no window.
-        const view = typeof window === 'undefined' ? undefined : window;
+        const view = alone || typeof window === 'undefined' ? undefined : window;
         view?.addEventListener('storage', changed);
         // Another tab may have written while nothing listened.
-        const loaded = this.#load();
+        const loaded = alone && this.#id() === this.#loaded ? false : this.#load();
         if (this.#stood && !isHydrating()) {
           this.#stood = false;
           if (!loaded) update();
@@ -136,9 +153,11 @@ export class Persisted<T> {
     this.#load();
   }
 
-  #storage(): Storage | undefined {
+  #storage(): PersistedStorage | undefined {
+    const { storage } = this.#options;
+    if (typeof storage === 'object') return storage;
     try {
-      return this.#options.storage === 'session' ? window.sessionStorage : window.localStorage;
+      return storage === 'session' ? window.sessionStorage : window.localStorage;
     } catch {
       // Storage can be blocked, e.g. in some private windows and sandboxed frames.
       return undefined;
@@ -162,10 +181,7 @@ export class Persisted<T> {
     const id = this.#id();
     const moved = id !== this.#loaded;
     // A change that is still waiting belongs to the key that it was made under.
-    if (moved && this.#queued) {
-      this.#queued = false;
-      this.#write();
-    }
+    if (moved) this.flush();
     this.#loaded = id;
     if (moved) {
       this.#text = null;
@@ -174,7 +190,10 @@ export class Persisted<T> {
     }
     let text: string | null = null;
     try {
-      if (id !== undefined) text = this.#storage()?.getItem(id) ?? null;
+      // With `tabs: false`, the page's own: another tab may have written since.
+      const own = moved && this.#options.tabs === false ? this.#peer() : undefined;
+      if (own) text = own.#text;
+      else if (id !== undefined) text = this.#storage()?.getItem(id) ?? null;
     } catch {
       return false;
     }
@@ -219,15 +238,21 @@ export class Persisted<T> {
     return serialize(version === undefined ? value : { version, value }) ?? null;
   }
 
+  /**
+   * Writes a change that is still waiting now, and not once the code that made it has finished: before the page is left,
+   * or before other code reads the storage. With no change it writes nothing.
+   */
+  flush(): void {
+    if (!this.#queued) return;
+    this.#queued = false;
+    this.#write();
+  }
+
   #schedule(): void {
     if (this.#queued || onServer() || this.#id() !== this.#loaded) return;
     this.#queued = true;
     // Once for all the changes made together.
-    queueMicrotask(() => {
-      if (!this.#queued) return;
-      this.#queued = false;
-      this.#write();
-    });
+    queueMicrotask(() => this.flush());
   }
 
   #write(): void {
@@ -245,7 +270,7 @@ export class Persisted<T> {
     try {
       const storage = this.#storage();
       // Already there, unless the storage was emptied (`localStorage.clear()`) since it was written.
-      if (text === this.#text && (text === null || storage?.getItem(id) !== null)) return;
+      if (text === this.#text && (text === null || !storage || (storage.getItem(id) ?? null) !== null)) return;
       if (text === null) storage?.removeItem(id);
       else storage?.setItem(id, text);
       this.#text = text;
@@ -274,6 +299,15 @@ export class Persisted<T> {
     for (const ref of group) if (!ref.deref()) group.delete(ref);
     group.add(this.#ref);
     this.#group = group;
+  }
+
+  /** Another one of this page with this storage and key that has no ear for other tabs either. */
+  #peer(): Persisted<unknown> | undefined {
+    for (const ref of this.#group ?? []) {
+      const other = ref.deref();
+      if (other && other !== (this as unknown) && other.#options.tabs === false) return other;
+    }
+    return undefined;
   }
 
   /** The others with this storage and key hear it, as from a `storage` event. */

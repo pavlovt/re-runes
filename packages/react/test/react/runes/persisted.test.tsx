@@ -87,3 +87,15 @@ test('hydrates with initial, then shows what is stored', async () => {
   await act(async () => root!.unmount());
   container.remove();
 });
+
+test('flush(): written in the handler that asks for it', () => {
+  const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  render(<Draft />);
+  act(() => {
+    screen.getByTestId('draft').focus();
+    fireEvent.change(screen.getByTestId('draft'), { target: { value: 'now' } });
+    expect(setItem).not.toHaveBeenCalled();
+    fireEvent.blur(screen.getByTestId('draft'));
+    expect(sessionStorage.getItem('draft')).toBe('"now"');
+  });
+});
