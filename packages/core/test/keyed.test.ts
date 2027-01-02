@@ -489,3 +489,14 @@ describe('keys() and delete()', () => {
     expect(a.current).toBe(undefined);
   });
 });
+
+test('one that `max` drops loses its answers: nothing could clear them any more', async () => {
+  const { of } = family(1);
+  await of.of('a').load();
+  of.of('b');
+  later();
+  of.of('c');
+  expect(of.keys()).not.toContain('a');
+  for (const one of of.values()) one.clear();
+  expect(of.of('a').current).toBe(undefined);
+});

@@ -67,6 +67,8 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
     const leave = (name: string, member: R) => {
       members.delete(name);
       dropped.set(name, new WeakRef(member));
+      // Its answers go now, as with `max` they should, not when it is collected: no `values()` reaches it to clear it.
+      member.clear();
     };
 
     const drop = (now: number) => {
@@ -135,7 +137,7 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         // One that was dropped may come back, with the answers that it had.
         const member = members.get(name)?.member ?? dropped.get(name)?.deref();
         member?.clear();
-        // A render that has not committed may have it: it comes back empty, and is no second one of its key.
+        // A render that has not committed may have it: it comes back, empty, and is no second one of its key.
         if (member && !member._held()) leave(name, member);
       },
     });

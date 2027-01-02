@@ -95,6 +95,17 @@ describe('D-21: the files of one build share what was resolved and read', () => 
     expect((await look()).shared.size).toBe(0);
   });
 
+  test('a file that nobody was told of is found when its importer is written', async () => {
+    const all = new Map([['/app/a.ts', "export * from './b';"]]);
+    const { files } = counted(all);
+    const looks = new Looks();
+    const look = () => scanImports(files, '/app/c.tsx', "import { b } from './a';", looks);
+    expect((await look()).shared.size).toBe(0);
+    // Vite hears of no new file outside its root.
+    all.set('/app/b.ts', "import { x } from './x.rune'; export const b = x;");
+    expect((await look()).shared.size).toBe(1);
+  });
+
   test('a file that is there later is found, and one that is gone is not', async () => {
     const all = new Map([['/app/a.ts', "export * from './b';"]]);
     const { files } = counted(all);

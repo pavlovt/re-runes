@@ -1,6 +1,6 @@
 import { useKeepPrevious } from '@re-runes/react';
-import { memo } from 'react';
-import { feeds, filled, lists, view } from './keep-previous.rune';
+import { memo, useEffect } from 'react';
+import { counts, feeds, filled, lists, view } from './keep-previous.rune';
 
 export function List({ id }: { id: string }) {
   const rows = useKeepPrevious(lists.of(id));
@@ -41,4 +41,15 @@ export function Feed({ id }: { id: string }) {
       {feed.current?.map((page) => page.join()).join('|') ?? 'loading'}
     </b>
   );
+}
+
+export function Count({ id }: { id: string }) {
+  const count = useKeepPrevious(counts.of(id));
+  return <b aria-busy={count.previous}>{count.error ? 'failed' : count.current}</b>;
+}
+
+export function Listening({ id, n, log }: { id: string; n: number; log: () => void }) {
+  const { refetch } = useKeepPrevious(lists.of(id));
+  useEffect(log, [refetch, log]);
+  return <b>{n}</b>;
 }

@@ -2,17 +2,17 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { Feed, Filled, List, ThroughHook } from '../sources/keep-previous';
-import { asked, filled, lists, view } from '../sources/keep-previous.rune';
+import { Count, Feed, Filled, List, Listening, ThroughHook } from '../sources/keep-previous';
+import { asked, counts, filled, lists, view } from '../sources/keep-previous.rune';
 
 const shown = () => [document.querySelector('b')!.textContent, document.querySelector('b')!.getAttribute('aria-busy')];
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-const answer = (id: string, ...rows: string[]) => act(async () => asked.find((one) => one.id === id)!.answer(rows));
+const answer = (id: string, ...rows: string[]) => act(async () => asked.filter((one) => one.id === id).at(-1)!.answer(rows));
 
 beforeEach(() => {
   asked.length = 0;
   view.id = 'a';
-  for (const one of [...lists.values(), ...filled.values()]) one.clear();
+  for (const one of [...lists.values(), ...filled.values(), ...counts.values()]) one.clear();
 });
 afterEach(cleanup);
 
@@ -94,4 +94,73 @@ test('a list of pages, whose `more()` reaches the key of now', async () => {
   await act(async () => void fireEvent.click(document.querySelector('b')!));
   await answer('b2', 'B2');
   expect(shown()).toEqual(['B1|B2', 'false']);
+});
+
+test('what was cleared is not shown, of the key of now or of the one before', async () => {
+  const { rerender } = render(<List id="a" />);
+  await settle();
+  await answer('a', 'A');
+  act(() => lists.of('a').clear());
+  expect(shown()).toEqual(['loading', 'false']);
+  await settle();
+  await answer('a', 'A');
+  rerender(<List id="b" />);
+  expect(shown()).toEqual(['A', 'true']);
+  act(() => lists.values().forEach((one) => one.clear()));
+  expect(shown()).toEqual(['loading', 'false']);
+});
+
+test('an answer that is the same as `initial` is one', async () => {
+  const { rerender } = render(<Count id="a" />);
+  await settle();
+  await answer('a', '5');
+  rerender(<Count id="b" />);
+  await settle();
+  expect(shown()).toEqual(['5', 'true']);
+  await answer('b', '0');
+  act(() => void counts.of('b').refetch());
+  expect(shown()).toEqual(['0', 'false']);
+  await settle();
+  await answer('b', '0');
+  rerender(<Count id="a" />);
+  await settle();
+  rerender(<Count id="b" />);
+  await settle();
+  expect(shown()).toEqual(['0', 'false']);
+});
+
+test('after no resource, and after a key that failed, nothing is kept', async () => {
+  const { rerender } = render(<Count id="a" />);
+  await settle();
+  await answer('a', '5');
+  rerender(<Count id="b" />);
+  await settle();
+  await act(async () => asked.at(-1)!.fail(new Error('no')));
+  expect(shown()[0]).toBe('failed');
+  rerender(<Count id="c" />);
+  expect(shown()).toEqual(['0', 'false']);
+  cleanup();
+
+  render(<Filled />);
+  await settle();
+  await answer('a', 'A');
+  await act(async () => void (view.id = undefined));
+  await act(async () => void (view.id = 'c'));
+  expect(shown()).toEqual(['', 'false']);
+});
+
+test('a method is the same one while the key waits', async () => {
+  let ran = 0;
+  const log = () => void ran++;
+  render(<List id="a" />);
+  await settle();
+  await answer('a', 'A');
+  cleanup();
+  const at = (id: string, n: number) => <Listening id={id} n={n} log={log} />;
+  const first = render(at('a', 0));
+  first.rerender(at('b', 1));
+  const before = ran;
+  first.rerender(at('b', 2));
+  first.rerender(at('b', 3));
+  expect(ran).toBe(before);
 });

@@ -700,7 +700,8 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   real `window` do not follow it.
 - **`persisted`, `tabs: false` (Phase 13, 3).** No `storage` event is heard, and storage is not read again when a reader
   comes. A second instance made later takes the text of one that is alive in the page, not what storage holds by then, or
-  one page would show two values. `flush()` writes only what waits: a value equal to `initial` with nothing stored stays
+  one page would show two values. But where storage has nothing any more, it was cleared, as on a sign-out, and the
+  second one starts from `initial`: one that is alive may only wait to be collected. `flush()` writes only what waits: a value equal to `initial` with nothing stored stays
   unwritten (U-8), since writing it would pin a default that the app may change.
 - **The guard of a `v-for` reads the imports of the built module (R-3),** of our files and of packages in the server
   bundle, and covers `renderList` from `vue` beside `ssrRenderList`: most packages ship templates compiled for a browser.
@@ -733,6 +734,12 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
 - **No family of plain state, and no selector.** The need was a component that renders for one part of a shared record.
   A record in `$state` is followed by part, also through a computed key (U-5), and `$derived` in the component is the
   selector. A family of state would never know when one may go.
+- **What a review of Phase 13 changed.** A member that `max` drops is cleared as it goes: a weak reference could bring it
+  back with the answers of a user who has signed out since, which no `values()` reached. `useKeepPrevious` keeps an
+  answer with the resource that it came from and the count of its `clear()`s, and asks whether there is an entry that is
+  not `initial`, since an answer may be equal to it. The files of a webpack or Rspack build share no `Looks`: the
+  resolver notes what it looked for on the module that asked, so only the first importer would be built again. A
+  lookup that found nothing is not kept either.
 
 ## Build integration
 

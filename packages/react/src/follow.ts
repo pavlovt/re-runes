@@ -165,7 +165,7 @@ export class Looks {
   private readonly contents = new Map<string, Now<string>>();
 
   resolve(files: Files, specifier: string, folder: string, importer: string): Now<string | null> {
-    return kept(this.resolved, `${importer}\0${specifier}`, () => files.resolve(specifier, folder, importer));
+    return kept(this.resolved, `${fileKey(importer)}\0${specifier}`, () => files.resolve(specifier, folder, importer));
   }
 
   read(files: Files, file: string): Now<string> {
@@ -176,18 +176,20 @@ export class Looks {
   changed(file: string, event: string): void {
     this.contents.delete(fileKey(file));
     if (event !== 'update' || !EXTENSIONS.some((extension) => file.endsWith(extension))) this.resolved.clear();
+    // What it imports is looked up again: no event may have told of a new file there.
+    for (const key of this.resolved.keys()) if (key.startsWith(`${fileKey(file)}\0`)) this.resolved.delete(key);
   }
 }
 
-/** One that failed is not kept: a busy file system, or a file that is there later. */
+/** One that failed or found nothing is not kept: a busy file system, or a file that is there later, which nobody may say. */
 function kept<T extends string | null>(all: Map<string, Now<T>>, key: string, make: () => Now<T>): Now<T> {
   if (all.has(key)) return all.get(key)!;
   const made = make();
+  if (made === null) return made;
   all.set(key, made);
   if (typeof made === 'object') {
-    made?.catch(() => {
-      if (all.get(key) === made) all.delete(key);
-    });
+    const forget = () => all.get(key) === made && all.delete(key);
+    made.then((found) => found === null && forget(), forget);
   }
   return made;
 }

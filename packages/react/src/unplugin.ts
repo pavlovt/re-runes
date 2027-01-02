@@ -18,8 +18,11 @@ export const unplugin = createUnplugin((options?: Options) => {
   // One for each environment of Vite, as they may resolve differently. Vite 5 has none and does not say which it is for.
   let looks = new Map<unknown, Looks>();
   let inVite = false;
-  const looksOf = ({ environment }: { environment?: unknown }) => {
+  const looksOf = (context: { environment?: unknown; getNativeBuildContext?(): { framework?: string } | null }) => {
+    const { environment } = context;
     if (inVite && !environment) return undefined;
+    // There, what a file looked for is watched for that file alone, by the resolver, whose file system keeps what it read.
+    if (/^(webpack|rspack)$/.test(context.getNativeBuildContext?.()?.framework ?? '')) return undefined;
     if (!looks.has(environment)) looks.set(environment, new Looks());
     return looks.get(environment);
   };

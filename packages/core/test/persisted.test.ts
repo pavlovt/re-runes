@@ -426,6 +426,17 @@ describe('a storage of the app’s own', () => {
 });
 
 describe('`tabs: false`', () => {
+  test('storage that was cleared is empty for the next one, though the one before is still in memory', async () => {
+    const before = persisted('draft', '', { tabs: false });
+    const stop = effect(() => void before.current);
+    before.current = 'secret of A';
+    await tick();
+    stop();
+    window.localStorage.clear();
+    expect(persisted('draft', '', { tabs: false }).current).toBe('');
+    expect(before.current).toBe('secret of A');
+  });
+
   test('keeps its value while another tab writes, also when its first reader comes after that', async () => {
     const draft = persisted('draft', 'a', { tabs: false });
     otherTab('draft', '"early"');

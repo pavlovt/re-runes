@@ -155,6 +155,24 @@ describe('refetch() gives the answer', () => {
     expect(await asked).toBe('a2');
   });
 
+  test('not one that was kept, or written for a source value with no request', async () => {
+    const id = signal('a');
+    const on = signal(true);
+    const thing = resource(() => id.get(), () => new Promise<string>(() => {}), { when: () => on.get(), staleTime: Infinity });
+    thing.set('kept b', { for: 'b' });
+    thing.set('a');
+    on.set(false);
+    id.set('b');
+    expect(await thing.refetch()).toBeUndefined();
+    on.set(true);
+    id.set('a');
+    const stop = effect(() => void thing.current);
+    id.set('b');
+    const asked = thing.refetch();
+    stop();
+    expect(await asked).toBeUndefined();
+  });
+
   test('of the request that replaced it', async () => {
     const { id, sent, thing, read } = setup();
     read();

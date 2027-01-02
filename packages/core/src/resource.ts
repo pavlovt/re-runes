@@ -466,11 +466,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   async refetch(): Promise<T | undefined> {
     if (onServer()) return undefined;
     const clears = this.#clears;
-    const before = this.#entry();
     void untrack(() => this.#sync('refetch'));
+    // Of the source value as it is now: what was kept for it is no answer to this.
+    const before = this.#entry();
     while (clears === this.#clears && this.#request) await this.#request.promise;
     const entry = this.#entry();
-    return clears === this.#clears && entry !== before && this.#error === undefined ? entry?.value : undefined;
+    return clears === this.#clears && entry !== before && !entry?.initial && this.#error === undefined ? entry?.value : undefined;
   }
 
   /**
@@ -606,6 +607,8 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#show(this.#initial);
         this.#loading = this.#projected();
       });
+      // Also when it shows the same: `useKeepPrevious` may show what another one of its family had.
+      this.#state.changed();
       if (this.#stopping) this.#dropped = true;
       if (onServer() || !this.#stopEffect || this.#stopping) return;
       // Not `keepPrevious`: nothing is kept, and the source may have moved.
@@ -769,13 +772,21 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   /**
-   * For `useKeepPrevious`: the source value of now has no answer yet, only `initial` or nothing, and one comes.
+   * For `useKeepPrevious`: whether the source value of now has an answer, which `initial` is not.
    * @internal
    */
-  _waits(): boolean {
-    if (!this.loading || this.error !== undefined) return false;
-    const [answer] = this._answer();
-    return answer === undefined || answer === this.#initial;
+  _answered(): boolean {
+    this.#state.watch();
+    const entry = this.#fallback() ? this.#seeded() : (this.#unfollowed() ?? { entry: this.#entry() }).entry;
+    return entry !== undefined && !entry.initial;
+  }
+
+  /**
+   * For `useKeepPrevious`: changes with `clear()`. Followed by nothing.
+   * @internal
+   */
+  _clears(): number {
+    return this.#clears;
   }
 
   /**
@@ -849,7 +860,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * With no reader, the source may have moved since the last one: what shows then is
    * for the source value that it gives now, without writing anything.
    */
-  #unfollowed(): { current: T | undefined; previous: boolean; kept: T | undefined; from: unknown; loading: boolean; moved: boolean } | undefined {
+  #unfollowed(): { current: T | undefined; previous: boolean; kept: T | undefined; entry: Entry<T> | undefined; from: unknown; loading: boolean; moved: boolean } | undefined {
     if (this.#stopEffect || onServer() || isHydrating() || !(this.#source || this.#when)) return undefined;
     const { key, from, on } = untrack(() => this.#evaluate());
     const moved = key !== this.#key;
@@ -858,6 +869,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     return {
       ...(moved ? this.#carried(entry) : { current: this.#current, previous: this.#previous }),
       kept: entry?.value,
+      entry,
       from,
       loading: on && key !== undefined && this.#isMissing(key, from),
       moved,

@@ -4,6 +4,9 @@ coverage/
 *.tsbuildinfo
 *.log
 
+# The apps that a test writes into a package, if it was stopped
+tmp-*/
+
 # The Next.js example and its tests
 .next*/
 next-env.d.ts

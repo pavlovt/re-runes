@@ -801,7 +801,7 @@ export const reliable = resource((context) => retrying(() => fetchTodos('all', c
 
 An abort that the resource does not cause, such as a timeout of your own, is an error like any other.
 
-To show a message, write a log or sign the user out in one place, give a group an `onError`, and name the group in each resource:
+To show a message or write a log in one place, give a group an `onError`, and name the group in each resource:
 
 ```ts file=heard.rune.ts
 import { $state } from '@re-runes/react';
@@ -820,6 +820,30 @@ export const heard = resource((context) => fetchTodos('all', context.signal), { 
 ```
 
 It is called with what the request threw and the `name` of the resource, for each request that failed, so a retry that fails again is heard again. `error` is set before. It is not called for a request that was replaced or given up, nor for a write, which your own code sends. On a server it is never called: use `load({ throw: true })` in the loader. What the handler throws is reported with `console.error`, and the resource goes on.
+
+To sign the user out on a 401 there, empty what the sources read first, and only then `clear()` the group. A cleared resource that is still read asks again at once, so without that each refusal leads to the next:
+
+```ts file=signed-out.rune.ts
+import { $state } from '@re-runes/react';
+import { resource, resourceGroup, type ResourceGroup } from '@re-runes/react/reactivity';
+import { fetchTodos } from './api';
+
+export const session = $state({ user: undefined as string | undefined });
+
+export const account: ResourceGroup = resourceGroup('account', {
+  onError: (error) => {
+    if ((error as { status?: number }).status !== 401) return;
+    session.user = undefined; // the resources of the group are idle now
+    account.clear();
+  },
+});
+
+export const todosOfUser = resource(
+  () => session.user,
+  (_user, { signal }) => fetchTodos('all', signal),
+  { groups: [account] },
+);
+```
 
 ## Server rendering
 

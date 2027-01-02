@@ -20,3 +20,6 @@ export const feeds = keyed((id: string) =>
     staleTime: Infinity,
   }),
 );
+
+/** Numbers, where an answer may be the same as `initial`. */
+export const counts = keyed((id: string) => resource(() => id, async (id) => Number((await ask(id))[0]), { initial: 0 }));

@@ -192,8 +192,10 @@ export class Persisted<T> {
     try {
       // With `tabs: false`, the page's own: another tab may have written since.
       const own = moved && this.#options.tabs === false ? this.#peer() : undefined;
-      if (own) text = own.#text;
-      else if (id !== undefined) text = this.#storage()?.getItem(id) ?? null;
+      const storage = own || id !== undefined ? this.#storage() : undefined;
+      if (id !== undefined) text = storage?.getItem(id) ?? null;
+      // Nothing there is storage that was cleared, as on a sign-out: what it held is not for the next one.
+      if (own && (text !== null || !storage)) text = own.#text;
     } catch {
       return false;
     }

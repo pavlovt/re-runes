@@ -1626,21 +1626,29 @@ export function useFactory<T>(create: () => T, deps?: readonly unknown[]): T {
  * answer yet, `current` is what was shown last, and `previous` is `true`.
  */
 export function useKeepPrevious<R extends Pick<Resource<any, any, any>, 'current' | 'loading' | 'error' | 'previous'> | undefined>(resource: R): R {
-  const [kept] = useState<{ value?: unknown }>(() => ({}));
-  const waits = (resource as Resource<unknown> | undefined)?._waits();
-  const value = waits ? undefined : resource?.current;
+  const one = resource as Resource<unknown> | undefined;
+  const [kept] = useState<{ value?: unknown; from?: Resource<unknown>; clears?: number }>(() => ({}));
+  const answered = !!one?._answered();
+  const waits = !!one && !answered && one.loading && one.error === undefined;
+  const value = answered ? one!.current : undefined;
+  const clears = one?._clears();
   useInsertionEffect(() => {
-    if (resource && !waits) kept.value = value;
+    // Nothing is kept of a key that failed, or from before there was no key at all.
+    if (!waits) Object.assign(kept, { value, from: answered ? one : undefined, clears });
   });
-  const before = waits ? kept.value : undefined;
+  // What was cleared is gone here too, whichever of the two it was.
+  const before = waits && kept.from !== one && kept.from?._clears() === kept.clears ? kept.value : undefined;
   return useMemo(() => {
     if (before === undefined) return resource;
+    const methods = new Map<PropertyKey, unknown>();
     return new Proxy(resource as object, {
       get(target, key) {
         if (key === 'current') return before;
         if (key === 'previous') return true;
         const of = Reflect.get(target, key, target);
-        return typeof of === 'function' ? of.bind(target) : of;
+        if (typeof of !== 'function') return of;
+        if (!methods.has(key)) methods.set(key, of.bind(target));
+        return methods.get(key);
       },
     }) as R;
   }, [resource, before]);
