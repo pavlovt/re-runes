@@ -67,33 +67,63 @@ export default function reRunes(): { name: string }[] {
   return [ownRunes(PACKAGE, 'vue', scripts), stateReload(scripts), compiler(), lists(), terminalWarnings()];
 }
 
-// The import of a compiled template, on one line.
-const RENDERER = /import\s*\{([^}]*)\}\s*from\s*(["'])(?:vue\/server-renderer|@vue\/server-renderer)\2;?/;
-const LIST = /^ssrRenderList(\s+as\s+[\w$]+)?$/;
+// The modules that a compiled template has its loop from: one compiled for a browser, and one for a server.
+const LOOPS: Record<string, string> = { vue: 'renderList', 'vue/server-renderer': 'ssrRenderList', '@vue/server-renderer': 'ssrRenderList' };
+const IN_PACKAGE = /[\\/]node_modules[\\/]/;
+/** Vue itself, which has a loop but no template. */
+const VUE = /[\\/]node_modules[\\/](@vue[\\/]|vue[\\/])/;
 
 /**
- * In a server build, the `v-for` of every template that is compiled here goes through the guard
- * (`listSource` of `guarded.ts`). It runs after the Vue plugin. The lines stay where they are.
+ * In a server build, the `v-for` of every template goes through the guard (`listSource` of `guarded.ts`): of one that
+ * is compiled here, and of one that a package ships compiled, when the package is in the bundle. It runs after the Vue
+ * plugin. The lines stay where they are.
  */
 function lists() {
+  let root = '';
   return {
     name: 're-runes:vue-lists',
     enforce: 'post' as const,
+    configResolved(config: { root: string }) {
+      root = config.root;
+    },
+    // A package does not have to see ours from where it is.
+    resolveId(
+      this: { resolve: (source: string, importer: string, options: object) => Promise<any> },
+      source: string,
+      importer: string | undefined,
+      options: object,
+    ): Promise<any> | null {
+      if (source !== GUARDED || !importer || !IN_PACKAGE.test(importer)) return null;
+      return this.resolve(source, `${root}/index.html`, { ...options, skipSelf: true });
+    },
     transform(code: string, id: string, options?: { ssr?: boolean }) {
-      if (!options?.ssr || id.includes('/node_modules/') || id.includes('\\node_modules\\') || !code.includes('ssrRenderList')) return null;
-      const found = RENDERER.exec(code);
-      if (!found) return null;
-      const names = found[1]!.split(',').map((name) => name.trim()).filter(Boolean);
-      const list = names.find((name) => LIST.test(name));
-      if (!list) return null;
-      const local = /([\w$]+)$/.exec(list)![1]!;
-      const others = names.filter((name) => name !== list);
-      const lines = found[0].split('\n').length - 1;
-      const text =
-        `import { ${[...others, 'ssrRenderList as _rr_list'].join(', ')} } from "vue/server-renderer";` +
-        `import { listSource as _rr_source } from "${GUARDED}";` +
-        `const ${local} = (source, item) => _rr_list(_rr_source(source), item);${'\n'.repeat(lines)}`;
-      return { code: code.slice(0, found.index) + text + code.slice(found.index + found[0].length), map: null };
+      if (!options?.ssr || !/\b(ssrR|r)enderList\b/.test(code) || VUE.test(id)) return null;
+      let body;
+      try {
+        body = babelParse(code, { sourceType: 'module' }).program.body;
+      } catch {
+        return null;
+      }
+      let out = code;
+      let count = 0;
+      for (const node of body.reverse()) {
+        if (node.type !== 'ImportDeclaration') continue;
+        const loop = LOOPS[node.source.value];
+        const names = node.specifiers.flatMap((one) => (one.type === 'ImportSpecifier' ? [one] : []));
+        const of = (one: (typeof names)[number]) => (one.imported.type === 'Identifier' ? one.imported.name : one.imported.value);
+        const list = names.find((one) => of(one) === loop);
+        if (!list || names.length < node.specifiers.length) continue;
+        const own = `_rr_list${count++ || ''}`;
+        const others = names.filter((one) => one !== list).map((one) => code.slice(one.start!, one.end!));
+        const lines = code.slice(node.start!, node.end!).split('\n').length - 1;
+        out =
+          out.slice(0, node.start!) +
+          `import { ${[...others, `${loop} as ${own}`].join(', ')} } from "${node.source.value}";` +
+          (count === 1 ? `import { listSource as _rr_source } from "${GUARDED}";` : '') +
+          `function ${list.local.name}(source, ...rest) { return ${own}(_rr_source(source), ...rest); }${'\n'.repeat(lines)}` +
+          out.slice(node.end!);
+      }
+      return count ? { code: out, map: null } : null;
     },
   };
 }

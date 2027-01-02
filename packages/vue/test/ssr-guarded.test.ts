@@ -347,9 +347,9 @@ describe('a list in a template', () => {
     expect(outcomes).toEqual(['refused', 'refused']);
   });
 
-  it('does not reach a render function that gives the items out with `renderList`', async () => {
+  it('refuses it too when a render function gives the items out with `renderList`', async () => {
     outcomes.length = 0;
     await renderToString(createSSRApp(defineComponent({ render: () => h('div', renderList(looped.list, (item) => h(LoopChild, { item }))) })));
-    expect(outcomes).toEqual(['allowed', 'allowed']);
+    expect(outcomes).toEqual(['refused', 'refused']);
   });
 });

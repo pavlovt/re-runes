@@ -21,9 +21,9 @@ if (SERVER) {
 }
 
 /**
- * What the `v-for` of a compiled template goes through (`vite.ts`). From Vue 3.5.49 the server renderer
- * reads a reactive array without its proxy, and so without the guard: it is given a copy that holds the
- * guarded items.
+ * What the `v-for` of a compiled template goes through (`vite.ts`). Vue's `renderList`, and the server
+ * renderer's from Vue 3.5.49, read a reactive array without its proxy, and so without the guard: they are
+ * given a copy that holds the guarded items.
  */
 export const listSource = <T>(source: T): T => (Array.isArray(source) && isGuard(source) ? (source.slice() as T) : source);
 

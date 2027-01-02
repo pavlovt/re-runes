@@ -769,7 +769,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 11 | C-2 **fixed** | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
 | 12 | U-8 (part) **fixed** | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
-| 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
+| 14 | R-3 **fixed** | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |
 
 ### The bugs
 

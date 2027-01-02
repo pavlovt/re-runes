@@ -702,6 +702,10 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   comes. A second instance made later takes the text of one that is alive in the page, not what storage holds by then, or
   one page would show two values. `flush()` writes only what waits: a value equal to `initial` with nothing stored stays
   unwritten (U-8), since writing it would pin a default that the app may change.
+- **The guard of a `v-for` reads the imports of the built module (R-3),** of our files and of packages in the server
+  bundle, and covers `renderList` from `vue` beside `ssrRenderList`: most packages ship templates compiled for a browser.
+  The imports are found in the syntax tree, since a text that holds such an import is not one. Vue's `isReactive` keeps
+  its answer: changing it for guarded arrays would change what other code sees.
 
 ## Build integration
 
