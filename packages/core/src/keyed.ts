@@ -4,7 +4,8 @@
 import { markFamily } from './family';
 import { untrack } from './graph';
 import { asModule } from './guard';
-import { type Resource, keyOf, onServer } from './resource';
+import { type Resource, keyOf } from './resource';
+import { onServer } from './server';
 import { snapshot } from './snapshot';
 
 // Replaced by the bundler, as in React.

@@ -1087,6 +1087,20 @@ Use it when:
 - loading, error, a cache for what was seen and a refetch after a write are all you need;
 - you want the same code in React, Vue and Angular.
 
+## Tests without a DOM
+
+Code with no `document` is taken for a server's. There a `resource` shows what its first `load()` got and nothing that comes later: after a `set()`, an `update()` or another `load()`, `current` is `initial`, and no reader makes it fetch. In a test that runs in plain Node, say that it is a browser, in a setup file (`setupFiles` of Vitest) that runs before anything imports re-runes:
+
+```ts file=test-setup.ts
+import { testAsBrowser } from '@re-runes/core/testing';
+
+testAsBrowser();
+```
+
+Each answer and each write then shows, a reader starts the resource, a group and `keyed` have their members, and `persisted` keeps its value (with no storage to write it to). What needs a real browser does not change: `MediaQuery` and the values of `window` show their fallback. `testAsBrowser(false)` takes it back, for a test of the server's side.
+
+It throws when `NODE_ENV` is `production`: on a server it would show what one visitor loaded to the next. `@re-runes/core` is installed with the package of your framework. If your package manager does not let you import it (pnpm), add it to `devDependencies`. getby reads the same switch.
+
 ## When `resource` is not enough
 
 [getby](https://pavlovt.github.io/projects/getby/docs/re-runes/) is an HTTP client with a cache. A resource can be [bound to it](#getby), and it then has what the first three points name. getby also has a `query` and an `action` of its own for rune files in React, Vue and Angular. Use it when you need:

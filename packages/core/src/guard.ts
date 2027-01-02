@@ -3,8 +3,10 @@
 // in production too. In development the same writes throw in the browser as well,
 // where they would update other components in the middle of a render.
 
-// Not `window`, which some servers define.
-export const SERVER = typeof document === 'undefined';
+import { onServer } from './server';
+
+/** Read once: what depends on it is set up when the module loads. */
+export const SERVER = onServer();
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };

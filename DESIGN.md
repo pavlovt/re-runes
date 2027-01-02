@@ -693,6 +693,11 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
 - **A source that a render asked for and that nothing listens to is dropped after 10 seconds** (review of U-5), when the
   same object or map has grown past twice what it held. A render cannot tell that it will be thrown away, and a timer
   would run for each. A render that commits later than that finds another source, and renders once more.
+- **C-2, a test says that it is a browser.** `onServer()` of `server.ts` is the one question that `resource`, groups,
+  `keyed`, `persisted` and hydration ask, and `testAsBrowser()` sets a mark that it reads. The mark is on `globalThis`, as
+  `Symbol.for('re-runes.browser')`: a test may have two copies of core, and getby reads it too. Its entry imports
+  nothing of the runtime, since `SERVER` is read when `guard.ts` loads. It throws in production, and values that need a
+  real `window` do not follow it.
 
 ## Build integration
 

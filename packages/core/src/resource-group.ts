@@ -2,6 +2,7 @@
 
 import { batch } from './graph';
 import type { Resource } from './resource';
+import { onServer } from './server';
 
 /** How a write names its source value: needed with a source, which may have moved since the request was sent. */
 export type ResourceWriteFor<Source> = [Source] extends [never]
@@ -212,7 +213,7 @@ export class ResourceGroup {
   /** Without telling the other tabs, which would tell this one again. */
   #clear(): void {
     // On a server the group is shared by every request, and one must not refuse the writes of another.
-    if (typeof document !== 'undefined') this.#cleared = lastWrite();
+    if (!onServer()) this.#cleared = lastWrite();
     this.#each((member) => member.clear());
   }
 

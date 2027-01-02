@@ -8,6 +8,7 @@ import { isHydrating } from './hydration';
 import { reactiveInstance, snapshot } from './proxy';
 import { readHook, setReadHook } from './render-mode';
 import { COUNT, ResourceGroup, type ResourceWrite, lastWrite, nextWrite } from './resource-group';
+import { onServer } from './server';
 
 // Replaced by the bundler, as in React.
 declare const process: { env: { NODE_ENV?: string } };
@@ -111,9 +112,6 @@ export interface ResourceLoadOptions {
 }
 
 export type ResourceIdle = undefined | null | false;
-
-// Not `window`, which some servers define. Read each time, for tests.
-export const onServer = () => typeof document === 'undefined';
 
 const isIdle = (value: unknown): value is ResourceIdle => value === undefined || value === null || value === false;
 
@@ -958,8 +956,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     const focus = this.#refetchOnFocus;
     const reconnect = this.#refetchOnReconnect;
     const every = this.#refetchInterval;
-    if (!(focus || reconnect || every) || typeof window === 'undefined') return;
-    const hidden = () => document.visibilityState === 'hidden';
+    if (!(focus || reconnect || every) || onServer()) return;
+    // A test that runs as a browser may have neither.
+    const page = typeof document === 'undefined' ? undefined : document;
+    const view = typeof window === 'undefined' ? undefined : window;
+    const hidden = () => page?.visibilityState === 'hidden';
     const back = () => void untrack(() => this.#sync('focus'));
     const again = () => {
       if (!this.#request) void untrack(() => this.#sync('refetch'));
@@ -978,12 +979,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       else if (focus) back();
       missed = false;
     };
-    if (focus || every) document.addEventListener('visibilitychange', shown);
-    if (reconnect) window.addEventListener('online', back);
+    if (focus || every) page?.addEventListener('visibilitychange', shown);
+    if (reconnect) view?.addEventListener('online', back);
     return () => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', shown);
-      window.removeEventListener('online', back);
+      page?.removeEventListener('visibilitychange', shown);
+      view?.removeEventListener('online', back);
     };
   }
 

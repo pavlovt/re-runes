@@ -766,7 +766,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 8 | D-19 (rest) | low | An imported constant with a method is a copy in a component | no | Opus, high | Fable, medium |
 | 9 | D-31 **fixed** | low | A failed `more()` and a failed refetch look the same | yes: a new member | Sonnet, medium | Opus, low |
 | 10 | B5-F1 | low | Turbopack with React Compiler: a production stack points at wrong lines | no | Sonnet, medium | none |
-| 11 | C-2 | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
+| 11 | C-2 **fixed** | low | A Node test cannot say that it is a browser | yes: with getby's C-6 | Sonnet, medium | Opus, medium |
 | 12 | U-8 (part) | low | `persisted` writes after the turn, and not an equal value | yes | Sonnet, low | none |
 | 13 | R-2 | low, documented | One key of `keyed` can be two resources | no | Opus, high | Fable, medium |
 | 14 | R-3 | low, documented | Vue: a component shipped compiled is not guarded in a `v-for` | no | Opus, medium | Opus, medium |

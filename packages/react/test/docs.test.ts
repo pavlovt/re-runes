@@ -219,6 +219,7 @@ function typeCheck(): Map<string, string[]> {
       '@re-runes/core/reactivity': ['../core/src/reactivity.ts'],
       '@re-runes/core/reactivity/window': ['../core/src/window.ts'],
       '@re-runes/core/devtools': ['../core/src/devtools.ts'],
+      '@re-runes/core/testing': ['../core/src/testing.ts'],
       '@re-runes/core/runes': ['../core/src/runes.ts'],
       '@re-runes/core/runes/reactivity': ['../core/src/runes-reactivity.ts'],
       '@re-runes/core/runes/reactivity/window': ['../core/src/runes-window.ts'],

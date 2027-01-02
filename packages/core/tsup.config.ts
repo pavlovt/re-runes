@@ -5,7 +5,7 @@ import { defineConfig } from 'tsup';
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/reactivity.ts', 'src/window.ts', 'src/devtools.ts', 'src/vite.ts', 'src/runes.ts', 'src/runes-reactivity.ts', 'src/runes-window.ts'],
+  entry: ['src/index.ts', 'src/reactivity.ts', 'src/window.ts', 'src/devtools.ts', 'src/testing.ts', 'src/vite.ts', 'src/runes.ts', 'src/runes-reactivity.ts', 'src/runes-window.ts'],
   format: ['esm', 'cjs'],
   // One copy of the runtime for all entries, in CommonJS too: state must be shared.
   splitting: true,

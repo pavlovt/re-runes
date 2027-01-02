@@ -6,6 +6,7 @@ import { batch, Computed, currentObserver, untrack } from './graph';
 import { navigationApi } from './navigation';
 import { isHydrating } from './hydration';
 import { frozenSnapshot, proxy, reactiveInstance, snapshot, snapshotMode, unview } from './proxy';
+import { onServer } from './server';
 
 export interface PersistedOptions<T> {
   /** Where to keep it. Default `'local'`. */
@@ -23,9 +24,6 @@ export interface PersistedOptions<T> {
   /** Turns a value stored with an older version (0 for none) into the current shape. */
   migrate?: (value: unknown, version: number) => T;
 }
-
-// Not `window`, which some servers define. Read each time, for tests.
-const onServer = () => typeof document === 'undefined';
 
 const isEnvelope = (data: unknown): data is { version: number; value?: unknown } => {
   if (typeof data !== 'object' || data === null) return false;
@@ -81,14 +79,16 @@ export class Persisted<T> {
           // A key of null is `clear()`.
           if (event.storageArea === this.#storage() && (event.key === this.#id() || event.key === null)) this.#load();
         };
-        window.addEventListener('storage', changed);
+        // A test that runs as a browser may have no window.
+        const view = typeof window === 'undefined' ? undefined : window;
+        view?.addEventListener('storage', changed);
         // Another tab may have written while nothing listened.
         const loaded = this.#load();
         if (this.#stood && !isHydrating()) {
           this.#stood = false;
           if (!loaded) update();
         }
-        return () => window.removeEventListener('storage', changed);
+        return () => view?.removeEventListener('storage', changed);
       },
       () => this.#schedule(),
       (update) => {

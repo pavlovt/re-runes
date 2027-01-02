@@ -225,6 +225,12 @@ For a rune file that several frameworks compile: see [One rune file for several 
 - `online`
 - `devicePixelRatio`
 
+### `@re-runes/core/testing`
+
+For tests alone: see [Tests without a DOM](resource.md#tests-without-a-dom).
+
+- `testAsBrowser`
+
 ## Build tools
 
 Each plugin entry gives a function without options. What it returns goes into the tool's `plugins`; how many plugins that is, and what each does, is not promised. With `require`, the function is `require(…).default`.

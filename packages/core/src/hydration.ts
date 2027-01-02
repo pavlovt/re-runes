@@ -2,8 +2,7 @@
 // browser then give what the server gave, so that the HTML matches, and the real
 // ones once something listens to them.
 
-// Read dynamically so tests that stub `document` still exercise hydration.
-const onServer = () => typeof document === 'undefined';
+import { onServer } from './server';
 
 let hydrating = false;
 let hydratingCheck: (hydrating: boolean) => boolean = (value) => value;

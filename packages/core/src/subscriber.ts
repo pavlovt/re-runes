@@ -17,7 +17,7 @@ export function createSubscriber(start: (update: () => void) => Cleanup | void):
   return () => void version.get();
 }
 
-// Not `window`, which some servers define. Read each time, for tests.
+// `testAsBrowser()` does not change it: there is no browser to read the value from.
 const onServer = () => typeof document === 'undefined';
 
 /**
