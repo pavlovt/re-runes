@@ -236,7 +236,7 @@ For tests alone: see [Tests without a DOM](resource.md#tests-without-a-dom).
 
 ## Build tools
 
-Each plugin entry gives a function without options. What it returns goes into the tool's `plugins`; how many plugins that is, and what each does, is not promised. With `require`, the function is `require(…).default`.
+Each plugin entry gives a function. Those of `@re-runes/react` take `include` and `exclude`, as in [Add the plugin](getting-started-vite.md#3-add-the-plugin). What it returns goes into the tool's `plugins`; how many plugins that is, and what each does, is not promised. With `require`, the function is `require(…).default`.
 
 ### `@re-runes/react/vite`, `@re-runes/react/rollup`, `@re-runes/react/esbuild`, `@re-runes/react/webpack`, `@re-runes/react/rspack`
 
@@ -249,6 +249,10 @@ Each plugin entry gives a function without options. What it returns goes into th
 ### `@re-runes/react/next`
 
 - `withReRunes`
+
+### `@re-runes/react/node`
+
+A loader for [Node.js without a bundler](getting-started-vite.md#nodejs-without-a-bundler): `node --import @re-runes/react/node`. It gives no names.
 
 ### `@re-runes/react/eslint`
 

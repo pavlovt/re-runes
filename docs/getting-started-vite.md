@@ -103,6 +103,18 @@ npm run dev
 
 The same plugin is the default export of `@re-runes/react/rollup`, `@re-runes/react/esbuild`, `@re-runes/react/webpack` and `@re-runes/react/rspack`. Add it to `plugins`. These four are tested only by building a small app, not in a browser or in watch mode.
 
+## Node.js without a bundler
+
+`node --test`, a script or a server that runs rune files as they are needs a loader (Node.js 22.15 or later):
+
+```sh
+node --import @re-runes/react/node --test
+```
+
+It compiles `.rune.ts` and `.rune.js` files, and the components that read their state, as Node loads them. Packages in `node_modules` are left alone, and line numbers stay as you wrote them. The rest is as in Node: an import names its file with the extension (`./cart.rune.ts`), and there is no JSX. For `.tsx` files, and imports as bundlers take them, add [tsx](https://tsx.is) after it: `node --import @re-runes/react/node --import tsx app.tsx`. The loader takes no options, so `include` and `exclude` are for bundlers alone.
+
+What runs in Node is the server to the package. For a test that acts as a browser, see [Tests without a DOM](resource.md#tests-without-a-dom).
+
 ## For AI coding assistants
 
 An AI coding assistant does not know re-runes from its training, and habits from Svelte or from the framework are wrong here in places. Put this in your project's `AGENTS.md` or `CLAUDE.md`. The page it points to, [Rules for AI coding assistants](ai-rules.md), ships inside the package since 0.14.0.

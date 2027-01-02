@@ -721,6 +721,11 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   key was before. `initial` is not an answer there, though it is for `staleTime`. A first request that failed shows its
   error and drops nothing: the old answer would stand for a key that it is not of. Vue and Angular need none, as one
   resource follows a prop there.
+- **`@re-runes/react/node` (Phase 13, 4)** is a loader and no public `transform`, whose options and result would be frozen
+  while the scan of imports, which a caller also needs, would not be there. It uses `registerHooks` of Node 22.15, which
+  is synchronous and covers `require`; the older `register` runs in a thread of its own and is deprecated. The scan is
+  written once, as generators that are run with or without waiting (`waited` and `atOnce` in `follow.ts`).
+  It sees the source before types are stripped, and keeps lines. With tsx it comes first, so that it reads what was written.
 
 ## Build integration
 

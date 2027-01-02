@@ -101,5 +101,6 @@ test('every entry that calls serverRenderCheck() is listed in sideEffects', asyn
       calling.push(file.replace(/\.ts$/, ''));
     }
   }
-  expect(calling.sort()).toEqual(listedEntries.sort());
+  // The loader of Node has another: it is imported for nothing else.
+  expect([...calling, 'node'].sort()).toEqual(listedEntries.sort());
 });

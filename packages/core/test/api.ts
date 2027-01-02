@@ -77,7 +77,8 @@ function namesOf(ts: typeof TypeScript, files: string[]): Map<string, Record<str
   return new Map(
     files.map((file) => {
       const source = checker.getSymbolAtLocation(program.getSourceFile(file)!);
-      if (!source) throw new Error(`${file} exports nothing`);
+      // An entry that is only imported, as the loader of Node: right if the page lists no name.
+      if (!source) return [file, {}];
       const names = checker.getExportsOfModule(source).map((symbol) => {
         const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
         return [symbol.name, target.flags & ts.SymbolFlags.Value ? 'value' : 'type'] as const;

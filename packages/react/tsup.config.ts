@@ -23,6 +23,7 @@ export default defineConfig({
     'src/webpack.ts',
     'src/rspack.ts',
     'src/eslint.ts',
+    'src/node.ts',
   ],
   format: ['esm', 'cjs'],
   // One copy of the runtime for all entries, in CommonJS too: state must be shared.

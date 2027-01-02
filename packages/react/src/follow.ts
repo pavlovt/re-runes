@@ -9,13 +9,41 @@ import { exportsOf, type Exports } from './constants.ts';
 import { RUNE_FILE, RUNE_IMPORT } from './transform/index.ts';
 import { HOOK_NAME, PACKAGE } from './transform/names.ts';
 
-/** What is needed from the bundler. */
+/** What is needed from the bundler. For `scanImportsSync`, nothing of it gives a promise. */
 export interface Files {
   /** The file that `specifier` means in a file of `folder`; null if there is none. */
-  resolve(specifier: string, folder: string, importer: string): Promise<string | null>;
-  read(file: string): Promise<string>;
+  resolve(specifier: string, folder: string, importer: string): Now<string | null>;
+  read(file: string): Now<string>;
   /** Asks for the first file to be rebuilt when `file` changes. */
   watch(file: string): void;
+  /** Where a link leads, if it is not for Node's own `realpath` to say. */
+  realpath?(file: string): Now<string>;
+}
+
+type Now<T> = T | Promise<T>;
+
+/** What a look through imports waits for, one after the other, and gets back: the same code runs with and without promises. */
+type Steps<T> = Generator<unknown, T, any>;
+
+async function waited<T>(steps: Steps<T>): Promise<T> {
+  let step = steps.next();
+  while (!step.done) {
+    let value;
+    try {
+      value = await step.value;
+    } catch (error) {
+      step = steps.throw(error);
+      continue;
+    }
+    step = steps.next(value);
+  }
+  return step.value;
+}
+
+function atOnce<T>(steps: Steps<T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next(step.value);
+  return step.value;
 }
 
 /** The same file written as Vite and the scanner write it: slashes, and a lowercase drive. */
@@ -113,10 +141,10 @@ function folderOf(file: string): string {
 const onDisk = (id: string) => !id.startsWith('\0') && (isAbsolute(id) || win32.isAbsolute(id));
 
 /** Whether `file` is in an installed package, and not a symlink to a workspace. */
-async function inPackage(file: string): Promise<boolean> {
+function* inPackage(files: Files, file: string): Steps<boolean> {
   if (!PACKAGE_FILE.test(file)) return false;
   try {
-    return PACKAGE_FILE.test(await realpath(file));
+    return PACKAGE_FILE.test(yield (files.realpath ?? realpath)(file));
   } catch {
     return true;
   }
@@ -133,14 +161,14 @@ export interface Imports {
  * of the app. Whoever keeps one says what changed, before anything is transformed again.
  */
 export class Looks {
-  private readonly resolved = new Map<string, Promise<string | null>>();
-  private readonly contents = new Map<string, Promise<string>>();
+  private readonly resolved = new Map<string, Now<string | null>>();
+  private readonly contents = new Map<string, Now<string>>();
 
-  resolve(files: Files, specifier: string, folder: string, importer: string): Promise<string | null> {
+  resolve(files: Files, specifier: string, folder: string, importer: string): Now<string | null> {
     return kept(this.resolved, `${importer}\0${specifier}`, () => files.resolve(specifier, folder, importer));
   }
 
-  read(files: Files, file: string): Promise<string> {
+  read(files: Files, file: string): Now<string> {
     return kept(this.contents, fileKey(file), () => files.read(file));
   }
 
@@ -152,34 +180,49 @@ export class Looks {
 }
 
 /** One that failed is not kept: a busy file system, or a file that is there later. */
-function kept<T>(all: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
-  let found = all.get(key);
-  if (!found) {
-    const made = make();
-    all.set(key, (found = made));
-    made.catch(() => {
+function kept<T extends string | null>(all: Map<string, Now<T>>, key: string, make: () => Now<T>): Now<T> {
+  if (all.has(key)) return all.get(key)!;
+  const made = make();
+  all.set(key, made);
+  if (typeof made === 'object') {
+    made?.catch(() => {
       if (all.get(key) === made) all.delete(key);
     });
   }
-  return found;
+  return made;
 }
 
 /** Looks through what `code`, found in `file`, imports. */
-export async function scanImports(files: Files, file: string, code: string, looks = new Looks()): Promise<Imports> {
+export function scanImports(files: Files, file: string, code: string, looks?: Looks): Promise<Imports> {
+  return waited(scan(files, file, code, looks));
+}
+
+/** The same without waiting, for a loader that cannot. */
+export function scanImportsSync(files: Files, file: string, code: string, looks?: Looks): Imports {
+  return atOnce(scan(files, file, code, looks));
+}
+
+function* scan(files: Files, file: string, code: string, looks = new Looks()): Steps<Imports> {
   const watched = new Set<string>();
   const once: Files = {
     resolve: (specifier, folder, importer) => looks.resolve(files, specifier, folder, importer),
     read: (target) => looks.read(files, target),
+    realpath: files.realpath,
     watch(target) {
       if (!watched.has(target)) files.watch(target);
       watched.add(target);
     },
   };
-  const shared = await sharedImports(once, file, code);
+  const shared = yield* sharedSteps(once, file, code);
   // Nothing else is rewritten.
   const rewritten = shared.size > 0 || code.includes('re-runes') || code.includes('.rune');
-  return { shared, constants: rewritten ? await constantImports(once, file, code) : new Map() };
+  return { shared, constants: rewritten ? yield* constantSteps(once, file, code) : new Map() };
 }
+
+/** One half of `scanImports`: the import paths in `code` that lead to a rune file. */
+export const sharedImports = (files: Files, file: string, code: string) => waited(sharedSteps(files, file, code));
+/** The other half: by import path, the names there that are plain data. */
+export const constantImports = (files: Files, file: string, code: string) => waited(constantSteps(files, file, code));
 
 /** An import with names, type-only ones aside: what stands before `from`, and the path. */
 const NAMED = /(?:^|;)[ \t]*import\b(?!\s+type\s+[\w{*])([^'"`;()=]*?)\bfrom\s*['"]([^'"\n]+)['"]/gm;
@@ -200,11 +243,11 @@ function namesIn(clause: string): string[] {
  * By import path in `code`, the names there that are plain data, as far as their files show it. A name that is not
  * among them may be state, and is read as if it were.
  */
-export async function constantImports(files: Files, file: string, code: string): Promise<Map<string, Set<string>>> {
+function* constantSteps(files: Files, file: string, code: string): Steps<Map<string, Set<string>>> {
   const found = new Map<string, Set<string>>();
   for (const [, clause, specifier] of withoutComments(code).matchAll(NAMED)) {
     for (const name of namesIn(clause!)) {
-      if (!(await isConstant(files, file, specifier!, name, new Set()))) continue;
+      if (!(yield* isConstant(files, file, specifier!, name, new Set()))) continue;
       found.set(specifier!, (found.get(specifier!) ?? new Set()).add(name));
     }
   }
@@ -229,19 +272,19 @@ function parsedExports(code: string, file: string): Exports | null {
 }
 
 /** Whether the export `name` of what `specifier` means in `file` is plain data, also passed on by other files. */
-async function isConstant(files: Files, file: string, specifier: string, name: string, seen: Set<string>): Promise<boolean> {
-  const target = await files.resolve(specifier, folderOf(file), file);
+function* isConstant(files: Files, file: string, specifier: string, name: string, seen: Set<string>): Steps<boolean> {
+  const target = (yield files.resolve(specifier, folderOf(file), file)) as string | null;
   // Files may pass a name on to each other in a circle.
   if (!target || seen.has(`${target}\0${name}`)) return false;
   seen.add(`${target}\0${name}`);
   if (DATA_FILE.test(target)) return true;
   // An importer is not built again for each change of a rune file.
   if (RUNE_FILE.test(target)) return false;
-  if (!PLAIN_FILE.test(target) || !onDisk(target) || (await inPackage(target))) return false;
+  if (!PLAIN_FILE.test(target) || !onDisk(target) || (yield* inPackage(files, target))) return false;
   files.watch(target);
   let content: string;
   try {
-    content = await files.read(target);
+    content = yield files.read(target);
   } catch {
     // The look for shared state, which reads the same file, reports what is worth it.
     return false;
@@ -253,22 +296,22 @@ async function isConstant(files: Files, file: string, specifier: string, name: s
   if (!known) return false;
   if (known.constants.has(name)) return true;
   const passed = known.passed.get(name);
-  if (passed) return isConstant(files, target, passed.specifier, passed.name, seen);
+  if (passed) return yield* isConstant(files, target, passed.specifier, passed.name, seen);
   // A name that the file exports itself is not the one of an `export *`.
   if (name === 'default' || known.own.has(name)) return false;
   for (const star of known.stars) {
     // Whether a data file has the name is not known.
-    if (!DATA_FILE.test(star) && (await isConstant(files, target, star, name, seen))) return true;
+    if (!DATA_FILE.test(star) && (yield* isConstant(files, target, star, name, seen))) return true;
   }
   return false;
 }
 
 /** The import paths in `code`, found in `file`, that lead to a rune file. */
-export async function sharedImports(files: Files, file: string, code: string): Promise<Set<string>> {
+function* sharedSteps(files: Files, file: string, code: string): Steps<Set<string>> {
   const shared = new Set<string>();
   for (const specifier of specifiersOf(code)) {
     // Its own `seen`: what another path passed through may be on this one too.
-    if (await leadsToRune(files, file, specifier, new Set([file]), false)) shared.add(specifier);
+    if (yield* leadsToRune(files, file, specifier, new Set([file]), false)) shared.add(specifier);
   }
   return shared;
 }
@@ -279,13 +322,13 @@ export async function sharedImports(files: Files, file: string, code: string): P
  * that adding an import there rebuilds the first one. The answer is not
  * remembered between calls, only what was resolved and read (`Looks`).
  */
-async function leadsToRune(
+function* leadsToRune(
   files: Files,
   file: string,
   specifier: string,
   seen: Set<string>,
   throughFile = true,
-): Promise<boolean> {
+): Steps<boolean> {
   if (RUNE_IMPORT.test(specifier)) return true;
   // The transform knows an import of it. Only what a file passes on is news.
   if (throughFile && WINDOW.includes(specifier)) return true;
@@ -293,8 +336,8 @@ async function leadsToRune(
   if (throughFile && FOR_RUNES.test(specifier)) return true;
   // Read as this package by the transform, and perhaps not installed beside the file.
   if (/^@re-runes\/core\/runes(\/|$)/.test(specifier)) return false;
-  const target = await files.resolve(specifier, folderOf(file), file);
-  if (!target || seen.has(target) || (await inPackage(target))) return false;
+  const target = (yield files.resolve(specifier, folderOf(file), file)) as string | null;
+  if (!target || seen.has(target) || (yield* inPackage(files, target))) return false;
   seen.add(target);
   if (RUNE_FILE.test(target)) return true;
   if (!PLAIN_FILE.test(target) || !onDisk(target)) return false;
@@ -302,7 +345,7 @@ async function leadsToRune(
   files.watch(target);
   let content: string;
   try {
-    content = await files.read(target);
+    content = yield files.read(target);
   } catch (error) {
     // A module that no file holds, as a plugin's virtual one: it imports no runes.
     // Another failure (a busy file system, no right to read) is not a missing file,
@@ -317,7 +360,7 @@ async function leadsToRune(
   // that binds one is taken for a rune file, and so is what imports it.
   if (specifiers.some((one) => REACTIVITY.includes(one)) && BINDS.test(withoutComments(content))) return true;
   for (const next of specifiers) {
-    if (await leadsToRune(files, target, next, seen)) return true;
+    if (yield* leadsToRune(files, target, next, seen)) return true;
   }
   return false;
 }

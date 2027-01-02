@@ -44,6 +44,8 @@
     "./dist/devtools.cjs",
     "./dist/query.js",
     "./dist/query.cjs",
+    "./dist/node.js",
+    "./dist/node.cjs",
     "./dist/chunk-*.js",
     "./dist/chunk-*.cjs"
   ],
@@ -209,6 +211,16 @@
       "require": {
         "types": "./dist/eslint.d.cts",
         "default": "./dist/eslint.cjs"
+      }
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/node.cjs"
       }
     },
     "./package.json": "./package.json"
