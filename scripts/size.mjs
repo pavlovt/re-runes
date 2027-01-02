@@ -9,7 +9,7 @@ import { join } from 'node:path';
 // Core, Vue and Angular were raised for `pages` and `keyed` (DESIGN.md, "Decisions from M71"), and React for the
 // scan of constants and the families held in objects ("Decisions after M71: what the ports of three apps found").
 // Core and React again in the work on Phases 11 to 13, by what each change measured.
-const budgets = { core: 43200, react: 59500, vue: 12100, angular: 9250, transform: 12500 };
+const budgets = { core: 45500, react: 59500, vue: 12300, angular: 9250, transform: 12500 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

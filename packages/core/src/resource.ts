@@ -210,7 +210,7 @@ interface Request {
 }
 
 /** Why the source was looked at. */
-type Kind = 'start' | 'rerun' | 'refetch' | 'invalidate' | 'focus' | 'load' | 'set' | 'clear';
+type Kind = 'start' | 'rerun' | 'refetch' | 'invalidate' | 'focus' | 'load' | 'ensure' | 'set' | 'clear';
 
 /** What a look at the source and at `when` gave. */
 interface Look<T> {
@@ -434,12 +434,18 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
   }
 
   /**
-   * Fetches again for the source as it is now. The promise ends when the answer
-   * has been handled, or the request was replaced; it never rejects: see `error`.
+   * Fetches again for the source as it is now, and gives the answer. If a later request replaced this one, it
+   * waits for the newest and gives what that one gave. It is `undefined` where nothing came: the request failed
+   * (see `error`) or was given up, or the source is idle. It never rejects, and does nothing on a server.
    */
-  refetch(): Promise<void> {
-    if (onServer()) return Promise.resolve();
-    return untrack(() => this.#sync('refetch'));
+  async refetch(): Promise<T | undefined> {
+    if (onServer()) return undefined;
+    const clears = this.#clears;
+    const before = this.#entry();
+    void untrack(() => this.#sync('refetch'));
+    while (clears === this.#clears && this.#request) await this.#request.promise;
+    const entry = this.#entry();
+    return clears === this.#clears && entry !== before && this.#error === undefined ? entry?.value : undefined;
   }
 
   /**
@@ -463,7 +469,20 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
    * loads one is refused; a loader or a route handler that does is not caught, and
    * must never do it.
    */
-  async load(options?: ResourceLoadOptions): Promise<T | undefined> {
+  load(options?: ResourceLoadOptions): Promise<T | undefined> {
+    return this.#ask('load', options);
+  }
+
+  /**
+   * `load()` only where it is needed: a fresh answer (see `staleTime`) is given as it is, a request that runs for
+   * the source value of now is waited for, unless `invalidate()` came after it, and only else one is sent. So two
+   * parts of an app that need the same data make one request. The rest is as for `load()`.
+   */
+  ensure(options?: ResourceLoadOptions): Promise<T | undefined> {
+    return this.#ask('ensure', options);
+  }
+
+  async #ask(kind: 'load' | 'ensure', options: ResourceLoadOptions | undefined): Promise<T | undefined> {
     // Throws for a resource of a module, on the server, while a request renders.
     this.#state.check();
     if (!onServer() && !this.#following && this.#follow) {
@@ -478,7 +497,12 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     // The request is for this caller too: the last reader that leaves does not abort it.
     this.#loads++;
     try {
-      await untrack(() => this.#sync('load'));
+      const asked = untrack(() => this.#sync(kind));
+      // Fresh, whatever else runs: `more()`, or a `refetch()` that somebody else asked for.
+      if (kind === 'ensure' && typeof this.#key === 'string' && !untrack(() => this.#isMissing(this.#key, this.#from))) {
+        return this.#entry()!.value;
+      }
+      await asked;
       // A later `load`, `refetch` or change of source replaced the request: wait for the newest.
       while (clears === this.#clears && this.#request) await this.#request.promise;
     } finally {
@@ -498,7 +522,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
       if (options?.throw) throw this.#error;
       return undefined;
     }
-    return this.#entries.get(this.#key)?.value;
+    return this.#entry()?.value;
   }
 
   /**
@@ -668,12 +692,16 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     return this.#stopEffect !== undefined || (!readers && this.#request !== undefined);
   }
 
+  #entry(): Entry<T> | undefined {
+    return typeof this.#key === 'string' ? this.#entries.get(this.#key) : undefined;
+  }
+
   /**
    * The answer that is kept for the source value of `#key`, whatever is shown, and followed by nothing.
    * @internal
    */
   _kept(): T | undefined {
-    return typeof this.#key === 'string' ? this.#entries.get(this.#key)?.value : undefined;
+    return this.#entry()?.value;
   }
 
   /**
@@ -769,7 +797,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
 
   /** The answer that `load` or `hydrate` gave for the current source value. */
   #seeded(): Entry<T> | undefined {
-    const entry = typeof this.#key === 'string' ? this.#entries.get(this.#key) : undefined;
+    const entry = this.#entry();
     return entry?.seeded ? entry : undefined;
   }
 
@@ -1021,7 +1049,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         this.#key = key;
       }
       const later = kind === 'clear' || kind === 'invalidate';
-      if (need) this.#fetch(key, later ? this.#later(launch) : launch, kind === 'load', false, grows);
+      if (need) this.#fetch(key, later ? this.#later(launch) : launch, kind === 'load' || kind === 'ensure', false, grows);
       this.#loading = key !== undefined && this.#request !== undefined;
     });
   }
@@ -1070,7 +1098,7 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
     } catch (error) {
       launched = Promise.reject(error);
     }
-    const promise = Promise.resolve(launched).then(
+    const handled = Promise.resolve(launched).then(
       (given) => {
         if (token !== this.#token) return;
         const value: T = more ? given(this._kept()) : given;
@@ -1096,6 +1124,11 @@ export class Resource<T, Current extends T | undefined = T | undefined, Source =
         });
       },
     );
+    // A fetcher that does not listen to its signal may never end, and who waits goes on with what took its place.
+    const promise = new Promise<void>((resolve, reject) => {
+      handled.then(resolve, reject);
+      controller.signal.addEventListener('abort', () => resolve());
+    });
     this.#request = { key, controller, more: grows, promise };
   }
 }

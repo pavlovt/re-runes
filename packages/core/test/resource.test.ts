@@ -2025,7 +2025,7 @@ describe('resource', () => {
       expectTypeOf(withSource.current).toEqualTypeOf<string[] | undefined>();
       expectTypeOf(withSource.loading).toEqualTypeOf<boolean>();
       expectTypeOf(withSource.error).toEqualTypeOf<unknown>();
-      expectTypeOf(withSource.refetch).toEqualTypeOf<() => Promise<void>>();
+      expectTypeOf(withSource.refetch).toEqualTypeOf<() => Promise<string[] | undefined>>();
       expectTypeOf(withSource.set).toEqualTypeOf<(value: string[], options?: { for: { page: number } }) => void>();
       expectTypeOf(withSource.update).toEqualTypeOf<
         (fn: (current: string[]) => string[], options?: { for: { page: number } }) => void

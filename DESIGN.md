@@ -665,6 +665,7 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   - A change drops the file's content, and a new or deleted file, or a change of anything that is no source file (`tsconfig.json`), all that was resolved. Vite calls `watchChange` before it updates anything. Each `buildStart` begins anew. A component that was transformed between a write and its event is transformed again, as it watches the file.
   - One for each environment of Vite, as they may resolve differently. Vite 5 does not say which it is for, and the webpack and Turbopack loaders have a file system that caches: there each file still looks for itself.
   - Tests: `follow-shared.test.ts`.
+- **`ensure()` joins, `load()` asks anew** (D-38). `load()` is documented to fetch for the source as it is now, and apps use it for that, so joining is a method of its own. `ensure()` gives a fresh answer also while another request runs, or after a refetch of it failed: it asks "is there something to show", not "what is newest". It does not join a request that `invalidate()` came after. `refetch()` gives its answer, or `undefined` and not the answer of before, so that a caller can tell. The promise of a request ends when it is aborted: a fetcher that ignores its signal held up every `load()` that it was replaced in.
 
 ## Build integration
 
