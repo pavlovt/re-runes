@@ -107,7 +107,7 @@ The same plugin is the default export of `@re-runes/react/rollup`, `@re-runes/re
 
 `node --test`, a script or a server that runs rune files as they are needs a loader (Node.js 22.15 or later):
 
-```sh
+```powershell
 node --import @re-runes/react/node --test
 ```
 

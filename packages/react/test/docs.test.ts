@@ -16,7 +16,7 @@ import { transform } from '../src/transform';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replaceAll('\\', '/');
 const PACKAGE = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
 const CHECKED = ['ts', 'tsx', 'js', 'jsx'];
-const OTHER = ['', 'powershell', 'sh', 'text'];
+const OTHER = ['', 'powershell', 'text'];
 
 interface Sample {
   file: string;
