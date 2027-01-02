@@ -761,7 +761,7 @@ To be fixed later, at the owner's word. Found by the ports of Umami (`U-n`), Cha
 | 3 | U-5 **fixed** | medium | A computed key and `ReactiveMap.get` follow the whole object | no | Opus, xhigh | Fable, high |
 | 4 | C-22 **fixed** | medium | An edit of a rune file in Vite empties its state and the page stays | yes: reload or keep | Opus, medium | none |
 | 5 | D-20 (rest) **fixed** | medium | No file or folder can be left out of the compiler | yes: the option's name | Sonnet, medium | Opus, medium |
-| 6 | D-21 | medium | The scan of imports makes tests that load an app slow | no | Opus, high | Opus, medium |
+| 6 | D-21 **fixed** | medium | The scan of imports makes tests that load an app slow | no | Opus, high | Opus, medium |
 | 7 | D-38 | medium | Two `load()` at once are two requests | yes: see `ensure()` in Phase 13 | Sonnet, high | Opus, medium |
 | 8 | D-19 (rest) | low | An imported constant with a method is a copy in a component | no | Opus, high | Fable, medium |
 | 9 | D-31 | low | A failed `more()` and a failed refetch look the same | yes: a new member | Sonnet, medium | Opus, low |

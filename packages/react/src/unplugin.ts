@@ -3,13 +3,10 @@
 
 import { readFile } from 'node:fs/promises';
 import { createUnplugin } from 'unplugin';
-import { scanImports, type Files } from './follow.ts';
+import { fileKey as key, Looks, scanImports, type Files } from './follow.ts';
 import { loaderFiles } from './next-loader.ts';
 import { fileFilter, plainOptions, type Options } from './options.ts';
 import { transform } from './transform/index.ts';
-
-/** The same file written as Vite and the scanner write it: slashes, and a lowercase drive. */
-const key = (file: string) => file.replaceAll('\\', '/').replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
 
 export const unplugin = createUnplugin((options?: Options) => {
   const compiles = fileFilter(plainOptions(options));
@@ -17,6 +14,15 @@ export const unplugin = createUnplugin((options?: Options) => {
   // The importers keep the way Vite wrote them, which is how its module graph finds them.
   const watchedBy = new Map<string, Map<string, string>>();
   const watching = new Map<string, Set<string>>();
+
+  // One for each environment of Vite, as they may resolve differently. Vite 5 has none and does not say which it is for.
+  let looks = new Map<unknown, Looks>();
+  let inVite = false;
+  const looksOf = ({ environment }: { environment?: unknown }) => {
+    if (inVite && !environment) return undefined;
+    if (!looks.has(environment)) looks.set(environment, new Looks());
+    return looks.get(environment);
+  };
 
   /** `id` follows nothing yet: what it watched is rebuilt as it is transformed again. */
   const forget = (id: string) => {
@@ -46,6 +52,12 @@ export const unplugin = createUnplugin((options?: Options) => {
     name: 're-runes',
     // The transform reads source as it was written, and React Compiler must see its output.
     enforce: 'pre',
+    buildStart() {
+      looks = new Map();
+    },
+    watchChange(id, { event }) {
+      for (const one of looks.values()) one.changed(id, event);
+    },
     transform: {
       filter: {
         // The \0 ids are other plugins' virtual modules.
@@ -66,6 +78,7 @@ export const unplugin = createUnplugin((options?: Options) => {
           },
           id,
           code,
+          looksOf(this as { environment?: unknown }),
         );
         return transform(code, id, { marked: shared.size > 0, shared, constants });
       },
@@ -73,7 +86,10 @@ export const unplugin = createUnplugin((options?: Options) => {
     vite: {
       // The transform adds an import of @re-runes/react/internal, which Vite would
       // otherwise find only while serving, and then reload the page.
-      config: () => ({ optimizeDeps: { include: ['@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity'] } }),
+      config() {
+        inVite = true;
+        return { optimizeDeps: { include: ['@re-runes/react', '@re-runes/react/internal', '@re-runes/react/reactivity'] } };
+      },
       // When a barrel changes, Vite keeps what it has for the files that import it,
       // which would keep a component from being rewritten for the state it now gets.
       // Vite 6 and later call `hotUpdate`, once for each environment.

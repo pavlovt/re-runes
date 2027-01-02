@@ -18,6 +18,10 @@ export interface Files {
   watch(file: string): void;
 }
 
+/** The same file written as Vite and the scanner write it: slashes, and a lowercase drive. */
+export const fileKey = (file: string) =>
+  file.replaceAll('\\', '/').replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
+
 export const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.cjs', '.cts'];
 
 /**
@@ -92,7 +96,8 @@ const scanned = new Map<string, string[]>();
 function specifiersOf(code: string): string[] {
   let found = scanned.get(code);
   if (!found) {
-    if (scanned.size >= 500) scanned.clear();
+    // More than an app has: each file may look through all of them.
+    if (scanned.size >= 5000) scanned.clear();
     found = [...withoutComments(code).matchAll(SPECIFIER)].map((match) => ownEntry(match[1]!, PACKAGE));
     scanned.set(code, found);
   }
@@ -123,22 +128,48 @@ export interface Imports {
   constants: Map<string, Set<string>>;
 }
 
+/**
+ * What was resolved and read, for all files of one build: each of them looks through what it imports, which may be all
+ * of the app. Whoever keeps one says what changed, before anything is transformed again.
+ */
+export class Looks {
+  private readonly resolved = new Map<string, Promise<string | null>>();
+  private readonly contents = new Map<string, Promise<string>>();
+
+  resolve(files: Files, specifier: string, folder: string, importer: string): Promise<string | null> {
+    return kept(this.resolved, `${importer}\0${specifier}`, () => files.resolve(specifier, folder, importer));
+  }
+
+  read(files: Files, file: string): Promise<string> {
+    return kept(this.contents, fileKey(file), () => files.read(file));
+  }
+
+  /** `file` was written. Any other change, such as a new file or a path in `tsconfig.json`, may resolve imports anew. */
+  changed(file: string, event: string): void {
+    this.contents.delete(fileKey(file));
+    if (event !== 'update' || !EXTENSIONS.some((extension) => file.endsWith(extension))) this.resolved.clear();
+  }
+}
+
+/** One that failed is not kept: a busy file system, or a file that is there later. */
+function kept<T>(all: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+  let found = all.get(key);
+  if (!found) {
+    const made = make();
+    all.set(key, (found = made));
+    made.catch(() => {
+      if (all.get(key) === made) all.delete(key);
+    });
+  }
+  return found;
+}
+
 /** Looks through what `code`, found in `file`, imports. */
-export async function scanImports(files: Files, file: string, code: string): Promise<Imports> {
-  // Both looks go to the same files.
-  const resolved = new Map<string, Promise<string | null>>();
-  const contents = new Map<string, Promise<string>>();
+export async function scanImports(files: Files, file: string, code: string, looks = new Looks()): Promise<Imports> {
   const watched = new Set<string>();
   const once: Files = {
-    resolve(specifier, folder, importer) {
-      const key = `${importer}\0${specifier}`;
-      if (!resolved.has(key)) resolved.set(key, files.resolve(specifier, folder, importer));
-      return resolved.get(key)!;
-    },
-    read(target) {
-      if (!contents.has(target)) contents.set(target, files.read(target));
-      return contents.get(target)!;
-    },
+    resolve: (specifier, folder, importer) => looks.resolve(files, specifier, folder, importer),
+    read: (target) => looks.read(files, target),
     watch(target) {
       if (!watched.has(target)) files.watch(target);
       watched.add(target);
@@ -245,8 +276,8 @@ export async function sharedImports(files: Files, file: string, code: string): P
 /**
  * Whether `specifier`, imported by `file`, is a rune file or reaches one through
  * plain files. Every file looked into is watched, also when nothing is found, so
- * that adding an import there rebuilds the first one. Nothing is remembered
- * between calls: bundlers cache what they transform.
+ * that adding an import there rebuilds the first one. The answer is not
+ * remembered between calls, only what was resolved and read (`Looks`).
  */
 async function leadsToRune(
   files: Files,
@@ -284,7 +315,7 @@ async function leadsToRune(
   const specifiers = specifiersOf(content);
   // What `bindResource` or `bindPages` gives makes shared state wherever it is called, and no name says so. A file
   // that binds one is taken for a rune file, and so is what imports it.
-  if (BINDS.test(withoutComments(content)) && specifiers.some((one) => REACTIVITY.includes(one))) return true;
+  if (specifiers.some((one) => REACTIVITY.includes(one)) && BINDS.test(withoutComments(content))) return true;
   for (const next of specifiers) {
     if (await leadsToRune(files, target, next, seen)) return true;
   }

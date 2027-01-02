@@ -661,6 +661,10 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   - **A handle is kept by its sources, not by their versions alone.** A key that nobody read for a while gets a new source, which counts from 0 again, and React Compiler would take the old handle for the same value.
   - **Not on a server**, which follows nothing: there is a source for each key that is asked for, and a visitor may ask for any.
   - Tests: `runes/narrow-keys.test.tsx`, the fixture `read-keys`, and the kinds `computedKey` and `mapKey` of the hostile matrix.
+- **The files of one build share what the look at their imports resolved and read** (D-21, `Looks` in `follow.ts`). Each transformed file looks through all that it imports, which in an app of 600 files that import each other through barrels was 345,000 calls of `resolve` and 184,000 of `read`; it is one for each import and each file now. The answer itself is not kept: what a file leads to depends on where the look began, and each file has to watch all that it went through.
+  - A change drops the file's content, and a new or deleted file, or a change of anything that is no source file (`tsconfig.json`), all that was resolved. Vite calls `watchChange` before it updates anything. Each `buildStart` begins anew. A component that was transformed between a write and its event is transformed again, as it watches the file.
+  - One for each environment of Vite, as they may resolve differently. Vite 5 does not say which it is for, and the webpack and Turbopack loaders have a file system that caches: there each file still looks for itself.
+  - Tests: `follow-shared.test.ts`.
 
 ## Build integration
 
