@@ -728,6 +728,8 @@ export function useUserName(id: string | undefined) {
 | `of(key)` | The resource of a key. It is made the first time, and the same one is given after that. It may be called while a component renders. |
 | `get(key)` | The resource of a key if it was made, or `undefined`. For a write or an event that should make none. |
 | `values()` | Every resource that is kept, for a write that reaches them all. |
+| `keys()` | The key of each of them, in the same order. |
+| `delete(key)` | Forgets what a key has: its answers go, and a running request is aborted. One that is still read stays the resource of its key and asks anew, as with `clear()`, so leave the page of a thing before you delete it here. Any other leaves the family. |
 
 - **Two components with one key share one request.** A list of a hundred comments by ten people asks for ten.
 - **A new key never shows the data of the key before.** It is `loading` from its first render, and a key that was read before shows its answer at once. So `keepPrevious` does nothing across keys. In React, [`useKeepPrevious`](#the-answer-of-the-key-before-react) keeps the answer of the key before on the screen.

@@ -726,6 +726,13 @@ Found in the port of Docmost (D-44): an editor made in the render of a route cha
   is synchronous and covers `require`; the older `register` runs in a thread of its own and is deprecated. The scan is
   written once, as generators that are run with or without waiting (`waited` and `atOnce` in `follow.ts`).
   It sees the source before types are stripped, and keeps lines. With tsx it comes first, so that it reads what was written.
+- **`keys()` and `delete(key)` of a family (Phase 13, 5).** `delete` empties the resource first, and what leaves the family
+  is kept as a weak reference, as what `max` drops: a component that has it still gets it back, empty, so a key never has
+  two. One that is read cannot leave, or its readers and the next one would have two, so it only asks anew. `keys()` and
+  `values()` are not followed: a family is for asking by key, and a list of keys that renders belongs in `$state`.
+- **No family of plain state, and no selector.** The need was a component that renders for one part of a shared record.
+  A record in `$state` is followed by part, also through a computed key (U-5), and `$derived` in the component is the
+  selector. A family of state would never know when one may go.
 
 ## Build integration
 

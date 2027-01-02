@@ -20,6 +20,13 @@ export interface Keyed<K, R> {
   get(key: K): R | undefined;
   /** Every resource that is kept: for a write that reaches them all. */
   values(): R[];
+  /** The key of each of them, in the same order. */
+  keys(): K[];
+  /**
+   * Forgets what a key has: its answers go and its request is aborted. A resource that something still reads stays the
+   * one of its key and asks anew, as with its `clear()`; any other leaves the family.
+   */
+  delete(key: K): void;
 }
 
 export interface KeyedOptions {
@@ -44,7 +51,7 @@ const GRACE = 1000;
 export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
   return <K, R extends Resource<any, any, any>>(make: (key: K) => R, options?: KeyedOptions): Keyed<K, R> => {
     /** The least recently asked for first. */
-    const members = new Map<string, { member: R; asked: number }>();
+    const members = new Map<string, { key: K; member: R; asked: number }>();
     /**
      * Those that were dropped while somebody may still have them, such as a render that has not committed: each is the
      * one of its key again when it is asked for, or the key would have two, and ask twice.
@@ -57,15 +64,16 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
     const nameOf = (key: K) => untrack(() => keyOf(key, 'keyed() was asked for a key'));
     // A copy of the key: what the caller does with its own later changes no member.
     const made = (key: K) => untrack(() => outside(() => make(snapshot(key))));
+    const leave = (name: string, member: R) => {
+      members.delete(name);
+      dropped.set(name, new WeakRef(member));
+    };
 
     const drop = (now: number) => {
       if (members.size <= max) return;
       // What is used, or was asked for just now to be used, counts for nothing.
       const unused = [...members].filter(([, { member, asked }]) => now - asked >= GRACE && !member._held());
-      for (const [name, { member }] of unused.slice(0, Math.max(0, unused.length - max))) {
-        members.delete(name);
-        dropped.set(name, new WeakRef(member));
-      }
+      for (const [name, { member }] of unused.slice(0, Math.max(0, unused.length - max))) leave(name, member);
       // Names of what was collected. Only now and then: it looks at each.
       if (dropped.size > sweepAt) {
         for (const [name, ref] of dropped) if (!ref.deref()) dropped.delete(name);
@@ -87,6 +95,8 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
         // A family of a module would show the answers of one visitor to the next.
         if (onServer()) return made(key);
         const known = members.get(name);
+        // What the caller does with its own later changes no key.
+        const own = known ? known.key : untrack(() => snapshot(key));
         const now = Date.now();
         const back = known ? undefined : dropped.get(name)?.deref();
         const member = known?.member ?? back ?? asModule(() => made(key));
@@ -99,7 +109,7 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
             read = true;
             // For `max: 0`: once its reader has gone too, the next one starts anew.
             dropped.delete(name);
-            if (!members.has(name)) members.set(name, { member, asked: Date.now() });
+            if (!members.has(name)) members.set(name, { key: own, member, asked: Date.now() });
           };
           // Nothing is kept for later: it goes with its last reader, and a render that has it still takes it back.
           if (max === 0) {
@@ -113,12 +123,21 @@ export function keyedWith(outside: <R>(make: () => R) => R, released: boolean) {
           }
         }
         members.delete(name);
-        members.set(name, { member, asked: now });
+        members.set(name, { key: own, member, asked: now });
         if (!known) drop(now);
         return member;
       },
       get: (key: K) => members.get(nameOf(key))?.member,
       values: () => [...members.values()].map(({ member }) => member),
+      keys: () => [...members.values()].map(({ key }) => key),
+      delete(key: K) {
+        const name = nameOf(key);
+        // One that was dropped may come back, with the answers that it had.
+        const member = members.get(name)?.member ?? dropped.get(name)?.deref();
+        member?.clear();
+        // A render that has not committed may have it: it comes back empty, and is no second one of its key.
+        if (member && !member._held()) leave(name, member);
+      },
     });
   };
 }

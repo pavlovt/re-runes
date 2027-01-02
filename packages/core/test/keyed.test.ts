@@ -413,3 +413,79 @@ describe('K8: on a server', () => {
     expect(one.current).toBe('A');
   });
 });
+
+describe('keys() and delete()', () => {
+  test('keys() gives the key of each resource as it was asked for, in the order of values()', () => {
+    const of = keyed((key: { id: number }) => resource(() => key.id, async (id) => id));
+    const key = { id: 1 };
+    const one = of.of(key);
+    key.id = 7;
+    of.of({ id: 2 });
+    expect(of.keys()).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(of.values()[0]).toBe(one);
+    of.of({ id: 1 });
+    expect(of.keys()).toEqual([{ id: 2 }, { id: 1 }]);
+  });
+
+  test('one that nothing reads leaves, and the next that asks for its key asks the server', async () => {
+    const { of, log } = family();
+    const user = of.of('a');
+    await user.load();
+    of.of('b');
+    of.delete('a');
+    of.delete('never asked for');
+    expect([of.get('a'), of.keys(), user.current]).toEqual([undefined, ['b'], undefined]);
+    await of.of('a').load();
+    expect(log).toEqual(['a', 'a']);
+  });
+
+  test('a request of one that nothing reads is aborted', async () => {
+    const { of, signals } = family();
+    void of.of('a').load();
+    of.delete('a');
+    await settle();
+    expect(signals.map((one) => one.aborted)).toEqual([true]);
+    expect(of.keys()).toEqual([]);
+  });
+
+  test('one that is read stays the one of its key, and asks anew', async () => {
+    const { of, log } = family();
+    const user = of.of('a');
+    const seen: unknown[] = [];
+    const stop = effect(() => void seen.push(user.current));
+    await settle();
+    of.delete('a');
+    expect(of.of('a')).toBe(user);
+    await settle();
+    expect(seen).toEqual([undefined, 'A', undefined, 'A']);
+    expect(log).toEqual(['a', 'a']);
+    stop();
+  });
+
+  test('a render that had asked for it before, and reads it after, is no second one', async () => {
+    const { of } = family();
+    const user = of.of('a');
+    await user.load();
+    of.delete('a');
+    const stop = effect(() => void user.current);
+    expect(of.get('a')).toBe(user);
+    expect(of.keys()).toEqual(['a']);
+    expect(user.current).toBe(undefined);
+    await settle();
+    expect(user.current).toBe('A');
+    stop();
+  });
+
+  test('one that `max` had dropped comes back without the answers that were deleted', async () => {
+    const { of } = family(1);
+    const a = of.of('a');
+    await a.load();
+    of.of('b');
+    later();
+    of.of('c');
+    expect(of.get('a')).toBe(undefined);
+    of.delete('a');
+    expect(of.of('a').current).toBe(undefined);
+    expect(a.current).toBe(undefined);
+  });
+});
