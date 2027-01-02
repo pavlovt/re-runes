@@ -1,4 +1,34 @@
-# Notes: the migration of three apps
+# Notes: the open bugs and features of re-runes and getby
+
+**Goal (2027-01-02):** carry out `ROADMAP.md` Phase 11 (M72, M73), 12 and 13 here, and "Open bugs after the ports" and
+"Features that the ports asked for" in `C:\work\getby\PLAN.md`. Then release re-runes 0.22.0, and getby 0.33.0 tested
+against it. Order: bugs here, features here, release, bugs of getby, its features, release.
+
+**Decisions of the owner (2027-01-02), not to be asked again:**
+
+- Scope: everything in those sections. Not in it: R3b, R4, the three forks, qa-gard, 1.0.0.
+- Both releases are approved (Publish workflow here, GitHub release of getby, the website), once all checks pass.
+- The session designs and builds; an agent on the model that the plan names does each review the plan asks for.
+- C-22: reload the page, only for a rune file that holds state.
+- Names of `resource`: `ensure()`, `patch(change)`, `refetchInterval`, `previous`, `moreError`, `refetch()` gives the
+  answer, `onError` of `resourceGroup`. `load()` stays as it is.
+- Other names: `include` / `exclude`, `useFactory(create, [deps])`, `persisted` with `tabs: false`, a storage object and
+  `flush()`, `keys()` and `delete(key)` of a `keyed` family, `@re-runes/react/node`. An equal value of `persisted` is
+  documented, not stored.
+- C-2 and getby's C-6: one switch in a testing entry of core, which getby reads too, and which throws in production.
+- getby names: `clear()` of a query, `reset()` of an action, `update` of a write, `offline: 'wait'`, `order`, `finish: true`,
+  `tags` beside a fetcher, `baseURL` by the call (text only), `writeQuery`.
+- getby changes approved: C-19 (an empty 200 to a GET is an error with `responseType: 'json'` by hand), U-31 part 3,
+  D-26 (a `POST` with `cache: true` is retried), U-14 (a `DELETE` forgets its own path).
+- G-2 is fixed: a drop waits, for a limited time, for writes by hand that began before it. U-15 and C-7: only `update`;
+  a second drop never joins a running request.
+- `refetchInterval` is built here only. `usePages` of getby is dropped if `useFactory` with deps makes it needless.
+
+**What did not work:** nothing yet.
+
+---
+
+# Before: the migration of three apps
 
 **Goal:** move Umami, Chartbrew and Docmost to re-runes and torioki, to find bugs, what cannot be replaced, and what
 is missing. The plan is `notes/PLAN-migrations.md`. The report at the end is `notes/MIGRATION-REPORT.md`.
