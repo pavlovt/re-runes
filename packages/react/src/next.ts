@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { plainOptions, type Options, type PlainOptions } from './options.ts';
 
 // A file path, not a package name: Turbopack resolves loaders from the app.
 // tsup gives the CommonJS build an `import.meta.url` of its own.
@@ -42,26 +43,27 @@ function readsExperimentalTurbo(): boolean {
 const isThenable = (value: any): value is PromiseLike<any> => typeof value?.then === 'function';
 
 /** Adds re-runes to a Next.js config object, or to what a config function gives. */
-export function withReRunes<C extends object>(config: C): C {
+export function withReRunes<C extends object>(config: C, options?: Options): C {
+  const plain = plainOptions(options);
   if (typeof config === 'function') {
     return ((...args: unknown[]) => {
       const result = (config as (...args: unknown[]) => unknown)(...args);
-      return isThenable(result) ? result.then(setUp) : setUp(result as object);
+      return isThenable(result) ? result.then((given) => setUp(given, plain)) : setUp(result as object, plain);
     }) as unknown as C;
   }
   if (typeof config !== 'object' || config === null) {
     throw new Error('re-runes: withReRunes expects a config object or function.');
   }
-  return setUp(config);
+  return setUp(config, plain);
 }
 
-function setUp<C extends object>(config: C): C {
+function setUp<C extends object>(config: C, options: PlainOptions): C {
   const { webpack, turbopack, experimental } = config as NextConfig;
   const legacy = readsExperimentalTurbo();
 
   const rules = { ...(legacy ? experimental?.turbo?.rules : turbopack?.rules) };
   for (const files of TURBOPACK_FILES) {
-    rules[files] = addRule(files, rules[files], legacy);
+    rules[files] = addRule(files, rules[files], legacy, options);
   }
 
   return {
@@ -79,7 +81,7 @@ function setUp<C extends object>(config: C): C {
           exclude: /[\\/]node_modules[\\/]/,
           // Before any other loader: the transform reads source as it was written.
           enforce: 'pre',
-          use: [{ loader: LOADER, options: {} }],
+          use: [{ loader: LOADER, options }],
         });
         return target;
       };
@@ -90,11 +92,11 @@ function setUp<C extends object>(config: C): C {
 }
 
 /** The Turbopack rule for `files`, ahead of any the config already has. */
-function addRule(files: string, theirs: any, legacy: boolean): unknown {
+function addRule(files: string, theirs: any, legacy: boolean, options: PlainOptions): unknown {
   const ours = {
     // Next.js before 15.3 has no conditions: the loader skips what is in a package.
     ...(legacy ? {} : { condition: { not: 'foreign' } }),
-    loaders: [{ loader: LOADER, options: {} }],
+    loaders: [{ loader: LOADER, options }],
   };
   if (!theirs) return ours;
 

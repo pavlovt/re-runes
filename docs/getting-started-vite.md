@@ -30,6 +30,8 @@ export default defineConfig({
 });
 ```
 
+`reRunes({ exclude: 'src/legacy' })` leaves files as they are, and `include` compiles only the ones that it names. Each takes a path from the folder that you run the bundler in (a folder stands for all that is in it, and `*`, `**` and `{a,b}` work), a regular expression, or a list. Runes do not work in a file that is left out, and its components do not follow shared state: in development a warning names what such a component reads. The plugins for the [other bundlers](#other-bundlers) take the same options.
+
 To use React Compiler too, see [React Compiler](react-compiler.md#vite).
 
 ## 4. Write a component with state

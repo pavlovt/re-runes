@@ -58,6 +58,7 @@ import {
   returns,
   addKeys,
   keysArgument,
+  inEventHandler,
   inHookCallback,
   componentName,
   functionName,
@@ -1404,6 +1405,8 @@ class Transform {
           !this.inInitialValue(path) &&
           // A hook such as useMemo or useCallback keeps a call by its own deps.
           !(call && inHookCallback(outer, unit.fn)) &&
+          // It does not run in a render, and what it reads then is what is there.
+          !inEventHandler(path, unit.fn) &&
           this.routes(binding, path);
         if (!route && !this.isHandle(binding)) continue;
         if (path.isJSXIdentifier()) {

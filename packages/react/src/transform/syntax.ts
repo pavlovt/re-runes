@@ -405,7 +405,6 @@ export function returns(node: t.Node): boolean {
  * event handler (`onClick={() => …}`) does not count: it is not part of rendering.
  */
 export function addKeys(unit: Unit, binding: Binding, path: NodePath): void {
-  if (inEventHandler(path, unit.fn)) return;
   const read = keysRead(path);
   const known = unit.keys.get(binding);
   if (known === null) return;
@@ -445,21 +444,29 @@ function keysRead(path: NodePath): string[] | null {
   return null;
 }
 
-/** Whether `path` is in a function given as an `on…` prop, inside `unit`. */
-function inEventHandler(path: NodePath, unit: NodePath): boolean {
+/** Whether `path` is the value of an `on…` prop. `onRender` is the name of one that runs in a render. */
+function isHandlerProp(path: NodePath): boolean {
+  const container = unwrapTypeParent(path).parentPath;
+  const attribute = container?.parentPath;
+  return (
+    !!container?.isJSXExpressionContainer() &&
+    !!attribute?.isJSXAttribute() &&
+    t.isJSXIdentifier(attribute.node.name) &&
+    /^on(?!Render)[A-Z]/.test(attribute.node.name.name)
+  );
+}
+
+/** Whether `path` is in a function inside `unit` that is only ever given as an `on…` prop, also by its name. */
+export function inEventHandler(path: NodePath, unit: NodePath): boolean {
   for (let p = path.getFunctionParent(); p && p !== unit; p = p.parentPath.getFunctionParent()) {
-    const outer = unwrapTypeParent(p);
-    const container = outer.parentPath;
-    const attribute = container?.parentPath;
-    if (
-      container?.isJSXExpressionContainer() &&
-      attribute?.isJSXAttribute() &&
-      t.isJSXIdentifier(attribute.node.name) &&
-      /^on[A-Z]/.test(attribute.node.name.name) &&
-      !containsJsx(p)
-    ) {
-      return true;
-    }
+    if (containsJsx(p)) continue;
+    if (isHandlerProp(p)) return true;
+    const holder = p.isFunctionDeclaration() ? p : unwrapTypeParent(p).parentPath!;
+    const id = holder.isFunctionDeclaration() || holder.isVariableDeclarator() ? holder.node.id : null;
+    const binding = t.isIdentifier(id) ? holder.parentPath!.scope.getBinding(id.name) : undefined;
+    if (!binding || binding.path.node !== holder.node || binding.constantViolations.length > 0) continue;
+    const uses = binding.referencePaths;
+    if (uses.length > 0 && uses.every((use) => isHandlerProp(use))) return true;
   }
   return false;
 }

@@ -18,6 +18,17 @@ export function OnlyHandlers() {
   return <button onClick={() => app.items.push('x')} onKeyDown={() => save(app)} />;
 }
 
+// Also in a function that only event handlers name, and a write there is no mutation in a render.
+export function NamedHandler() {
+  const { theme } = app;
+  const click = () => {
+    app.count++;
+    app.theme = 'dark';
+    delete app.user;
+  };
+  return <button onClick={click}>{theme}</button>;
+}
+
 // In a function that rendering calls, they do; in an effect too.
 export function Callbacks({ ids }: { ids: number[] }) {
   $effect(() => console.log(app.count));

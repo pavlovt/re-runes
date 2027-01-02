@@ -2,11 +2,13 @@
 // source file of the app. It rewrites runes.
 
 import { EXTENSIONS, scanImports, type Files } from './follow.ts';
+import { fileFilter, type PlainOptions } from './options.ts';
 import { transform } from './transform/index.ts';
 
 /** The parts of the webpack loader context used here. Turbopack has them too. */
 export interface LoaderContext {
   resourcePath: string;
+  getOptions?(): PlainOptions;
   async(): (error: Error | null, code?: string, map?: unknown) => void;
   addDependency(file: string): void;
   getResolve(options: { extensions: string[] }): Resolve;
@@ -41,6 +43,7 @@ export default function reRunesLoader(this: LoaderContext, source: string, input
   const file = this.resourcePath;
   // Turbopack before 15.3 has no way to leave packages out of a rule.
   if (/[\\/]node_modules[\\/]/.test(file)) return done(null, source, inputMap);
+  if (!fileFilter(this.getOptions?.())(file)) return done(null, source, inputMap);
   const files = loaderFiles(this);
 
   const run = async () => {

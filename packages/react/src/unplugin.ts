@@ -5,12 +5,14 @@ import { readFile } from 'node:fs/promises';
 import { createUnplugin } from 'unplugin';
 import { scanImports, type Files } from './follow.ts';
 import { loaderFiles } from './next-loader.ts';
+import { fileFilter, plainOptions, type Options } from './options.ts';
 import { transform } from './transform/index.ts';
 
 /** The same file written as Vite and the scanner write it: slashes, and a lowercase drive. */
 const key = (file: string) => file.replaceAll('\\', '/').replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
 
-export const unplugin = createUnplugin(() => {
+export const unplugin = createUnplugin((options?: Options) => {
+  const compiles = fileFilter(plainOptions(options));
   // For Vite: which files were transformed by what they found in a watched one.
   // The importers keep the way Vite wrote them, which is how its module graph finds them.
   const watchedBy = new Map<string, Map<string, string>>();
@@ -50,8 +52,9 @@ export const unplugin = createUnplugin(() => {
         id: { include: /\.[cm]?[jt]sx?$/, exclude: [/[\\/]node_modules[\\/]/, /^\0/] },
       },
       async handler(code, id) {
-        const found = files(this);
         forget(id);
+        if (!compiles(id)) return null;
+        const found = files(this);
         const { shared, constants } = await scanImports(
           {
             ...found,

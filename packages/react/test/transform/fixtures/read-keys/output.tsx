@@ -1,4 +1,4 @@
-import { useEffectRune, useRuneScope, useModuleRune, withRunes as $$withRunes, useModuleFunction } from "@re-runes/react/internal";
+import { useEffectRune, useRuneScope, useModuleRune, withRunes as $$withRunes } from "@re-runes/react/internal";
 // Which keys of shared state each component reads while rendering. With none
 // listed, the component follows all of it.
 
@@ -12,6 +12,10 @@ export const Reads = $$withRunes(function Reads() {
 const useOnlyHandlers$ = OnlyHandlers$;
 export const OnlyHandlers = $$withRunes(function OnlyHandlers() {
   return useOnlyHandlers$();
+});
+const useNamedHandler$ = NamedHandler$;
+export const NamedHandler = $$withRunes(function NamedHandler() {
+  return useNamedHandler$();
 });
 const useCallbacks$ = Callbacks$;
 export const Callbacks = $$withRunes(function Callbacks($$arg0: {
@@ -64,9 +68,22 @@ function Reads$() {
 // Reads in an event handler do not count: here none are read while rendering.
 function OnlyHandlers$() {
   const $$scope = useRuneScope();
-  const _app2 = useModuleRune($$scope, app, []);
-  const _save = useModuleFunction($$scope, save);
-  return <button onClick={() => _app2.get().items.push('x')} onKeyDown={() => _save.get()(_app2.get())} />;
+  return <button onClick={() => app.items.push('x')} onKeyDown={() => save(app)} />;
+}
+
+// Also in a function that only event handlers name, and a write there is no mutation in a render.
+function NamedHandler$() {
+  const $$scope = useRuneScope();
+  const _app2 = useModuleRune($$scope, app, ["theme"]);
+  const {
+    theme
+  } = _app2.get();
+  const click = () => {
+    app.count++;
+    app.theme = 'dark';
+    delete app.user;
+  };
+  return <button onClick={click}>{theme}</button>;
 }
 
 // In a function that rendering calls, they do; in an effect too.
